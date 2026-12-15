@@ -638,22 +638,18 @@ export function getBurnRate(): BurnRate {
 // ============================================================================
 
 /**
- * Get what a task has cost, including its subtasks. Null when nothing was recorded.
+ * Get what a task has cost, including its subtasks: zero when nothing was recorded.
  *
  * Each agent_costs row holds the cost of one stretch of work on one task, so summing
  * rows never double-counts — even when one session moved between several of them.
  */
-export function getTaskCost(taskId: string): TaskCostResult | null {
-  if (!db) return null;
-
-  const rows = db.prepare(
+export function getTaskCost(taskId: string): TaskCostResult {
+  const rows = (db?.prepare(
     `SELECT id, session_id, total_cost, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens
      FROM agent_costs
      WHERE task_id = ? OR task_id IN (SELECT id FROM tasks WHERE parent_id = ?)
      ORDER BY id`
-  ).all(taskId, taskId) as AgentCostRow[];
-
-  if (rows.length === 0) return null;
+  ).all(taskId, taskId) ?? []) as AgentCostRow[];
 
   const bySession = new Map<string, TaskCostResult["sessions"][number]>();
   const tokenBreakdown = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };

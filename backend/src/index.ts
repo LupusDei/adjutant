@@ -45,7 +45,7 @@ import { buildBridgePersonaEvolution } from "./services/bridge-operating-lessons
 import { BRIDGE_DIRECTIVE_PREFIX } from "./services/bridge-rpc-tools.js";
 import { deliverDirectMessage } from "./services/direct-message-delivery.js";
 import { nudgeAgentViaBridge, answerQuestionViaBridge, createTaskViaBridge, spawnWorkerViaBridge, storeMemoryViaBridge, reinforceMemoryViaBridge, recordCorrectionViaBridge } from "./services/bridge-commands.js";
-import { getAgents } from "./services/agents-service.js";
+import { getFleetRoster } from "./services/agent-roster.js";
 import { resolveAgentRecipient, resolveAgentRecipientOrThrow } from "./services/agent-recipient-resolver.js";
 import { createEventStore } from "./services/event-store.js";
 import { createTaskStore } from "./services/task-store.js";
@@ -208,7 +208,7 @@ const PROGRESS_CADENCE_WINDOW_MS = 15 * 60_000; // 15 min
 const coordinationOverviewService = createCoordinationOverviewService({
   listProjects: () => listProjects(),
   tasks: taskService,
-  getAgents: () => getAgents(),
+  getAgents: () => getFleetRoster(),
   listOpenQuestions: (projectId) =>
     questionStore.listQuestions({ projectId, status: "open" }),
   getRecentProgressCounts: () => {

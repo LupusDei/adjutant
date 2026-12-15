@@ -389,10 +389,6 @@ describe("cost-tracker", () => {
   });
 
   describe("per-task cost", () => {
-    it("should return null for unknown task", () => {
-      expect(getTaskCost("T-999")).toBeNull();
-    });
-
     it("should aggregate costs for a task", () => {
       recordCostUpdate("sess-1", "/project", {
         cost: 0.50,
@@ -406,10 +402,9 @@ describe("cost-tracker", () => {
       });
 
       const result = getTaskCost("T-1");
-      expect(result).toBeDefined();
-      expect(result!.totalCost).toBeCloseTo(0.80, 10);
-      expect(result!.sessions).toHaveLength(2);
-      expect(result!.tokenBreakdown.input).toBe(8000);
+      expect(result.totalCost).toBeCloseTo(0.80, 10);
+      expect(result.sessions).toHaveLength(2);
+      expect(result.tokenBreakdown.input).toBe(8000);
     });
   });
 
@@ -477,10 +472,15 @@ describe("cost-tracker", () => {
       expect(statusCritical!.status).toBe("critical");
     });
 
-    it("should return null for per-task cost when task has no sessions", () => {
+    it("should report zero for a task that nothing was spent on", () => {
       // Record costs but for a different task
       recordCostUpdate("sess-1", "/project", { cost: 5.0, taskId: "T-1" });
-      expect(getTaskCost("T-999")).toBeNull();
+      expect(getTaskCost("T-999")).toEqual({
+        taskId: "T-999",
+        totalCost: 0,
+        sessions: [],
+        tokenBreakdown: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      });
     });
 
     it("should include subtasks in a parent's cost, one entry per session", () => {
@@ -496,12 +496,12 @@ describe("cost-tracker", () => {
       recordCostUpdate("sess-1", "/project", { cost: 15.0, tokens: { input: 1500 }, taskId: second });
 
       const result = getTaskCost(parent);
-      expect(result!.taskId).toBe(parent);
-      expect(result!.sessions).toHaveLength(1);
-      expect(result!.totalCost).toBeCloseTo(15.0, 10);
-      expect(result!.tokenBreakdown.input).toBe(1500);
+      expect(result.taskId).toBe(parent);
+      expect(result.sessions).toHaveLength(1);
+      expect(result.totalCost).toBeCloseTo(15.0, 10);
+      expect(result.tokenBreakdown.input).toBe(1500);
       // A subtask's own cost stays its own.
-      expect(getTaskCost(first)!.totalCost).toBeCloseTo(9.0, 10);
+      expect(getTaskCost(first).totalCost).toBeCloseTo(9.0, 10);
     });
   });
 
@@ -536,11 +536,9 @@ describe("cost-tracker", () => {
       const taskA = getTaskCost("T-10");
       const taskB = getTaskCost("T-20");
 
-      expect(taskA).toBeDefined();
-      expect(taskA!.totalCost).toBeCloseTo(5.0, 10); // Delta: 5 - 0
+      expect(taskA.totalCost).toBeCloseTo(5.0, 10); // Delta: 5 - 0
 
-      expect(taskB).toBeDefined();
-      expect(taskB!.totalCost).toBeCloseTo(3.0, 10); // Delta: 8 - 5
+      expect(taskB.totalCost).toBeCloseTo(3.0, 10); // Delta: 8 - 5
     });
 
     it("should handle multiple task switches correctly", () => {
@@ -553,9 +551,9 @@ describe("cost-tracker", () => {
       // Task C: $7 -> $10
       recordCostUpdate("sess-1", "/project", { cost: 10.0, taskId: "T-30" });
 
-      expect(getTaskCost("T-10")!.totalCost).toBeCloseTo(3.0, 10);
-      expect(getTaskCost("T-20")!.totalCost).toBeCloseTo(4.0, 10);
-      expect(getTaskCost("T-30")!.totalCost).toBeCloseTo(3.0, 10);
+      expect(getTaskCost("T-10").totalCost).toBeCloseTo(3.0, 10);
+      expect(getTaskCost("T-20").totalCost).toBeCloseTo(4.0, 10);
+      expect(getTaskCost("T-30").totalCost).toBeCloseTo(3.0, 10);
     });
 
     it("should populate agentId and taskId in SQLite correctly", () => {
@@ -584,9 +582,8 @@ describe("cost-tracker", () => {
       recordCostUpdate("sess-2", "/project", { cost: 3.0, taskId: "T-50", agentId: "agent-b" });
 
       const result = getTaskCost("T-50");
-      expect(result).toBeDefined();
-      expect(result!.totalCost).toBeCloseTo(5.0, 10);
-      expect(result!.sessions).toHaveLength(2);
+      expect(result.totalCost).toBeCloseTo(5.0, 10);
+      expect(result.sessions).toHaveLength(2);
     });
 
     it("should aggregate a parent's cost across sessions without double-counting", () => {
@@ -599,8 +596,8 @@ describe("cost-tracker", () => {
       recordCostUpdate("sess-2", "/project", { cost: 2.0, taskId: second });
 
       const result = getTaskCost(parent);
-      expect(result!.totalCost).toBeCloseTo(9.0, 10);
-      expect(result!.sessions).toHaveLength(2);
+      expect(result.totalCost).toBeCloseTo(9.0, 10);
+      expect(result.sessions).toHaveLength(2);
     });
 
     it("should keep earlier spend when a session comes back to a task", () => {
@@ -608,8 +605,8 @@ describe("cost-tracker", () => {
       recordCostUpdate("sess-1", "/project", { cost: 5.0, taskId: "T-20" }); // T-20: $2
       recordCostUpdate("sess-1", "/project", { cost: 9.0, taskId: "T-10" }); // T-10: $4 more
 
-      expect(getTaskCost("T-10")!.totalCost).toBeCloseTo(7.0, 10);
-      expect(getTaskCost("T-20")!.totalCost).toBeCloseTo(2.0, 10);
+      expect(getTaskCost("T-10").totalCost).toBeCloseTo(7.0, 10);
+      expect(getTaskCost("T-20").totalCost).toBeCloseTo(2.0, 10);
     });
 
     it("should handle active session with no task switch yet", () => {
@@ -618,10 +615,9 @@ describe("cost-tracker", () => {
       recordCostUpdate("sess-1", "/project", { cost: 3.5, taskId: "T-70" });
 
       const result = getTaskCost("T-70");
-      expect(result).toBeDefined();
       // Should return the current accumulated cost
-      expect(result!.totalCost).toBeCloseTo(3.5, 10);
-      expect(result!.sessions).toHaveLength(1);
+      expect(result.totalCost).toBeCloseTo(3.5, 10);
+      expect(result.sessions).toHaveLength(1);
     });
   });
 
@@ -691,9 +687,8 @@ describe("cost-tracker", () => {
 
       // getTaskCost should still include the finalized data
       const result = getTaskCost("T-1");
-      expect(result).toBeDefined();
-      expect(result!.totalCost).toBeCloseTo(0.50, 10);
-      expect(result!.sessions).toHaveLength(1);
+      expect(result.totalCost).toBeCloseTo(0.50, 10);
+      expect(result.sessions).toHaveLength(1);
     });
 
     it("loadCacheFromDb only loads non-finalized sessions", () => {
@@ -900,8 +895,7 @@ describe("cost-tracker", () => {
 
       // The task should show $8 total (not $8 from scratch)
       const taskCost = getTaskCost("T-10");
-      expect(taskCost).toBeDefined();
-      expect(taskCost!.totalCost).toBeCloseTo(8.0, 10);
+      expect(taskCost.totalCost).toBeCloseTo(8.0, 10);
 
       // And the DB should not have duplicate rows for the same task
       const rows = testDb.prepare(
@@ -932,16 +926,14 @@ describe("cost-tracker", () => {
 
       // Task A should have tokens: 1000 input, 500 output (what it actually used)
       const taskA = getTaskCost("T-10");
-      expect(taskA).toBeDefined();
-      expect(taskA!.tokenBreakdown.input).toBe(1000);
-      expect(taskA!.tokenBreakdown.output).toBe(500);
+      expect(taskA.tokenBreakdown.input).toBe(1000);
+      expect(taskA.tokenBreakdown.output).toBe(500);
 
       // Task B should have tokens: 2000 input, 1000 output (delta from switch)
       // BUG: Currently stores 3000/1500 (full session totals)
       const taskB = getTaskCost("T-20");
-      expect(taskB).toBeDefined();
-      expect(taskB!.tokenBreakdown.input).toBe(2000); // delta: 3000 - 1000
-      expect(taskB!.tokenBreakdown.output).toBe(1000); // delta: 1500 - 500
+      expect(taskB.tokenBreakdown.input).toBe(2000); // delta: 3000 - 1000
+      expect(taskB.tokenBreakdown.output).toBe(1000); // delta: 1500 - 500
     });
   });
 

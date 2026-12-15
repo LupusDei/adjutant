@@ -9,8 +9,7 @@
 
 import { basename } from "path";
 import { resolveWorkspaceRoot, loadWorkspaceConfig } from "../workspace.js";
-import { getAgents } from "../agents-service.js";
-import type { CrewMember } from "../../types/index.js";
+import { getFleetRoster } from "../agent-roster.js";
 import type {
   StatusProvider,
   StatusResult,
@@ -52,9 +51,6 @@ export class SwarmStatusProvider implements StatusProvider {
       const config = await loadWorkspaceConfig();
       const workspaceName = config.name ?? basename(workspaceRoot);
 
-      const agentsResult = await getAgents();
-      const crewMembers: CrewMember[] = agentsResult.success && agentsResult.data ? agentsResult.data : [];
-
       const status: SystemStatus = {
         // Always running in swarm mode
         powerState: "running",
@@ -69,7 +65,7 @@ export class SwarmStatusProvider implements StatusProvider {
         },
         // No rigs in swarm mode
         rigs: [],
-        agents: crewMembers,
+        agents: await getFleetRoster(),
         fetchedAt: new Date().toISOString(),
       };
 

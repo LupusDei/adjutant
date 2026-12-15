@@ -119,7 +119,7 @@ export async function getFleetRoster(): Promise<RosterEntry[]> {
       id: conn.agentId,
       name: conn.agentId,
       type: "agent",
-      project: null,
+      project: conn.projectContext?.projectName ?? null,
       status: reported ? (MCP_STATUS_TO_CREW[reported.status] ?? "idle") : "idle",
       ...(reported?.task !== undefined ? { currentTask: reported.task } : {}),
       sessionId: conn.sessionId,

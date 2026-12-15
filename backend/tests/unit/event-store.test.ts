@@ -111,19 +111,32 @@ describe("EventStore", () => {
   });
 
   describe("getEvents", () => {
-    it("should return events ordered by created_at descending", async () => {
+    it("should return the newest event first", async () => {
       const { createEventStore } = await import("../../src/services/event-store.js");
       const store = createEventStore(db);
 
-      store.insertEvent({ eventType: "status_change", agentId: "agent-1", action: "First" });
-      store.insertEvent({ eventType: "status_change", agentId: "agent-1", action: "Second" });
-      store.insertEvent({ eventType: "status_change", agentId: "agent-1", action: "Third" });
+      for (const action of ["Oldest", "Middle", "Newest"]) {
+        store.insertEvent({ eventType: "status_change", agentId: "agent-1", action });
+      }
+      const setTime = db.prepare("UPDATE events SET created_at = ? WHERE action = ?");
+      setTime.run("2026-01-01 10:00:00", "Oldest");
+      setTime.run("2026-01-02 10:00:00", "Middle");
+      setTime.run("2026-01-03 10:00:00", "Newest");
 
-      const events = store.getEvents({});
-      expect(events).toHaveLength(3);
-      // All three events are present
-      const actions = events.map((e) => e.action).sort();
-      expect(actions).toEqual(["First", "Second", "Third"]);
+      expect(store.getEvents({}).map((e) => e.action)).toEqual(["Newest", "Middle", "Oldest"]);
+    });
+
+    it("should keep the order things happened in when events share a second", async () => {
+      const { createEventStore } = await import("../../src/services/event-store.js");
+      const store = createEventStore(db);
+
+      const actions = Array.from({ length: 12 }, (_, i) => `Event ${i + 1}`);
+      for (const action of actions) {
+        store.insertEvent({ eventType: "status_change", agentId: "agent-1", action });
+      }
+      db.prepare("UPDATE events SET created_at = '2026-01-01 10:00:00'").run();
+
+      expect(store.getEvents({}).map((e) => e.action)).toEqual([...actions].reverse());
     });
 
     it("should filter by agentId", async () => {

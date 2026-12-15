@@ -170,12 +170,7 @@ costsRouter.get("/burn-rate", (_req, res) => {
  * Get aggregated cost for a task, including its subtasks.
  */
 costsRouter.get("/by-task/:id", (req, res) => {
-  const taskId = req.params.id;
-  const result = getTaskCost(taskId);
-  if (!result) {
-    return res.status(404).json(notFound("Task cost", taskId));
-  }
-  return res.json(success(result));
+  return res.json(success(getTaskCost(req.params.id)));
 });
 
 /**

@@ -88,6 +88,23 @@ describe("getFleetRoster", () => {
     });
   });
 
+  it("should name the project an MCP-only agent connected to", async () => {
+    mockGetConnectedAgents.mockReturnValue([
+      {
+        ...connection("fenix"),
+        projectContext: { projectId: "0e578d15", projectName: "adjutant", projectPath: "/code/adjutant" },
+      },
+      connection("Adjudicator"),
+    ]);
+
+    const roster = await getFleetRoster();
+
+    expect(roster.map((agent) => [agent.id, agent.project])).toEqual([
+      ["fenix", "adjutant"],
+      ["Adjudicator", null],
+    ]);
+  });
+
   it("should carry an MCP-only agent's reported status, not a hardcoded idle", async () => {
     mockGetConnectedAgents.mockReturnValue([connection("Adjudicator")]);
     mockGetAgentStatuses.mockReturnValue(

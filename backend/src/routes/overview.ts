@@ -7,7 +7,7 @@
 
 import { Router } from "express";
 
-import { getAgents } from "../services/agents-service.js";
+import { getFleetRoster } from "../services/agent-roster.js";
 import type { CoordinationOverviewService } from "../services/coordination-overview-service.js";
 import type { MessageStore } from "../services/message-store.js";
 import { listProjects } from "../services/projects-service.js";
@@ -74,10 +74,10 @@ export function createOverviewRouter(
           .json(internalError(projectsResult.error?.message ?? "Failed to list projects"));
       }
 
-      const agentsResult = await getAgents();
+      const roster = await getFleetRoster();
       const unread = new Map(store.getUnreadCounts().map((c) => [c.agentId, c.count]));
 
-      const agents = (agentsResult.data ?? []).map((a) => ({
+      const agents = roster.map((a) => ({
         id: a.id,
         name: a.name,
         status: a.status,

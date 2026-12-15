@@ -115,7 +115,8 @@ export function createEventStore(db: Database.Database): EventStore {
       const limit = query.limit ?? 50;
       params.push(limit);
 
-      const sql = `SELECT * FROM events ${where} ORDER BY created_at DESC, id DESC LIMIT ?`;
+      // created_at is whole seconds; rowid keeps events within one second in order.
+      const sql = `SELECT * FROM events ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`;
       const rows = db.prepare(sql).all(...params) as EventRow[];
       return rows.map(rowToEvent);
     },

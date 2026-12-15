@@ -91,7 +91,7 @@ function rollup(
   return createCoordinationOverviewService({
     listProjects: () => ok(scenario.projects ?? [project(ALPHA, "alpha"), project(BETA, "beta")]),
     tasks: store,
-    getAgents: async () => ok(scenario.agents ?? []),
+    getAgents: async () => scenario.agents ?? [],
     listOpenQuestions: (id) => (scenario.questions ?? []).filter((q) => q.projectId === id),
     getRecentProgressCounts: () => new Map(Object.entries(scenario.progress ?? {})),
     ...overrides,
@@ -336,14 +336,6 @@ describe("getOverviewProjects", () => {
     await expect(
       rollup({}, { listProjects: () => fail("INTERNAL_ERROR", "disk read failed") }),
     ).rejects.toThrow("disk read failed");
-  });
-
-  it("should still return the tasks when the agents cannot be read", async () => {
-    create({ projectId: ALPHA, title: "a", status: "in_progress" });
-
-    const result = await rollup({}, { getAgents: async () => fail("INTERNAL_ERROR", "no agents") });
-
-    expect(result.projects[0]).toMatchObject({ tasksInProgress: 1, agents: [], agentCount: 0 });
   });
 });
 

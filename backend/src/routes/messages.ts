@@ -23,7 +23,7 @@ import { dmConversationId } from "../services/conversation-store.js";
 import { getSessionBridge } from "../services/session-bridge.js";
 import { deliverDirectMessage } from "../services/direct-message-delivery.js";
 
-import { getAgents } from "../services/agents-service.js";
+import { getFleetRoster } from "../services/agent-roster.js";
 import {
   success,
   notFound,
@@ -213,17 +213,7 @@ export function createMessagesRouter(store: MessageStore): Router {
 
   // POST /api/messages/broadcast — send a status update request to all active agents
   router.post("/broadcast", async (_req, res) => {
-    const agentsResult = await getAgents();
-    if (!agentsResult.success || !agentsResult.data) {
-      return res.status(500).json({
-        success: false,
-        error: { code: "AGENTS_ERROR", message: "Failed to fetch agents" },
-      });
-    }
-
-    const activeAgents = agentsResult.data.filter(
-      (a) => a.status !== "offline"
-    );
+    const activeAgents = (await getFleetRoster()).filter((a) => a.status !== "offline");
 
     const body = "Use set_status to update your current status. Report what you just completed or what you are actively working on right now. Always reference specific work — never say 'idle awaiting next task'. Example: set_status({ status: \"working\", task: \"Implementing auth token refresh for session service\" }) or set_status({ status: \"done\", task: \"Completed T-42: split the session service into modules\" }). Reply to me via send_message with a brief summary too.";
     const sent: string[] = [];

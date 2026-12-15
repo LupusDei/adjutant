@@ -33,7 +33,7 @@ export interface CoordinationOverviewDeps {
   listProjects: () => ServiceResult<Project[]>;
   tasks: Pick<TaskStore, "listTasks" | "countOpenByProject">;
   /** All agents across the fleet (matched to projects by name). */
-  getAgents: () => Promise<ServiceResult<CrewMember[]>>;
+  getAgents: () => Promise<CrewMember[]>;
   /** Open agent questions for a project (drives `needs_input`). */
   listOpenQuestions: (projectId: string) => AgentQuestion[];
   /** How many progress reports each agent has filed recently, by agent id. */
@@ -124,10 +124,9 @@ function groupBy<T>(items: T[], key: (item: T) => string | null): Map<string, T[
 export function createCoordinationOverviewService(
   deps: CoordinationOverviewDeps,
 ): CoordinationOverviewService {
-  /** Agents per project name. Empty when they can't be read: tasks still matter. */
+  /** Agents per project name. */
   async function loadAgents(): Promise<Map<string, AgentMarker[]>> {
-    const res = await deps.getAgents();
-    const byName = groupBy(res.data ?? [], (a) => a.project || null);
+    const byName = groupBy(await deps.getAgents(), (a) => a.project || null);
     return new Map(
       [...byName].map(([name, agents]) => [name, agents.map(({ id, status }) => ({ id, status }))]),
     );

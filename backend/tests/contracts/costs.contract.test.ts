@@ -411,16 +411,6 @@ describe("Cost API contracts", () => {
       expect(parsed.success).toBe(true);
       if (!parsed.success) console.error(parsed.error.issues);
     });
-
-    it("returns 404 with error schema when nothing was recorded for the task", async () => {
-      vi.mocked(getTaskCost).mockReturnValue(null);
-
-      const res = await request(app).get("/api/costs/by-task/T-999");
-
-      expect(res.status).toBe(404);
-      const parsed = ApiErrorSchema.safeParse(res.body);
-      expect(parsed.success).toBe(true);
-    });
   });
 
   // ==========================================================================

@@ -10,15 +10,14 @@ vi.mock("../../src/services/projects-service.js", () => ({
   listProjects: vi.fn(),
 }));
 
-vi.mock("../../src/services/agents-service.js", () => ({
-  getAgents: vi.fn(),
+vi.mock("../../src/services/agent-roster.js", () => ({
+  getFleetRoster: vi.fn(),
 }));
 
 import { createOverviewRouter } from "../../src/routes/overview.js";
-import { getAgents } from "../../src/services/agents-service.js";
+import { getFleetRoster, type RosterEntry } from "../../src/services/agent-roster.js";
 import type { MessageStore } from "../../src/services/message-store.js";
 import { listProjects, type Project } from "../../src/services/projects-service.js";
-import type { CrewMember } from "../../src/types/index.js";
 import { fail, ok } from "../../src/types/service-result.js";
 
 const store = {
@@ -40,7 +39,7 @@ const PROJECT: Project = {
   autoDevelop: false,
 };
 
-const AGENT: CrewMember = {
+const AGENT: RosterEntry = {
   id: "raynor",
   name: "raynor",
   type: "agent",
@@ -50,11 +49,13 @@ const AGENT: CrewMember = {
   sessionId: "sess-1",
   cost: 1.25,
   contextPercent: 45,
+  transport: "tmux",
+  injectable: true,
 };
 
 beforeEach(() => {
   vi.mocked(listProjects).mockReturnValue(ok([PROJECT]));
-  vi.mocked(getAgents).mockResolvedValue(ok([AGENT]));
+  vi.mocked(getFleetRoster).mockResolvedValue([AGENT]);
   store.getUnreadCounts.mockReturnValue([]);
   store.getUnreadSummaries.mockReturnValue([]);
 });
@@ -94,9 +95,9 @@ describe("GET /api/overview", () => {
   });
 
   it("should send explicit nulls for what an agent has not reported", async () => {
-    vi.mocked(getAgents).mockResolvedValue(
-      ok([{ id: "kerrigan", name: "kerrigan", type: "agent", project: null, status: "idle" }]),
-    );
+    vi.mocked(getFleetRoster).mockResolvedValue([
+      { id: "kerrigan", name: "kerrigan", type: "agent", project: null, status: "idle", transport: "mcp", injectable: false },
+    ]);
 
     const res = await request(app).get("/api/overview");
 
@@ -114,9 +115,9 @@ describe("GET /api/overview", () => {
   });
 
   it("should include the persona when the agent has one", async () => {
-    vi.mocked(getAgents).mockResolvedValue(
-      ok([{ ...AGENT, personaId: "persona-1", personaSource: "hand-crafted" }]),
-    );
+    vi.mocked(getFleetRoster).mockResolvedValue([
+      { ...AGENT, personaId: "persona-1", personaSource: "hand-crafted" },
+    ]);
 
     const res = await request(app).get("/api/overview");
 
@@ -125,21 +126,11 @@ describe("GET /api/overview", () => {
 
   it("should return empty lists when there is nothing to show", async () => {
     vi.mocked(listProjects).mockReturnValue(ok([]));
-    vi.mocked(getAgents).mockResolvedValue(ok([]));
+    vi.mocked(getFleetRoster).mockResolvedValue([]);
 
     const res = await request(app).get("/api/overview");
 
     expect(res.body.data).toEqual({ projects: [], agents: [], unreadMessages: [] });
-  });
-
-  it("should still return projects and messages when the agents cannot be read", async () => {
-    vi.mocked(getAgents).mockResolvedValue(fail("INTERNAL_ERROR", "tmux is not running"));
-
-    const res = await request(app).get("/api/overview");
-
-    expect(res.status).toBe(200);
-    expect(res.body.data.agents).toEqual([]);
-    expect(res.body.data.projects).toHaveLength(1);
   });
 
   it("should return 500 when the projects cannot be listed", async () => {
