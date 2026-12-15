@@ -42,8 +42,8 @@ export interface AgentQuestion {
   chosenOption: string | null;
   /** Who answered the question. */
   answeredBy: string | null;
-  /** Optional linked bead ID. */
-  beadId: string | null;
+  /** Optional linked task ID. */
+  taskId: string | null;
   /** DM conversation the question was mirrored into. */
   conversationId: string | null;
   createdAt: string;
@@ -83,7 +83,7 @@ export interface QuestionNewEvent {
   answerBody: string | null;
   chosenOption: string | null;
   answeredBy: string | null;
-  beadId: string | null;
+  taskId: string | null;
   answeredAt: string | null;
   updatedAt: string;
 }

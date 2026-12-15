@@ -48,7 +48,7 @@ export interface CrewMember {
   lastActivity?: string;
   /** Git worktree path (swarm agents working in worktrees) */
   worktreePath?: string;
-  /** Task progress for this agent (completed/total from assigned beads) */
+  /** Task progress for this agent (completed/total of its assigned tasks) */
   progress?: { completed: number; total: number };
   /** Which swarm this agent belongs to (swarm mode) */
   swarmId?: string;
@@ -70,78 +70,6 @@ export interface CrewMember {
    * which is treated as injectable so older payloads keep working.
    */
   injectable?: boolean;
-}
-
-// ============================================================================
-// Bead Types
-// ============================================================================
-
-/** Bead display info for the UI. */
-export interface BeadInfo {
-  /** Bead ID (e.g., "gb-53tj") */
-  id: string;
-  /** Bead title */
-  title: string;
-  /** Status (open, closed, etc.) */
-  status: string;
-  /** Priority (0-4, lower = higher priority) */
-  priority: number;
-  /** Issue type (feature, bug, task, etc.) */
-  type: string;
-  /** Assignee address or null */
-  assignee: string | null;
-  /** Project name extracted from assignee or null for top-level */
-  project: string | null;
-  /** Source database: "town" for hq-*, or project name for project-specific beads */
-  source: string;
-  /** Labels attached to the bead */
-  labels: string[];
-  /** Creation timestamp */
-  createdAt: string;
-  /** Last update timestamp */
-  updatedAt: string | null;
-}
-
-/** Extended bead info with full details for detail view. */
-export interface BeadDetail extends BeadInfo {
-  /** Full description (markdown) */
-  description: string;
-  /** Timestamp when bead was closed */
-  closedAt: string | null;
-  /** Hooked bead ID */
-  hookBead: string | null;
-  /** Role bead ID */
-  roleBead: string | null;
-  /** Agent state (working, idle, stuck, stale) */
-  agentState: string | null;
-  /** Whether bead is pinned */
-  pinned: boolean;
-  /** Dependency relationships */
-  dependencies: BeadDependency[];
-}
-
-/** Bead dependency relationship. */
-export interface BeadDependency {
-  /** The bead that has this dependency */
-  issueId: string;
-  /** The bead it depends on */
-  dependsOnId: string;
-  /** Dependency type (blocks, blocked_by, etc.) */
-  type: string;
-}
-
-/** Epic with server-computed progress from dependency graph. */
-export interface EpicWithProgressResponse {
-  /** The epic bead info */
-  epic: BeadInfo;
-  /** Child beads (empty in list view, populated in detail view) */
-  children: BeadInfo[];
-  /** Total number of children */
-  totalCount: number;
-  /** Number of closed children */
-  closedCount: number;
-  /** Progress as a decimal (0-1) */
-  progress: number;
 }
 
 // ============================================================================
@@ -302,7 +230,7 @@ export interface Proposal {
   /**
    * Self-contained HTML body (adj-200). Additive to `description`, which stays
    * the required markdown source for list previews, search, and scoring. Absent
-   * on legacy proposals created before the public-HTML epic.
+   * on legacy proposals created before public HTML pages existed.
    */
   html?: string;
   /** Whether the proposal is published to a no-API-key public page. */
@@ -315,7 +243,7 @@ export interface Proposal {
 
 /**
  * A global/personal Artifact (adj-j7az6) — a self-contained, standalone HTML
- * page decoupled from proposals and beads. One fleet-wide library owned by the
+ * page decoupled from proposals and tasks. One fleet-wide library owned by the
  * Commander; there is NO project scoping. Mirrors the backend `Artifact` shape.
  */
 export interface Artifact {
@@ -365,7 +293,6 @@ export interface ProjectInfo {
   gitRemote?: string;
   sessions: string[];
   createdAt: string;
-  hasBeads?: boolean;
 }
 
 /** Health check result for a project. */
@@ -373,7 +300,6 @@ export interface ProjectHealth {
   projectId: string;
   pathExists: boolean;
   hasGit: boolean;
-  hasBeads: boolean;
   gitRemote?: string;
   status: 'healthy' | 'degraded' | 'stale';
 }
@@ -606,7 +532,6 @@ export interface AutoDevelopStatus {
   activeCycleId: string | null;
   visionContext: string | null;
   proposals: { inReview: number; accepted: number; escalated: number; dismissed: number };
-  epicsInExecution: number;
   cycleStats: { totalCycles: number; completedCycles: number; currentCycleNumber: number };
   productOwner: string | null;
 }
@@ -624,6 +549,4 @@ export const AUTO_DEVELOP_PHASES = [
 
 export type AutoDevelopPhase = (typeof AUTO_DEVELOP_PHASES)[number];
 
-export * from './epics';
-export * from './kanban';
-export * from './beads-graph';
+export * from './tasks';

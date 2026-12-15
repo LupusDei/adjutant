@@ -50,7 +50,7 @@ describe('useAgentStatus', () => {
           status: 'working',
           task: 'Building frontend hooks',
           percentage: 50,
-          beadId: 'adj-010.8.2',
+          taskId: 'T-12',
         },
       });
     });
@@ -60,7 +60,7 @@ describe('useAgentStatus', () => {
     expect(status!.status).toBe('working');
     expect(status!.task).toBe('Building frontend hooks');
     expect(status!.percentage).toBe(50);
-    expect(status!.beadId).toBe('adj-010.8.2');
+    expect(status!.taskId).toBe('T-12');
   });
 
   it('should update existing status for the same agent', () => {

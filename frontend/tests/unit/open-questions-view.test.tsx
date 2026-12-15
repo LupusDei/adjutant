@@ -62,7 +62,7 @@ function makeQuestion(overrides: Partial<AgentQuestion> = {}): AgentQuestion {
     answerBody: null,
     chosenOption: null,
     answeredBy: null,
-    beadId: null,
+    taskId: null,
     conversationId: 'conv-1',
     createdAt: '2026-05-31T10:00:00Z',
     answeredAt: null,

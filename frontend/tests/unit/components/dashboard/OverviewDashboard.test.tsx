@@ -8,15 +8,10 @@ vi.mock('../../../../src/hooks/useProjectOverview', () => ({
   useOverview: vi.fn(),
 }));
 
-// Mock priorityLabel used by OverviewDashboard
-vi.mock('../../../../src/hooks/useDashboardBeads', () => ({
-  priorityLabel: vi.fn(() => 'MED'),
-}));
-
 // Mock the ProjectContext
 vi.mock('../../../../src/contexts/ProjectContext', () => ({
   useProject: vi.fn(() => ({
-    selectedProject: { id: 'test', name: 'test', path: '/test', hasBeads: true },
+    selectedProject: { id: 'test', name: 'test', path: '/test' },
     projects: [],
     loading: false,
     selectProject: vi.fn(),
@@ -30,8 +25,6 @@ describe('DashboardView', () => {
     (useOverview as ReturnType<typeof vi.fn>).mockReturnValue({
       data: {
         projects: [{ id: 'test', name: 'test', path: '/test' }],
-        beads: { open: [], inProgress: [], recentlyClosed: [] },
-        epics: { inProgress: [], recentlyCompleted: [] },
         agents: [],
         unreadMessages: [],
       },

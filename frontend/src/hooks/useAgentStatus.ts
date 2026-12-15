@@ -13,7 +13,7 @@ export interface AgentStatusInfo {
   status: string;
   task?: string;
   percentage?: number;
-  beadId?: string;
+  taskId?: string;
 }
 
 export interface UseAgentStatusResult {
@@ -26,7 +26,7 @@ interface IncomingWithMetadata extends IncomingChatMessage {
     status?: string;
     task?: string;
     percentage?: number;
-    beadId?: string;
+    taskId?: string;
   };
 }
 
@@ -44,7 +44,7 @@ export function useAgentStatus(): UseAgentStatusResult {
     };
     if (meta.task !== undefined) info.task = meta.task;
     if (meta.percentage !== undefined) info.percentage = meta.percentage;
-    if (meta.beadId !== undefined) info.beadId = meta.beadId;
+    if (meta.taskId !== undefined) info.taskId = meta.taskId;
 
     setStatuses((prev) => {
       const next = new Map(prev);

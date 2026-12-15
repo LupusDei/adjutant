@@ -1,32 +1,29 @@
 import { describe, it, expect } from 'vitest';
 import { timelineEventProject, timelineActionText } from '../../src/components/dashboard/timelineRow';
 
-/**
- * Timeline row helpers (Overview dashboard timeline section).
- * The `events` table carries no project_id, so the project tag is best-effort:
- * detail.projectName when present, else the bead-id prefix (e.g. adj-181.3 -> adj).
- */
+/** Timeline row helpers (Overview dashboard timeline section). */
 describe('timelineEventProject', () => {
-  it('returns detail.projectName when present', () => {
-    expect(timelineEventProject({ detail: { projectName: 'bloomfolio' }, beadId: null })).toBe('bloomfolio');
+  const projects = [
+    { id: '7fab7406', name: 'bloomfolio' },
+    { id: '0e578d15', name: 'adjutant' },
+  ];
+
+  it('looks up the name of the project the event carries', () => {
+    expect(timelineEventProject({ detail: { projectId: '0e578d15' } }, projects)).toBe('adjutant');
   });
 
-  it('derives the project prefix from beadId when no projectName', () => {
-    expect(timelineEventProject({ detail: null, beadId: 'adj-181.3.1' })).toBe('adj');
-    expect(timelineEventProject({ detail: { status: 'working' }, beadId: 'adj-181' })).toBe('adj');
+  it('returns detail.projectName when the event names the project itself', () => {
+    expect(timelineEventProject({ detail: { projectName: 'bloomfolio' } }, projects)).toBe('bloomfolio');
   });
 
-  it('prefers projectName over the bead prefix', () => {
-    expect(timelineEventProject({ detail: { projectName: 'adjutant' }, beadId: 'adj-181' })).toBe('adjutant');
+  it('returns null when the event has no project', () => {
+    expect(timelineEventProject({ detail: null }, projects)).toBeNull();
+    expect(timelineEventProject({ detail: { status: 'idle' } }, projects)).toBeNull();
   });
 
-  it('returns null when neither projectName nor beadId is available', () => {
-    expect(timelineEventProject({ detail: null, beadId: null })).toBeNull();
-    expect(timelineEventProject({ detail: { status: 'idle' }, beadId: null })).toBeNull();
-  });
-
-  it('ignores a non-string projectName', () => {
-    expect(timelineEventProject({ detail: { projectName: 42 }, beadId: 'adj-9' })).toBe('adj');
+  it('returns null when the project is unknown or not a string', () => {
+    expect(timelineEventProject({ detail: { projectId: 'deadbeef' } }, projects)).toBeNull();
+    expect(timelineEventProject({ detail: { projectName: 42 } }, projects)).toBeNull();
   });
 });
 

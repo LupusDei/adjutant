@@ -6,7 +6,7 @@
  * Previously `useUnreadCounts()` was called directly from `AppContent`.
  * Every incoming chat_message bumped the hook's internal state, which
  * forced AppContent to re-render — and that propagated to every tab
- * view (CommandChat, BeadsView, TimelineView, …) even though none of
+ * view (CommandChat, TasksView, TimelineView, …) even though none of
  * those views care about the unread count. The result was hundreds of
  * unnecessary re-renders on every WS message.
  *

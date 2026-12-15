@@ -27,13 +27,20 @@ const ProjectContext = createContext<ProjectContextValue | null>(null);
 
 const STORAGE_KEY = 'adjutant-selected-project';
 
+/**
+ * Stored when "all projects" is chosen on purpose. Nothing stored means no choice has
+ * been made yet, which is when the first project gets picked.
+ */
+const ALL_PROJECTS = 'all';
+
 // ============================================================================
 // Provider
 // ============================================================================
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(() => {
+  // A project id, ALL_PROJECTS, or null while nothing has been chosen.
+  const [selection, setSelection] = useState<string | null>(() => {
     try {
       return localStorage.getItem(STORAGE_KEY);
     } catch {
@@ -60,35 +67,24 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   }, [fetchProjects]);
 
   // Derive selected project from ID
-  const selectedProject = useMemo(() => {
-    if (!selectedProjectId) return null;
-    return projects.find((p) => p.id === selectedProjectId) ?? null;
-  }, [selectedProjectId, projects]);
-
-  // Auto-select active project if none selected and projects are loaded
-  useEffect(() => {
-    if (!selectedProjectId && projects.length > 0) {
-      const defaultProject = projects.find(p => p.hasBeads) ?? projects[0];
-      if (defaultProject) {
-        setSelectedProjectId(defaultProject.id);
-        try {
-          localStorage.setItem(STORAGE_KEY, defaultProject.id);
-        } catch { /* ignore */ }
-      }
-    }
-  }, [selectedProjectId, projects]);
+  const selectedProject = useMemo(
+    () => projects.find((p) => p.id === selection) ?? null,
+    [selection, projects],
+  );
 
   const selectProject = useCallback((projectId: string | null) => {
-    setSelectedProjectId(projectId);
+    const next = projectId ?? ALL_PROJECTS;
+    setSelection(next);
     try {
-      if (projectId) {
-        localStorage.setItem(STORAGE_KEY, projectId);
-      } else {
-        localStorage.removeItem(STORAGE_KEY);
-      }
+      localStorage.setItem(STORAGE_KEY, next);
     } catch { /* ignore */ }
-
   }, []);
+
+  // Pick the first project until a choice has been made
+  useEffect(() => {
+    const firstProject = projects[0];
+    if (selection === null && firstProject) selectProject(firstProject.id);
+  }, [selection, projects, selectProject]);
 
   const refresh = useCallback(() => {
     void fetchProjects();

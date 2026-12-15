@@ -44,7 +44,7 @@ function makeEvent(idx: number): TimelineEvent {
     agentId: 'agent-x',
     action: `action ${idx}`,
     detail: null,
-    beadId: null,
+    taskId: null,
     messageId: null,
     createdAt: new Date(Date.now() - idx * 1000).toISOString(),
   };

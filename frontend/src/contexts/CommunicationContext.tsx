@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef, type ReactNode } from 'react';
 import type { CommunicationPriority, ConnectionStatus, MessageAttachment } from '../types';
+import type { Task, TaskEvent } from '../types/tasks';
 import { getApiKey, api } from '../services/api';
 
 // ============================================================================
@@ -34,7 +35,7 @@ export interface IncomingTimelineEvent {
   agentId: string;
   action: string;
   detail: Record<string, unknown> | null;
-  beadId?: string;
+  taskId?: string;
   messageId?: string;
   createdAt: string;
 }
@@ -64,6 +65,7 @@ export interface SendMessageOptions {
 type MessageHandler = (msg: IncomingChatMessage) => void;
 type TimelineEventHandler = (event: IncomingTimelineEvent) => void;
 type AgentStatusHandler = (event: IncomingAgentStatus) => void;
+type TaskEventHandler = (event: TaskEvent) => void;
 
 /** Shape of a parsed WebSocket server message. */
 interface WsServerMsg {
@@ -89,9 +91,13 @@ interface WsServerMsg {
   agentId?: string;
   action?: string;
   detail?: Record<string, unknown> | null;
-  beadId?: string;
+  taskId?: string;
   messageId?: string;
   createdAt?: string;
+  // Task event fields
+  projectId?: string;
+  task?: Task;
+  taskIds?: string[];
 }
 
 /**
@@ -112,6 +118,8 @@ export interface CommunicationActionsContextValue {
    * Returns an unsubscribe function.
    */
   subscribeAgentStatus: (callback: AgentStatusHandler) => () => void;
+  /** Subscribe to task changes. Returns an unsubscribe function. */
+  subscribeTasks: (callback: TaskEventHandler) => () => void;
   /**
    * Join a conversation's room-scoped fan-out on the SHARED connection
    * (adj-83hau). Sends `{type:'subscribe',conversationId}` and remembers the
@@ -210,6 +218,7 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
   const subscribersRef = useRef<Set<MessageHandler>>(new Set());
   const timelineSubscribersRef = useRef<Set<TimelineEventHandler>>(new Set());
   const agentStatusSubscribersRef = useRef<Set<AgentStatusHandler>>(new Set());
+  const taskSubscribersRef = useRef<Set<TaskEventHandler>>(new Set());
   /**
    * Conversations this client wants room-scoped fan-out for (channels). Held in
    * a ref so it survives reconnects: on every `connected` frame we re-send a
@@ -247,6 +256,17 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
     for (const cb of agentStatusSubscribersRef.current) {
       try { cb(event); } catch { /* ignore subscriber errors */ }
     }
+  }, []);
+
+  const notifyTask = useCallback((event: TaskEvent) => {
+    for (const cb of taskSubscribersRef.current) {
+      try { cb(event); } catch { /* ignore subscriber errors */ }
+    }
+  }, []);
+
+  const subscribeTasks = useCallback((callback: TaskEventHandler) => {
+    taskSubscribersRef.current.add(callback);
+    return () => { taskSubscribersRef.current.delete(callback); };
   }, []);
 
   const subscribeAgentStatus = useCallback((callback: AgentStatusHandler) => {
@@ -518,10 +538,21 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
                 agentId: msg.agentId,
                 action: msg.action,
                 detail: msg.detail ?? null,
-                beadId: msg.beadId,
+                taskId: msg.taskId,
                 messageId: msg.messageId,
                 createdAt: msg.createdAt,
               });
+            }
+            break;
+          case 'task:created':
+          case 'task:updated':
+            if (msg.projectId && msg.task) {
+              notifyTask({ type: msg.type, projectId: msg.projectId, task: msg.task });
+            }
+            break;
+          case 'task:deleted':
+            if (msg.projectId && msg.taskIds) {
+              notifyTask({ type: msg.type, projectId: msg.projectId, taskIds: msg.taskIds });
             }
             break;
           case 'error':
@@ -581,7 +612,7 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
     }
 
     return teardown;
-  }, [priority, notify, notifyTimeline, notifyAgentStatus]);
+  }, [priority, notify, notifyTimeline, notifyAgentStatus, notifyTask]);
 
   // ---------------------------------------------------------------------------
   // Send message — WebSocket if open, otherwise HTTP fallback
@@ -632,8 +663,8 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
   // Context values — actions are stable; status is volatile
   // ---------------------------------------------------------------------------
   const actionsValue = useMemo<CommunicationActionsContextValue>(
-    () => ({ sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeConversation, unsubscribeConversation }),
-    [sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeConversation, unsubscribeConversation],
+    () => ({ sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeTasks, subscribeConversation, unsubscribeConversation }),
+    [sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeTasks, subscribeConversation, unsubscribeConversation],
   );
 
   const statusValue = useMemo<CommunicationStatusContextValue>(

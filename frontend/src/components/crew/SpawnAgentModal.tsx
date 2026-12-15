@@ -18,7 +18,7 @@ export interface SpawnAgentModalProps {
 type SpawnState = 'idle' | 'spawning' | 'success' | 'error';
 
 export function SpawnAgentModal({ onClose, onSpawned }: SpawnAgentModalProps) {
-  const { projects } = useProject();
+  const { projects, selectedProject } = useProject();
   const [callsign, setCallsign] = useState('');
   const [callsigns, setCallsigns] = useState<CallsignSetting[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
@@ -35,14 +35,14 @@ export function SpawnAgentModal({ onClose, onSpawned }: SpawnAgentModalProps) {
       .catch(() => { /* callsigns are optional */ });
   }, []);
 
-  // Auto-select: first project with beads, or the only project
+  // Start from the project chosen in the header, else the first one
   useEffect(() => {
     if (selectedProjectId) return;
-    const defaultProject = projects.find(p => p.hasBeads) ?? projects[0];
+    const defaultProject = selectedProject ?? projects[0];
     if (defaultProject) {
       setSelectedProjectId(defaultProject.id);
     }
-  }, [projects, selectedProjectId]);
+  }, [projects, selectedProject, selectedProjectId]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -189,7 +189,6 @@ function ProjectButton({ project, selected, onSelect }: {
       {project.gitRemote && (
         <span style={styles.projectRemote}>{project.gitRemote}</span>
       )}
-      {project.hasBeads && <span style={styles.activeBadge}>HAS BEADS</span>}
       {selected && <span style={styles.checkmark}>{'\u2713'}</span>}
     </button>
   );
@@ -353,14 +352,6 @@ const styles = {
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
-  },
-  activeBadge: {
-    fontSize: '0.55rem',
-    padding: '1px 5px',
-    border: '1px solid var(--crt-phosphor)',
-    color: 'var(--crt-phosphor)',
-    letterSpacing: '0.05em',
-    flexShrink: 0,
   },
   checkmark: {
     color: 'var(--crt-phosphor-bright)',

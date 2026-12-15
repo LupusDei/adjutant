@@ -130,10 +130,10 @@ export const AutoDevelopPanel: React.FC<AutoDevelopPanelProps> = ({ status }) =>
         </div>
 
         {/* Execution Summary */}
-        {status.epicsInExecution > 0 && (
+        {status.proposals.accepted > 0 && (
           <div className="auto-develop-execution">
-            <span className="auto-develop-execution-label">EPICS IN EXECUTION:</span>
-            <span className="auto-develop-execution-count">{status.epicsInExecution}</span>
+            <span className="auto-develop-execution-label">PROPOSALS IN EXECUTION:</span>
+            <span className="auto-develop-execution-count">{status.proposals.accepted}</span>
           </div>
         )}
       </div>

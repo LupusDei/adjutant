@@ -1,25 +1,18 @@
 /**
  * Pure helpers for the Overview dashboard timeline rows (adj timeline UX pass).
- *
- * The backend `events` table has no project_id column, so the project tag is
- * best-effort: prefer an explicit `detail.projectName`, else fall back to the
- * bead-id prefix (e.g. `adj-181.3.1` -> `adj`). Returns null when neither is
- * available (e.g. a status_change / message_sent event with no bead).
  */
 
-interface TimelineRowLike {
-  detail: Record<string, unknown> | null;
-  beadId: string | null;
-}
-
-export function timelineEventProject(evt: TimelineRowLike): string | null {
-  const pnRaw = evt.detail ? evt.detail['projectName'] : undefined;
-  if (typeof pnRaw === 'string' && pnRaw) return pnRaw;
-  if (evt.beadId) {
-    const prefix = evt.beadId.split('-')[0];
-    if (prefix) return prefix;
-  }
-  return null;
+/**
+ * The name of the project an event belongs to, when the event says so. The backend
+ * `events` table has no project column, so many events (e.g. status_change) have none.
+ */
+export function timelineEventProject(
+  evt: { detail: Record<string, unknown> | null },
+  projects: readonly { id: string; name: string }[],
+): string | null {
+  const projectName = evt.detail?.['projectName'];
+  if (typeof projectName === 'string' && projectName) return projectName;
+  return projects.find((project) => project.id === evt.detail?.['projectId'])?.name ?? null;
 }
 
 /**

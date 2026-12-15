@@ -78,9 +78,9 @@ export interface BudgetRecord {
   updatedAt: string;
 }
 
-/** Per-bead cost result from GET /api/costs/by-bead/:id. */
-export interface BeadCostResult {
-  beadId: string;
+/** Cost of one task and its subtasks, from GET /api/costs/by-task/:id. */
+export interface TaskCostResult {
+  taskId: string;
   totalCost: number;
   sessions: {
     sessionId: string;
@@ -163,12 +163,9 @@ export const costApi = {
     return costFetch<BudgetRecord[]>('/costs/budget');
   },
 
-  /** Fetch cost for a specific bead, optionally with children for epic aggregation. */
-  async fetchBeadCost(beadId: string, children?: string[]): Promise<BeadCostResult> {
-    const params = children && children.length > 0
-      ? `?children=${children.join(',')}`
-      : '';
-    return costFetch<BeadCostResult>(`/costs/by-bead/${encodeURIComponent(beadId)}${params}`);
+  /** Fetch what a task has cost, its subtasks included. */
+  async fetchTaskCost(taskId: string): Promise<TaskCostResult> {
+    return costFetch<TaskCostResult>(`/costs/by-task/${encodeURIComponent(taskId)}`);
   },
 
   /** Create or update a budget. */
@@ -208,13 +205,13 @@ export const costApi = {
    */
   async downloadCostCsv(filters?: {
     agentId?: string;
-    beadId?: string;
+    taskId?: string;
     startDate?: string;
     endDate?: string;
   }): Promise<void> {
     const params = new URLSearchParams();
     if (filters?.agentId) params.set('agentId', filters.agentId);
-    if (filters?.beadId) params.set('beadId', filters.beadId);
+    if (filters?.taskId) params.set('taskId', filters.taskId);
     if (filters?.startDate) params.set('startDate', filters.startDate);
     if (filters?.endDate) params.set('endDate', filters.endDate);
 

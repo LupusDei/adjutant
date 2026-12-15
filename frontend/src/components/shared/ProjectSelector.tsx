@@ -47,7 +47,6 @@ export function ProjectSelector({ className = '' }: { className?: string }) {
                 {projects.map(project => (
                   <option key={project.id} value={project.id}>
                     {project.name.toUpperCase()}
-                    {project.hasBeads ? ' ●' : ''}
                   </option>
                 ))}
               </select>

@@ -1,9 +1,8 @@
 /**
  * Tests for standalone hash routing (adj-200.4.4 / T014).
  *
- * Adds a `#proposal/<id>` standalone route mirroring the existing
- * `#graph/<epicId>` route. parseHashRoute must resolve it to a ProposalPage
- * wrapper target, and ProposalPage must fetch + render the proposal.
+ * `#proposal/<id>` opens one proposal on its own page. parseHashRoute must resolve
+ * it to a ProposalPage wrapper target, and ProposalPage must fetch + render the proposal.
  *
  * @module tests/unit/app-routing
  */
@@ -34,11 +33,6 @@ describe("parseHashRoute (adj-200.4.4)", () => {
   it("URL-decodes the proposal id", () => {
     setHash("#proposal/adj%2F200");
     expect(parseHashRoute()).toEqual({ type: "proposal", proposalId: "adj/200" });
-  });
-
-  it("still resolves the existing #graph route", () => {
-    setHash("#graph/adj-200");
-    expect(parseHashRoute()).toEqual({ type: "graph", epicId: "adj-200" });
   });
 
   it("returns null for an unrelated hash", () => {

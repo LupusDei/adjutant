@@ -2,7 +2,7 @@
  * TimelineView - Main timeline tab showing a chronological event stream.
  *
  * Displays agent activity events (status changes, progress reports,
- * announcements, messages, bead updates) in a scrollable vertical list
+ * announcements, messages, task updates) in a scrollable vertical list
  * with date separators, filters, and load-more pagination.
  */
 

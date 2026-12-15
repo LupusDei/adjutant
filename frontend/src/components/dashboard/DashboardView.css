@@ -88,18 +88,6 @@
     font-size: 0.65rem;
   }
 
-  .dashboard-epics-item {
-    padding: 8px;
-  }
-
-  .dashboard-epics-title {
-    font-size: 0.85rem;
-  }
-
-  .dashboard-epics-status {
-    font-size: 0.6rem;
-  }
-
   .dashboard-progress-text {
     font-size: 0.65rem;
     min-width: 60px;
@@ -474,73 +462,6 @@
   white-space: nowrap;
 }
 
-/* Epics list styles */
-.dashboard-epics-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.dashboard-epics-item {
-  padding: 10px;
-  border: 1px solid var(--crt-phosphor-dim);
-  background: rgba(0, 0, 0, 0.3);
-  min-width: 0;
-  overflow: hidden;
-}
-
-.dashboard-epics-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-  min-width: 0;
-}
-
-.dashboard-epics-title {
-  font-weight: bold;
-  color: var(--crt-phosphor);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-  min-width: 0;
-}
-
-.dashboard-epics-status {
-  font-size: 0.7rem;
-  padding: 2px 6px;
-  border-radius: 2px;
-  margin-left: 8px;
-}
-
-.dashboard-epics-status-active,
-.dashboard-epics-status-in_progress {
-  background: rgba(0, 255, 0, 0.2);
-  color: var(--crt-phosphor);
-  border: 1px solid var(--crt-phosphor);
-}
-
-.dashboard-epics-status-completed,
-.dashboard-epics-status-done {
-  background: rgba(100, 100, 100, 0.2);
-  color: var(--crt-phosphor-dim);
-  border: 1px solid var(--crt-phosphor-dim);
-}
-
-.dashboard-epics-status-pending {
-  background: rgba(255, 170, 0, 0.15);
-  color: #FFAA00;
-  border: 1px solid #FFAA00;
-}
-
-.dashboard-epics-progress {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
 .dashboard-progress-bar {
   flex: 1;
   height: 8px;
@@ -561,109 +482,6 @@
   color: var(--crt-phosphor-dim);
   min-width: 80px;
   text-align: right;
-}
-
-.dashboard-epics-issues {
-  display: block;
-  font-size: 0.75rem;
-  color: var(--crt-phosphor-dim);
-  margin-top: 6px;
-}
-
-/* Beads widget styles */
-.dashboard-beads-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.dashboard-bead-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  border: 1px solid rgba(0, 255, 0, 0.1);
-  background: rgba(0, 0, 0, 0.2);
-  min-width: 0;
-  overflow: hidden;
-}
-
-.dashboard-bead-id {
-  font-size: 0.7rem;
-  color: var(--crt-phosphor-dim);
-  flex-shrink: 0;
-  min-width: 70px;
-}
-
-.dashboard-bead-title {
-  font-size: 0.8rem;
-  color: var(--crt-phosphor);
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.dashboard-bead-priority {
-  font-size: 0.6rem;
-  padding: 1px 4px;
-  border-radius: 2px;
-  text-transform: uppercase;
-  flex-shrink: 0;
-}
-
-.dashboard-bead-priority-0 {
-  color: var(--crt-red);
-  border: 1px solid var(--crt-red);
-  background: rgba(255, 68, 68, 0.15);
-}
-
-.dashboard-bead-priority-1 {
-  color: #FFAA00;
-  border: 1px solid #FFAA00;
-  background: rgba(255, 170, 0, 0.15);
-}
-
-.dashboard-bead-priority-2 {
-  color: var(--crt-phosphor-dim);
-  border: 1px solid var(--crt-phosphor-dim);
-}
-
-.dashboard-bead-priority-3 {
-  color: #666;
-  border: 1px solid #444;
-}
-
-.dashboard-bead-priority-4 {
-  color: #555;
-  border: 1px solid #333;
-}
-
-/* Bead completion timestamp */
-.dashboard-bead-timestamp {
-  font-size: 0.65rem;
-  color: var(--crt-phosphor-dim);
-  opacity: 0.7;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-/* Epic completed row with timestamp beside card */
-.dashboard-epic-completed-row {
-  position: relative;
-}
-
-.dashboard-epic-completed-time {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  font-size: 0.65rem;
-  color: var(--crt-phosphor-dim);
-  opacity: 0.7;
-  white-space: nowrap;
-  pointer-events: none;
 }
 
 /* Unread messages widget */
@@ -828,48 +646,6 @@
   gap: 8px;
 }
 
-/* Overview epic card (inline, no external component dependency) */
-.dashboard-overview-epic-card {
-  background: rgba(0, 255, 0, 0.03);
-  border: 1px solid var(--crt-phosphor-dim);
-  border-radius: 2px;
-  padding: 12px;
-}
-
-.dashboard-overview-epic-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
-}
-
-.dashboard-overview-epic-id {
-  font-size: 11px;
-  color: var(--crt-phosphor-dim);
-  letter-spacing: 0.1em;
-}
-
-.dashboard-overview-epic-status {
-  font-size: 10px;
-  padding: 2px 6px;
-  border: 1px solid;
-  border-radius: 2px;
-  letter-spacing: 0.05em;
-}
-
-.dashboard-overview-epic-title {
-  font-size: 13px;
-  color: var(--crt-phosphor);
-  margin-bottom: 8px;
-  line-height: 1.3;
-}
-
-.dashboard-overview-epic-progress {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 @media (max-width: 768px) {
   .dashboard-agent-name {
     min-width: 50px;
@@ -882,14 +658,6 @@
 }
 
 @media (max-width: 768px) {
-  .dashboard-bead-id {
-    min-width: 55px;
-    font-size: 0.6rem;
-  }
-
-  .dashboard-bead-title {
-    font-size: 0.7rem;
-  }
 
   .dashboard-unread-agent {
     min-width: 50px;
@@ -1013,37 +781,6 @@
   box-shadow: none;
 }
 
-/* Epics */
-[data-theme='document'] .dashboard-epics-item {
-  border-color: var(--theme-border-color);
-  background: var(--theme-bg-screen);
-  border-radius: 6px;
-  padding: 14px;
-}
-
-[data-theme='document'] .dashboard-epics-title {
-  color: var(--theme-text-primary);
-}
-
-[data-theme='document'] .dashboard-epics-status {
-  border-radius: 4px;
-  font-size: 0.7rem;
-}
-
-[data-theme='document'] .dashboard-epics-status-active,
-[data-theme='document'] .dashboard-epics-status-in_progress {
-  background: rgba(22, 163, 74, 0.1);
-  color: #16A34A;
-  border-color: #16A34A;
-}
-
-[data-theme='document'] .dashboard-epics-status-completed,
-[data-theme='document'] .dashboard-epics-status-done {
-  background: rgba(0, 0, 0, 0.04);
-  color: var(--theme-text-secondary);
-  border-color: var(--theme-border-color);
-}
-
 [data-theme='document'] .dashboard-progress-bar {
   border-color: var(--theme-border-color);
   background: var(--theme-bg-elevated);
@@ -1059,27 +796,6 @@
 
 [data-theme='document'] .dashboard-progress-text {
   color: var(--theme-text-secondary);
-}
-
-/* Bead rows */
-[data-theme='document'] .dashboard-bead-row {
-  border-color: var(--theme-border-color);
-  background: var(--theme-bg-screen);
-  border-radius: 4px;
-  padding: 6px 10px;
-}
-
-[data-theme='document'] .dashboard-bead-id {
-  color: var(--theme-text-secondary);
-}
-
-[data-theme='document'] .dashboard-bead-title {
-  color: var(--theme-text-primary);
-}
-
-[data-theme='document'] .dashboard-bead-priority {
-  border-radius: 3px;
-  text-transform: none;
 }
 
 /* Unread rows */
@@ -1182,29 +898,6 @@
 /* Empty state */
 [data-theme='document'] .dashboard-empty-text {
   color: var(--theme-text-secondary);
-}
-
-/* Overview epic cards */
-[data-theme='document'] .dashboard-overview-epic-card {
-  background: var(--theme-bg-screen);
-  border-color: var(--theme-border-color);
-  border-radius: 6px;
-  padding: 14px;
-}
-
-[data-theme='document'] .dashboard-overview-epic-id {
-  color: var(--theme-text-secondary);
-  letter-spacing: normal;
-}
-
-[data-theme='document'] .dashboard-overview-epic-status {
-  border-radius: 4px;
-  letter-spacing: normal;
-}
-
-[data-theme='document'] .dashboard-overview-epic-title {
-  color: var(--theme-text-primary);
-  font-size: 0.875rem;
 }
 
 /* ============================================
@@ -1346,55 +1039,6 @@
   color: var(--theme-text-secondary);
 }
 
-/* Epics: rounded cards with colorful status badges */
-[data-theme='friendly'] .dashboard-epics-item {
-  border: 2px solid #E4DDFF;
-  background: #FFFFFF;
-  border-radius: 12px;
-  padding: 14px;
-  transition: all 0.2s ease;
-}
-
-[data-theme='friendly'] .dashboard-epics-item:hover {
-  border-color: var(--theme-accent);
-  box-shadow: 0 4px 14px rgba(88, 86, 214, 0.12);
-}
-
-[data-theme='friendly'] .dashboard-epics-title {
-  color: var(--theme-text-primary);
-  font-weight: 700;
-}
-
-[data-theme='friendly'] .dashboard-epics-status {
-  border-radius: 8px;
-  font-size: 0.7rem;
-  font-weight: 600;
-}
-
-[data-theme='friendly'] .dashboard-epics-status-active,
-[data-theme='friendly'] .dashboard-epics-status-in_progress {
-  background: rgba(46, 158, 75, 0.12);
-  color: #2E9E4B;
-  border: 1px solid #2E9E4B;
-}
-
-[data-theme='friendly'] .dashboard-epics-status-completed,
-[data-theme='friendly'] .dashboard-epics-status-done {
-  background: rgba(88, 86, 214, 0.08);
-  color: var(--theme-text-secondary);
-  border: 1px solid var(--theme-border-color);
-}
-
-[data-theme='friendly'] .dashboard-epics-status-pending {
-  background: rgba(249, 168, 37, 0.12);
-  color: #D4930D;
-  border: 1px solid #F9A825;
-}
-
-[data-theme='friendly'] .dashboard-epics-issues {
-  color: var(--theme-text-secondary);
-}
-
 /* Progress bar: rounded with indigo fill */
 [data-theme='friendly'] .dashboard-progress-bar {
   border: 2px solid #E4DDFF;
@@ -1412,73 +1056,6 @@
 [data-theme='friendly'] .dashboard-progress-text {
   color: var(--theme-text-secondary);
   font-weight: 600;
-}
-
-/* Bead rows: rounded with soft hover */
-[data-theme='friendly'] .dashboard-bead-row {
-  border: 2px solid #E4DDFF;
-  background: #FFFFFF;
-  border-radius: 10px;
-  padding: 6px 12px;
-  transition: all 0.2s ease;
-}
-
-[data-theme='friendly'] .dashboard-bead-row:hover {
-  border-color: var(--theme-accent);
-  background: rgba(88, 86, 214, 0.04);
-}
-
-[data-theme='friendly'] .dashboard-bead-id {
-  color: var(--theme-text-secondary);
-}
-
-[data-theme='friendly'] .dashboard-bead-title {
-  color: var(--theme-text-primary);
-  font-weight: 600;
-}
-
-[data-theme='friendly'] .dashboard-bead-priority {
-  border-radius: 8px;
-  text-transform: none;
-  font-weight: 600;
-}
-
-[data-theme='friendly'] .dashboard-bead-priority-0 {
-  color: #FFFFFF;
-  background: #E8453A;
-  border-color: #E8453A;
-}
-
-[data-theme='friendly'] .dashboard-bead-priority-1 {
-  color: #D4930D;
-  background: rgba(249, 168, 37, 0.15);
-  border-color: #F9A825;
-}
-
-[data-theme='friendly'] .dashboard-bead-priority-2 {
-  color: var(--theme-text-secondary);
-  border-color: var(--theme-border-color);
-  background: rgba(88, 86, 214, 0.06);
-}
-
-[data-theme='friendly'] .dashboard-bead-priority-3 {
-  color: #8576AF;
-  border-color: #D4CBEF;
-  background: rgba(133, 118, 175, 0.06);
-}
-
-[data-theme='friendly'] .dashboard-bead-priority-4 {
-  color: #A89CC4;
-  border-color: #E4DDFF;
-  background: rgba(164, 156, 196, 0.06);
-}
-
-[data-theme='friendly'] .dashboard-bead-timestamp {
-  color: var(--theme-text-secondary);
-}
-
-[data-theme='friendly'] .dashboard-epic-completed-time {
-  color: var(--theme-text-secondary);
 }
 
 /* Unread rows: rounded with colorful unread count */
@@ -1610,32 +1187,6 @@
   font-weight: 600;
 }
 
-/* Overview epic cards */
-[data-theme='friendly'] .dashboard-overview-epic-card {
-  background: #FFFFFF;
-  border: 2px solid #E4DDFF;
-  border-radius: 12px;
-  padding: 14px;
-  box-shadow: 0 2px 8px rgba(88, 86, 214, 0.06);
-}
-
-[data-theme='friendly'] .dashboard-overview-epic-id {
-  color: var(--theme-text-secondary);
-  letter-spacing: normal;
-}
-
-[data-theme='friendly'] .dashboard-overview-epic-status {
-  border-radius: 8px;
-  letter-spacing: normal;
-  font-weight: 600;
-}
-
-[data-theme='friendly'] .dashboard-overview-epic-title {
-  color: var(--theme-text-primary);
-  font-size: 0.9rem;
-  font-weight: 700;
-}
-
 /* View sub-title */
 [data-theme='friendly'] .dashboard-view-sub-title {
   color: var(--theme-accent);
@@ -1704,8 +1255,9 @@
 .dashboard-timeline-type-progress-report { color: #66ccff; border-color: #66ccff; }
 .dashboard-timeline-type-message-sent { color: #7f9cff; border-color: #4a5e99; }
 .dashboard-timeline-type-announcement { color: #ffaa00; border-color: #ffaa00; }
-.dashboard-timeline-type-bead-updated { color: #66ccff; border-color: #66ccff; }
-.dashboard-timeline-type-bead-closed { color: #44ff44; border-color: #44ff44; }
+.dashboard-timeline-type-task-created,
+.dashboard-timeline-type-task-updated { color: #66ccff; border-color: #66ccff; }
+.dashboard-timeline-type-task-completed { color: #44ff44; border-color: #44ff44; }
 .dashboard-timeline-type-coordinator-action { color: #cc88ff; border-color: #cc88ff; }
 .dashboard-timeline-type-schedule-check { color: #cc88ff; border-color: #8a6ab0; }
 .dashboard-timeline-type-auto-develop-enabled { color: #44ff44; border-color: #44ff44; }

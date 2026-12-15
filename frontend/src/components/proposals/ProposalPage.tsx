@@ -1,10 +1,9 @@
 /**
  * ProposalPage (adj-200) — full-page standalone proposal reader.
  *
- * Opened in a new browser window via the hash route `#proposal/<id>`, mirroring
- * EpicGraphPage's `#graph/<epicId>`. Fetches the proposal and renders its
- * self-contained HTML document in the sandboxed ProposalPageViewer, filling the
- * viewport with the green-phosphor chrome around it.
+ * Opened in a new browser window via the hash route `#proposal/<id>`. Fetches the
+ * proposal and renders its self-contained HTML document in the sandboxed
+ * ProposalPageViewer, filling the viewport with the green-phosphor chrome around it.
  */
 
 import { useEffect, useState, type CSSProperties } from 'react';

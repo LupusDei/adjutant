@@ -1,6 +1,6 @@
 /**
  * ProposalDetailView - Slide-out panel showing full proposal details.
- * Pip-Boy terminal aesthetic matching BeadDetailView.
+ * Pip-Boy terminal aesthetic.
  */
 
 import { type CSSProperties, useCallback, useEffect, useState } from 'react';

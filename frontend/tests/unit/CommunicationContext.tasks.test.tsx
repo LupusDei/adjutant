@@ -1,0 +1,103 @@
+/** Tests that task changes pushed by the server reach `subscribeTasks` callbacks. */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
+import type { ReactNode } from 'react';
+
+import {
+  CommunicationProvider,
+  useCommunicationActions,
+  type IncomingChatMessage,
+} from '../../src/contexts/CommunicationContext';
+import type { TaskEvent } from '../../src/types/tasks';
+import { makeTask } from '../fixtures/tasks';
+
+let socket: FakeSocket | null = null;
+
+class FakeSocket {
+  static readonly OPEN = 1;
+  readyState = FakeSocket.OPEN;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(public url: string) {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    socket = this;
+  }
+  send() { /* no server on the other end */ }
+  close() { /* nothing to release */ }
+  push(message: unknown) {
+    this.onmessage?.({ data: JSON.stringify(message) });
+  }
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  socket = null;
+  vi.stubGlobal('WebSocket', FakeSocket);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function setup() {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <CommunicationProvider>{children}</CommunicationProvider>
+  );
+  const { result } = renderHook(() => useCommunicationActions(), { wrapper });
+  const events: TaskEvent[] = [];
+  const chat: IncomingChatMessage[] = [];
+  let unsubscribe: () => void = () => undefined;
+  act(() => {
+    unsubscribe = result.current.subscribeTasks((event) => { events.push(event); });
+    result.current.subscribe((message) => { chat.push(message); });
+  });
+  return { events, chat, unsubscribe: () => { act(() => { unsubscribe(); }); } };
+}
+
+describe('CommunicationContext task events', () => {
+  it('should deliver created and updated tasks with the full task', () => {
+    const { events } = setup();
+    const task = makeTask({ status: 'in_progress' });
+
+    act(() => {
+      socket?.push({ type: 'task:created', projectId: 'proj-1', task: makeTask() });
+      socket?.push({ type: 'task:updated', projectId: 'proj-1', task });
+    });
+
+    expect(events).toEqual([
+      { type: 'task:created', projectId: 'proj-1', task: makeTask() },
+      { type: 'task:updated', projectId: 'proj-1', task },
+    ]);
+  });
+
+  it('should deliver the ids of deleted tasks', () => {
+    const { events } = setup();
+
+    act(() => { socket?.push({ type: 'task:deleted', projectId: 'proj-1', taskIds: ['T-1', 'T-2'] }); });
+
+    expect(events).toEqual([{ type: 'task:deleted', projectId: 'proj-1', taskIds: ['T-1', 'T-2'] }]);
+  });
+
+  it('should ignore a malformed event and keep task events out of chat', () => {
+    const { events, chat } = setup();
+
+    act(() => {
+      socket?.push({ type: 'task:updated', projectId: 'proj-1' });
+      socket?.push({ type: 'task:deleted', taskIds: ['T-1'] });
+      socket?.push({ type: 'task:created', projectId: 'proj-1', task: makeTask() });
+    });
+
+    expect(events).toHaveLength(1);
+    expect(chat).toEqual([]);
+  });
+
+  it('should stop delivering when unsubscribed', () => {
+    const { events, unsubscribe } = setup();
+
+    unsubscribe();
+    act(() => { socket?.push({ type: 'task:created', projectId: 'proj-1', task: makeTask() }); });
+
+    expect(events).toEqual([]);
+  });
+});

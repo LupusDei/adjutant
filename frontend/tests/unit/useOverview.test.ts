@@ -21,23 +21,8 @@ const MOCK_OVERVIEW: GlobalOverview = {
   projects: [
     { id: 'proj-1', name: 'Adjutant', path: '/code/adjutant' },
   ],
-  beads: {
-    open: [
-      { id: 'adj-001', title: 'Task 1', type: 'task', status: 'open', priority: 1, assignee: null, createdAt: '2026-03-01T00:00:00Z', updatedAt: null },
-    ],
-    inProgress: [
-      { id: 'adj-002', title: 'Task 2', type: 'task', status: 'in_progress', priority: 1, assignee: 'agent-1', createdAt: '2026-03-01T00:00:00Z', updatedAt: '2026-03-02T00:00:00Z' },
-    ],
-    recentlyClosed: [],
-  },
-  epics: {
-    inProgress: [
-      { id: 'adj-e01', title: 'Epic 1', status: 'in_progress', totalChildren: 5, closedChildren: 2, completionPercent: 40 },
-    ],
-    recentlyCompleted: [],
-  },
   agents: [
-    { id: 'agent-1', name: 'stetmann', status: 'working', currentBead: 'adj-002', unreadCount: 3, sessionId: 'sess-1' },
+    { id: 'agent-1', name: 'stetmann', status: 'working', project: 'Adjutant', currentTask: 'Fixing the login redirect', unreadCount: 3, sessionId: 'sess-1', cost: null, contextPercent: null },
   ],
   unreadMessages: [
     { agentId: 'agent-1', unreadCount: 3, latestBody: 'Hello there' },

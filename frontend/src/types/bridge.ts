@@ -12,7 +12,7 @@ export const BRIDGE_READONLY_TOOLS = [
   'get_project_state',
   'list_agents',
   'list_questions',
-  'list_beads',
+  'list_tasks',
   'get_auto_develop_status',
 ] as const;
 

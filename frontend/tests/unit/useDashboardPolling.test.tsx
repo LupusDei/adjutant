@@ -24,10 +24,6 @@ vi.mock('../../src/hooks/useProjectOverview', () => ({
   useOverview: vi.fn(),
 }));
 
-vi.mock('../../src/hooks/useDashboardBeads', () => ({
-  priorityLabel: vi.fn(() => 'MED'),
-}));
-
 vi.mock('../../src/contexts/ProjectContext', () => ({
   useProject: vi.fn(),
 }));
@@ -47,8 +43,6 @@ const useProjectMock = useProject as unknown as ReturnType<typeof vi.fn>;
 const EMPTY_OVERVIEW = {
   data: {
     projects: [],
-    beads: { open: [], inProgress: [], recentlyClosed: [] },
-    epics: { inProgress: [], recentlyCompleted: [] },
     agents: [],
     unreadMessages: [],
   },
@@ -64,7 +58,7 @@ describe('OverviewDashboard polling stability (adj-139.3.6)', () => {
     clearIntervalSpy = vi.spyOn(window, 'clearInterval');
     useOverviewMock.mockReturnValue(EMPTY_OVERVIEW);
     useProjectMock.mockReturnValue({
-      selectedProject: { id: 'proj-1', name: 'p1', path: '/p1', hasBeads: true },
+      selectedProject: { id: 'proj-1', name: 'p1', path: '/p1' },
       projects: [],
       loading: false,
       selectProject: vi.fn(),
@@ -91,7 +85,7 @@ describe('OverviewDashboard polling stability (adj-139.3.6)', () => {
     // Switch project 10 times.
     for (let i = 2; i <= 11; i++) {
       useProjectMock.mockReturnValue({
-        selectedProject: { id: `proj-${i}`, name: `p${i}`, path: `/p${i}`, hasBeads: true },
+        selectedProject: { id: `proj-${i}`, name: `p${i}`, path: `/p${i}` },
         projects: [],
         loading: false,
         selectProject: vi.fn(),

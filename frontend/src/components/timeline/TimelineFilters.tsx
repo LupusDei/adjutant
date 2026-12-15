@@ -1,7 +1,7 @@
 /**
  * TimelineFilters - Filter bar for the timeline view.
  *
- * Provides agent dropdown, event type chips, bead ID input,
+ * Provides agent dropdown, event type chips, task ID input,
  * and a clear-all button in a compact horizontal layout.
  */
 
@@ -23,8 +23,9 @@ const EVENT_TYPES = [
   { value: 'progress_report', label: 'PROGRESS', icon: '\u{1F4CA}' },
   { value: 'announcement', label: 'ANNOUNCE', icon: '\u{1F4E2}' },
   { value: 'message_sent', label: 'MESSAGE', icon: '\u{1F4AC}' },
-  { value: 'bead_updated', label: 'BEAD UPD', icon: '\u{1F4DD}' },
-  { value: 'bead_closed', label: 'BEAD CLOSE', icon: '\u2705' },
+  { value: 'task_created', label: 'NEW TASK', icon: '\u{1F4CB}' },
+  { value: 'task_updated', label: 'TASK', icon: '\u{1F4DD}' },
+  { value: 'task_completed', label: 'TASK DONE', icon: '\u2705' },
   { value: 'coordinator_action', label: 'COORD', icon: '\u{1F4BB}' },
   { value: 'proposal_completed', label: 'PROPOSAL DONE', icon: '\u2714' },
 ] as const;
@@ -36,7 +37,7 @@ export interface TimelineFiltersProps {
 }
 
 export function TimelineFilters({ filters, onFiltersChange, events }: TimelineFiltersProps) {
-  const [beadInput, setBeadInput] = useState(filters.beadId ?? '');
+  const [taskInput, setTaskInput] = useState(filters.taskId ?? '');
 
   // Extract unique agent IDs from events
   const agentIds = useMemo(() => {
@@ -49,16 +50,16 @@ export function TimelineFilters({ filters, onFiltersChange, events }: TimelineFi
     return Array.from(ids).sort();
   }, [events]);
 
-  // Debounce bead ID input
+  // Debounce task ID input
   useEffect(() => {
     const timer = setTimeout(() => {
-      const trimmed = beadInput.trim();
-      if (trimmed !== (filters.beadId ?? '')) {
-        onFiltersChange({ ...filters, beadId: trimmed || undefined });
+      const trimmed = taskInput.trim();
+      if (trimmed !== (filters.taskId ?? '')) {
+        onFiltersChange({ ...filters, taskId: trimmed || undefined });
       }
     }, 400);
     return () => { clearTimeout(timer); };
-  }, [beadInput, filters, onFiltersChange]);
+  }, [taskInput, filters, onFiltersChange]);
 
   const handleAgentChange = useCallback((agentId: string) => {
     onFiltersChange({ ...filters, agentId: agentId || undefined });
@@ -78,11 +79,11 @@ export function TimelineFilters({ filters, onFiltersChange, events }: TimelineFi
   }, [filters, onFiltersChange]);
 
   const handleClearAll = useCallback(() => {
-    setBeadInput('');
+    setTaskInput('');
     onFiltersChange({});
   }, [onFiltersChange]);
 
-  const hasActiveFilters = filters.agentId || filters.eventType || filters.beadId || filters.timeRange;
+  const hasActiveFilters = filters.agentId || filters.eventType || filters.taskId || filters.timeRange;
 
   return (
     <div style={styles.container}>
@@ -129,15 +130,15 @@ export function TimelineFilters({ filters, onFiltersChange, events }: TimelineFi
         ))}
       </div>
 
-      {/* Bead ID input */}
-      <div style={styles.beadInputContainer}>
+      {/* Task ID input */}
+      <div style={styles.taskInputContainer}>
         <input
           type="text"
-          value={beadInput}
-          onChange={(e) => { setBeadInput(e.target.value); }}
-          placeholder="BEAD ID..."
-          style={styles.beadInput}
-          aria-label="Filter by bead ID"
+          value={taskInput}
+          onChange={(e) => { setTaskInput(e.target.value); }}
+          placeholder="TASK ID..."
+          style={styles.taskInput}
+          aria-label="Filter by task ID"
         />
       </div>
 
@@ -195,10 +196,10 @@ const styles = {
     fontWeight: 'bold',
     textShadow: 'none',
   },
-  beadInputContainer: {
+  taskInputContainer: {
     position: 'relative',
   },
-  beadInput: {
+  taskInput: {
     backgroundColor: 'var(--theme-bg-elevated)',
     color: 'var(--crt-phosphor)',
     border: '1px solid var(--crt-phosphor-dim)',

@@ -13,7 +13,6 @@ function mockStatus(overrides: Partial<AutoDevelopStatus> = {}): AutoDevelopStat
     activeCycleId: null,
     visionContext: null,
     proposals: { inReview: 0, accepted: 0, escalated: 0, dismissed: 0 },
-    epicsInExecution: 0,
     cycleStats: { totalCycles: 0, completedCycles: 0 },
     ...overrides,
   };

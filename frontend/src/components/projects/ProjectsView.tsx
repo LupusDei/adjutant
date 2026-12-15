@@ -43,7 +43,7 @@ const styles = {
     fontFamily: '"Share Tech Mono", "Courier New", monospace',
     // The host `.tab-view` is `overflow: hidden` (App.tsx / main.css), so a tab
     // only scrolls if its mounted view supplies its own scroll container — every
-    // sibling view (BeadsList, EpicsList, CrewStats) does. ProjectsView did not,
+    // sibling view (CrewStats, TimelineView) does. ProjectsView did not,
     // so with many projects the list was clipped at the viewport with no scroll
     // (adj-8mnmd). Fill the tab height and scroll internally.
     flex: 1,
@@ -235,7 +235,6 @@ export function ProjectsView({ isActive: _isActive }: ProjectsViewProps) {
                       <span style={styles.rowPath}>{p.path}</span>
                     </span>
                     <span style={styles.badges}>
-                      {p.hasBeads && <span style={styles.badge}>BEADS</span>}
                       {sessionCount > 0 && (
                         <span style={styles.badge}>
                           {sessionCount} SESSION{sessionCount === 1 ? '' : 'S'}

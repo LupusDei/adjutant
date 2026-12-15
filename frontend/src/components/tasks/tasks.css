@@ -1,0 +1,549 @@
+/*
+ * Tasks screen.
+ *
+ * Lines of text and hairlines, no boxes: the prompt line and the [ ] [>] [x] marks
+ * carry the terminal character, everything else stays quiet. All colour and type comes
+ * from the theme tokens in CRTScreen.css, so the five themes need almost nothing here.
+ */
+
+.tasks {
+  --task-dim: var(--theme-text-secondary);
+  --task-line: color-mix(in srgb, var(--task-dim) 30%, transparent);
+  --task-edge: color-mix(in srgb, var(--task-dim) 60%, transparent);
+  --task-high: var(--crt-amber);
+  --task-danger: #FF5C5C;
+  --task-ground: var(--theme-bg-screen); /* what the lanes sit on */
+  --task-radius: 2px;
+  --task-mono: 'IBM Plex Mono', 'Share Tech Mono', ui-monospace, monospace;
+
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  color: var(--theme-text-primary);
+  font-family: var(--theme-font);
+}
+
+/* Pip-Boy's own secondary green is too dark to read at these sizes. */
+[data-theme='pipboy'] .tasks {
+  --task-dim: color-mix(in srgb, var(--theme-text-primary) 75%, var(--theme-bg-screen));
+  --task-mono: var(--theme-font);
+}
+
+/* Amber and light red disappear on a light background. */
+[data-theme='document'] .tasks,
+[data-theme='friendly'] .tasks {
+  --task-high: #B45309;
+  --task-danger: #B91C1C;
+}
+
+[data-theme='document'] .tasks,
+[data-theme='friendly'] .tasks,
+[data-theme='glass'] .tasks {
+  --task-radius: 6px;
+}
+
+/* Dark Mode puts a translucent panel between the screen and the lanes. */
+[data-theme='glass'] .tasks {
+  --task-ground: #0D0F1C;
+}
+
+.tasks :focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 2px;
+}
+
+.tasks-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+/* ---- Controls ---- */
+
+.task-control,
+.task-button {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--task-edge);
+  border-radius: var(--task-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.task-control::placeholder,
+.task-prompt-input::placeholder {
+  color: var(--task-dim);
+  opacity: 1;
+}
+
+/* Option lists are drawn by the system, which does not inherit the theme. */
+.task-control option {
+  background: var(--theme-bg-screen);
+  color: var(--theme-text-primary);
+}
+
+.task-button {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.task-button:hover:not(:disabled) {
+  border-color: currentColor;
+  background: var(--theme-bg-elevated);
+}
+
+.task-button:disabled {
+  color: var(--task-dim);
+  border-color: var(--task-line);
+  cursor: default;
+}
+
+.task-button[data-danger] {
+  color: var(--task-danger);
+}
+
+/* ---- Prompt line ---- */
+
+.task-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--task-edge);
+}
+
+.task-prompt:focus-within {
+  border-bottom-color: var(--theme-accent);
+}
+
+.task-prompt::before {
+  content: '>';
+  font-family: var(--task-mono);
+  font-weight: 600;
+  color: var(--theme-accent);
+}
+
+.task-prompt-input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 2.25rem;
+  background: transparent;
+  color: inherit;
+  caret-color: var(--theme-accent);
+}
+
+/* The whole line lights up instead. */
+.tasks .task-prompt-input:focus-visible {
+  outline: none;
+}
+
+/* On a phone the prompt stays a single line until you start a task. */
+@media (max-width: 700px) {
+  .task-prompt-input {
+    flex-basis: calc(100% - 2rem);
+  }
+
+  .task-prompt:not(:focus-within, :has(.task-prompt-input:not(:placeholder-shown))) > :not(.task-prompt-input) {
+    display: none;
+  }
+}
+
+.task-filters {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.task-filters input {
+  flex: 0 1 18rem;
+  min-width: 0;
+}
+
+/* ---- Lanes ---- */
+
+.task-lanes {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.task-lane {
+  min-width: 0;
+  border-radius: var(--task-radius);
+}
+
+.task-lane[data-target] {
+  outline: 1px dashed var(--theme-accent);
+  outline-offset: 0.375rem;
+}
+
+.task-lane-header,
+.task-panel-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding-bottom: 0.375rem;
+  border-bottom: 1px solid var(--task-edge);
+  font-family: var(--theme-font-display);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: var(--theme-label-spacing);
+  text-transform: var(--theme-text-transform);
+}
+
+.task-lane-header {
+  position: sticky;
+  top: -1rem; /* cancels the padding of the scrolling parent */
+  background: var(--task-ground);
+}
+
+.task-lane-count {
+  font-family: var(--theme-font);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--task-dim);
+}
+
+.task-lane-body > .task-button {
+  margin-top: 0.75rem;
+}
+
+.task-note {
+  padding: 0.75rem 0;
+  font-size: 0.875rem;
+  color: var(--task-dim);
+}
+
+.task-error {
+  font-size: 0.875rem;
+  color: var(--task-danger);
+}
+
+/* Side by side, each lane scrolling on its own. */
+@media (min-width: 1000px) {
+  .tasks-main {
+    overflow: hidden;
+  }
+
+  .task-lanes {
+    flex: 1;
+    min-height: 0;
+    grid-template: minmax(0, 1fr) / repeat(3, minmax(0, 1fr));
+    gap: 2rem;
+  }
+
+  .task-lane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .task-lane-header {
+    position: static;
+    background: none;
+  }
+
+  .task-lane-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+/* ---- Rows ---- */
+
+.task-row {
+  display: flex;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--task-line);
+}
+
+.task-row:hover,
+.task-row[data-open] {
+  background: var(--theme-bg-elevated);
+}
+
+.task-row[data-open] {
+  box-shadow: inset 2px 0 0 var(--theme-accent);
+}
+
+/* Focus rings sit inside the row: the lane would clip them otherwise. */
+.tasks .task-row :focus-visible {
+  outline-offset: -2px;
+}
+
+.task-mark,
+.task-open {
+  padding-block: 0.625rem;
+  cursor: pointer;
+}
+
+.task-mark {
+  padding-inline: 0.5rem;
+  font-family: var(--task-mono);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  white-space: pre;
+  color: var(--task-dim);
+}
+
+.task-mark:hover,
+.task-row[data-status='in_progress'] .task-mark {
+  color: var(--theme-accent);
+}
+
+.task-open {
+  flex: 1;
+  min-width: 0;
+  padding-right: 0.5rem;
+  text-align: left;
+}
+
+.task-title {
+  display: block;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.task-row[data-status='done'] .task-title {
+  color: var(--task-dim);
+}
+
+.task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.875rem;
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  color: var(--task-dim);
+}
+
+.task-meta [data-priority='high'] {
+  font-weight: 600;
+  color: var(--task-high);
+}
+
+/* ---- Detail panel ---- */
+
+.task-panel {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(27rem, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1rem;
+  overflow-y: auto;
+  border-left: 1px solid var(--task-edge);
+  background: var(--theme-bg-screen);
+}
+
+/* It takes focus when it opens, but it is not a control. */
+.tasks .task-panel:focus-visible {
+  outline: none;
+}
+
+@media (max-width: 700px) {
+  .task-panel {
+    width: 100%;
+    border-left: 0;
+  }
+}
+
+/* Room for the lanes and the panel next to each other. */
+@media (min-width: 1200px) {
+  .task-panel {
+    position: static;
+    flex: 0 0 clamp(22rem, 30vw, 27rem);
+  }
+}
+
+.task-panel-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.task-panel-id {
+  flex: 1;
+  color: var(--task-dim);
+}
+
+.task-parent {
+  font-size: 0.875rem;
+  text-align: left;
+  color: var(--task-dim);
+  cursor: pointer;
+}
+
+.task-parent:hover {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.task-panel-text,
+.task-editor,
+.task-panel-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+/* Someone wrote this, so it keeps their capitals ("iOS"), unlike the app's own headings. */
+.task-panel-title {
+  font-family: var(--theme-font);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: normal;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+.task-panel-text .markdown-body {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.task-editor label {
+  width: 100%;
+  font-size: 0.8125rem;
+  color: var(--task-dim);
+}
+
+.task-editor .task-control {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  color: var(--theme-text-primary);
+}
+
+.task-editor textarea {
+  resize: vertical;
+}
+
+.task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.task-actions > p {
+  width: 100%;
+}
+
+.task-panel-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.task-panel-fields label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--task-dim);
+}
+
+.task-panel-fields select {
+  width: 60%;
+  color: var(--theme-text-primary);
+}
+
+/* One bar with three positions, so the three statuses read as one choice. */
+.task-status {
+  display: flex;
+  border: 1px solid var(--task-edge);
+  border-radius: var(--task-radius);
+  overflow: hidden;
+}
+
+.task-status button {
+  flex: 1;
+  min-height: 2.25rem;
+  color: var(--task-dim);
+  cursor: pointer;
+}
+
+.task-status button + button {
+  border-left: 1px solid var(--task-edge);
+}
+
+.task-status button:hover {
+  color: var(--theme-text-primary);
+}
+
+.task-status button[aria-pressed='true'] {
+  background: var(--theme-text-primary);
+  color: var(--theme-bg-screen);
+}
+
+.tasks .task-status button:focus-visible {
+  outline-offset: -4px;
+}
+
+.task-subtasks .task-prompt {
+  margin-top: 0.5rem;
+  border-bottom: 0;
+}
+
+.task-panel-footer {
+  font-size: 0.8125rem;
+  color: var(--task-dim);
+}
+
+/*
+ * Dark Mode frosts every section, button and field in the app, with !important. Lanes,
+ * rows and the prompt line are none of those here, so they opt out.
+ */
+[data-theme='glass'] .crt-content .tasks :is(section, .task-prompt-input, .task-mark, .task-open, .task-parent, .task-status button) {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-theme='glass'] .crt-content .tasks section {
+  border: 0 !important;
+  background: none;
+  backdrop-filter: none;
+}
+
+[data-theme='glass'] .crt-content .tasks .task-prompt-input {
+  background: transparent !important;
+}
+
+[data-theme='glass'] .crt-content .tasks ::placeholder {
+  color: var(--task-dim) !important;
+}
+
+[data-theme='glass'] .crt-content .tasks :is(.task-mark, .task-open, .task-parent):hover {
+  background: none;
+}
+
+/* Fingers need more room than a pointer. */
+@media (pointer: coarse) {
+  .task-control,
+  .task-button,
+  .task-prompt-input,
+  .task-status button {
+    min-height: 2.75rem;
+  }
+
+  .task-mark {
+    padding: 0.75rem;
+  }
+
+  .task-open {
+    padding-block: 0.75rem;
+  }
+}

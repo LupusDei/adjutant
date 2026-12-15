@@ -199,7 +199,7 @@ describe('useBridgeSession', () => {
 
     let toolResult: Awaited<ReturnType<typeof result.current.runTool>> | undefined;
     await act(async () => {
-      toolResult = await result.current.runTool('close_bead');
+      toolResult = await result.current.runTool('complete_task');
     });
 
     expect(toolResult).toEqual({

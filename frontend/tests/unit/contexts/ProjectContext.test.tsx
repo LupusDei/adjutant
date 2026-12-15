@@ -19,16 +19,15 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 const MOCK_PROJECTS = [
-  { id: 'proj-1', name: 'adjutant', path: '/code/adjutant', hasBeads: true, sessions: [], createdAt: '2026-01-01T00:00:00Z' },
-  { id: 'proj-2', name: 'gastown', path: '/code/gastown', hasBeads: false, sessions: [], createdAt: '2026-01-01T00:00:00Z' },
-  { id: 'proj-3', name: 'ios-app', path: '/code/ios', hasBeads: false, sessions: [], createdAt: '2026-01-01T00:00:00Z' },
+  { id: 'proj-1', name: 'adjutant', path: '/code/adjutant', sessions: [], createdAt: '2026-01-01T00:00:00Z' },
+  { id: 'proj-2', name: 'gastown', path: '/code/gastown', sessions: [], createdAt: '2026-01-01T00:00:00Z' },
+  { id: 'proj-3', name: 'ios-app', path: '/code/ios', sessions: [], createdAt: '2026-01-01T00:00:00Z' },
 ];
 
 describe('ProjectContext', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.removeItem('adjutant-selected-project');
-    localStorage.removeItem('beads-project-filter');
     mockProjectsList.mockResolvedValue(MOCK_PROJECTS);
   });
 
@@ -62,51 +61,38 @@ describe('ProjectContext', () => {
       expect(result.current.selectedProject?.name).toBe('gastown');
     });
 
-    it('should remove localStorage when deselecting', async () => {
-      // Use empty projects list so auto-select doesn't re-select
-      mockProjectsList.mockResolvedValue([]);
-      localStorage.setItem('adjutant-selected-project', 'proj-1');
+    it('should stay on all projects when that is chosen', async () => {
+      const { result } = renderHook(() => useProject(), { wrapper });
+      await waitFor(() => { expect(result.current.selectedProject?.id).toBe('proj-1'); });
+
+      act(() => { result.current.selectProject(null); });
+
+      expect(result.current.selectedProject).toBeNull();
+    });
+
+    it('should still be on all projects after a reload', async () => {
+      const first = renderHook(() => useProject(), { wrapper });
+      await waitFor(() => { expect(first.result.current.loading).toBe(false); });
+      act(() => { first.result.current.selectProject(null); });
+      first.unmount();
 
       const { result } = renderHook(() => useProject(), { wrapper });
+      await waitFor(() => { expect(result.current.loading).toBe(false); });
 
-      await waitFor(() => {
-        expect(result.current.loading).toBe(false);
-      });
-
-      await act(async () => {
-        result.current.selectProject(null);
-      });
-
-      expect(localStorage.getItem('adjutant-selected-project')).toBeNull();
+      expect(result.current.selectedProject).toBeNull();
     });
   });
 
   describe('auto-select on fresh load', () => {
-    it('should auto-select first project with beads on fresh load', async () => {
+    it('should auto-select the first project on fresh load', async () => {
       const { result } = renderHook(() => useProject(), { wrapper });
 
       await waitFor(() => {
         expect(result.current.loading).toBe(false);
       });
 
-      // proj-1 has hasBeads: true, so it should be auto-selected
       expect(result.current.selectedProject?.id).toBe('proj-1');
       expect(localStorage.getItem('adjutant-selected-project')).toBe('proj-1');
-    });
-
-    it('should auto-select first project when no project has beads', async () => {
-      mockProjectsList.mockResolvedValue(
-        MOCK_PROJECTS.map(p => ({ ...p, hasBeads: false }))
-      );
-
-      const { result } = renderHook(() => useProject(), { wrapper });
-
-      await waitFor(() => {
-        expect(result.current.loading).toBe(false);
-      });
-
-      // No project has beads, so fallback to first project
-      expect(result.current.selectedProject?.id).toBe('proj-1');
     });
 
     it('should not auto-select when localStorage already has a selection', async () => {

@@ -40,7 +40,7 @@ describe('AuthoritativeResultPanel', () => {
   it('should surface a structured error as its code and message', () => {
     const result: BridgeToolRunResult = {
       ok: false,
-      error: { code: 'TOOL_NOT_ALLOWED', message: "Tool 'close_bead' is not in the read-only Bridge whitelist." },
+      error: { code: 'TOOL_NOT_ALLOWED', message: "Tool 'complete_task' is not in the read-only Bridge whitelist." },
     };
     render(<AuthoritativeResultPanel result={result} />);
 

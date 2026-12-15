@@ -13,7 +13,7 @@ vi.mock('../../src/services/api-costs', () => ({
     fetchCostSummary: vi.fn(),
     fetchBurnRate: vi.fn(),
     fetchBudgets: vi.fn(),
-    fetchBeadCost: vi.fn(),
+    fetchTaskCost: vi.fn(),
     createBudget: vi.fn(),
     deleteBudget: vi.fn(),
   },

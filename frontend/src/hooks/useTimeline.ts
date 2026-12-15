@@ -24,7 +24,7 @@ export const MAX_TIMELINE_EVENTS = 1000;
 export interface TimelineFilters {
   agentId?: string;
   eventType?: string;
-  beadId?: string;
+  taskId?: string;
   timeRange?: TimeRange;
 }
 
@@ -73,7 +73,7 @@ export function useTimeline(): UseTimelineResult {
       };
       if (filters.agentId) params.agentId = filters.agentId;
       if (filters.eventType) params.eventType = filters.eventType;
-      if (filters.beadId) params.beadId = filters.beadId;
+      if (filters.taskId) params.taskId = filters.taskId;
       const after = timeRangeToAfter(filters.timeRange);
       if (after) params.after = after;
 
@@ -108,7 +108,7 @@ export function useTimeline(): UseTimelineResult {
       // Apply filters client-side for real-time events
       if (filters.agentId && incoming.agentId !== filters.agentId) return;
       if (filters.eventType && incoming.eventType !== filters.eventType) return;
-      if (filters.beadId && incoming.beadId !== filters.beadId) return;
+      if (filters.taskId && incoming.taskId !== filters.taskId) return;
 
       // Apply time-range filter client-side
       if (filters.timeRange) {
@@ -122,7 +122,7 @@ export function useTimeline(): UseTimelineResult {
         agentId: incoming.agentId,
         action: incoming.action,
         detail: incoming.detail,
-        beadId: incoming.beadId ?? null,
+        taskId: incoming.taskId ?? null,
         messageId: incoming.messageId ?? null,
         createdAt: incoming.createdAt,
       };
@@ -161,7 +161,7 @@ export function useTimeline(): UseTimelineResult {
       };
       if (filters.agentId) params.agentId = filters.agentId;
       if (filters.eventType) params.eventType = filters.eventType;
-      if (filters.beadId) params.beadId = filters.beadId;
+      if (filters.taskId) params.taskId = filters.taskId;
       const after = timeRangeToAfter(filters.timeRange);
       if (after) params.after = after;
 

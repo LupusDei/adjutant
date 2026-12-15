@@ -1,7 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { BeadsView } from "./components/beads/BeadsView";
 import { ChatView } from "./components/chat/ChatView";
-import { EpicsView } from "./components/epics/EpicsView";
 import { CrewStats } from "./components/crew/CrewStats";
 import { OverseerNotificationStatus } from "./components/notifications";
 import { SettingsView } from "./components/settings/SettingsView";
@@ -15,8 +13,8 @@ import { ProposalsView } from "./components/proposals/ProposalsView";
 import { ProposalPage } from "./components/proposals/ProposalPage";
 import { ArtifactsView } from "./components/artifacts/ArtifactsView";
 import { ProjectsView } from "./components/projects/ProjectsView";
+import { TasksView } from "./components/tasks/TasksView";
 import { TimelineView } from "./components/timeline/TimelineView";
-import { EpicGraphPage } from "./components/beads/EpicGraphPage";
 import { ChatBadge } from "./components/chat/ChatBadge";
 import { OpenQuestionsView } from "./components/questions/OpenQuestionsView";
 import { QuestionsBadge } from "./components/questions/QuestionsBadge";
@@ -53,7 +51,7 @@ function migrateTheme(stored: string | null): ThemeId {
   return legacyMap[stored] ?? 'starcraft';
 }
 
-type TabId = "dashboard" | "bridge" | "chat" | "epics" | "crew" | "beads" | "projects" | "timeline" | "proposals" | "artifacts" | "questions" | "settings";
+type TabId = "dashboard" | "bridge" | "chat" | "tasks" | "crew" | "projects" | "timeline" | "proposals" | "artifacts" | "questions" | "settings";
 
 interface Tab {
   id: TabId;
@@ -65,9 +63,8 @@ const TABS: Tab[] = [
   { id: "dashboard", label: "OVERVIEW", icon: "📊" },
   { id: "bridge", label: "THE BRIDGE", icon: "🛰" },
   { id: "chat", label: "CHAT", icon: "💬" },
-  { id: "epics", label: "EPICS", icon: "📋" },
+  { id: "tasks", label: "TASKS", icon: "📋" },
   { id: "crew", label: "AGENTS", icon: "👥" },
-  { id: "beads", label: "BEADS", icon: "📿" },
   { id: "projects", label: "PROJECTS", icon: "🗂" },
   { id: "timeline", label: "TIMELINE", icon: "⏱" },
   { id: "proposals", label: "PROPOSALS", icon: "💡" },
@@ -169,10 +166,10 @@ function AppContent() {
           </section>
           <section
             className="tab-view"
-            hidden={activeTab !== "epics"}
-            aria-hidden={activeTab !== "epics"}
+            hidden={activeTab !== "tasks"}
+            aria-hidden={activeTab !== "tasks"}
           >
-            <EpicsView isActive={activeTab === "epics"} />
+            <TasksView isActive={activeTab === "tasks"} />
           </section>
           <section
             className="tab-view"
@@ -180,13 +177,6 @@ function AppContent() {
             aria-hidden={activeTab !== "crew"}
           >
             <CrewStats isActive={activeTab === "crew"} onNavigateToChat={(agentName: string) => { setChatRecipient(agentName); setActiveTab('chat'); }} />
-          </section>
-          <section
-            className="tab-view"
-            hidden={activeTab !== "beads"}
-            aria-hidden={activeTab !== "beads"}
-          >
-            <BeadsView isActive={activeTab === "beads"} />
           </section>
           <section
             className="tab-view"
@@ -241,20 +231,15 @@ function AppContent() {
 /**
  * Parse hash route for standalone pages.
  * Supports:
- *   #graph/<epicId>     — full-page dependency graph for an epic.
  *   #proposal/<id>      — full-page standalone proposal reader (adj-200).
  */
-export type HashRoute =
-  | { type: 'graph'; epicId: string }
-  | { type: 'proposal'; proposalId: string };
+export interface HashRoute {
+  type: 'proposal';
+  proposalId: string;
+}
 
 export function parseHashRoute(): HashRoute | null {
-  const hash = window.location.hash;
-  const graphMatch = /^#graph\/(.+)$/.exec(hash);
-  if (graphMatch?.[1]) {
-    return { type: 'graph', epicId: decodeURIComponent(graphMatch[1]) };
-  }
-  const proposalMatch = /^#proposal\/(.+)$/.exec(hash);
+  const proposalMatch = /^#proposal\/(.+)$/.exec(window.location.hash);
   if (proposalMatch?.[1]) {
     return { type: 'proposal', proposalId: decodeURIComponent(proposalMatch[1]) };
   }
@@ -263,15 +248,6 @@ export function parseHashRoute(): HashRoute | null {
 
 function App() {
   const hashRoute = parseHashRoute();
-
-  // Standalone graph page — render without the full dashboard chrome
-  if (hashRoute?.type === 'graph') {
-    return (
-      <ProjectProvider>
-        <EpicGraphPage epicId={hashRoute.epicId} />
-      </ProjectProvider>
-    );
-  }
 
   // Standalone proposal page — full-page reader, no dashboard chrome
   if (hashRoute?.type === 'proposal') {

@@ -23,7 +23,7 @@ function makeEvent(overrides: Partial<TimelineEvent> = {}): TimelineEvent {
     agentId: 'engineer-d-virt',
     action: 'started',
     detail: null,
-    beadId: null,
+    taskId: null,
     messageId: null,
     createdAt: new Date().toISOString(),
     ...overrides,

@@ -20,10 +20,6 @@ vi.mock('../../src/hooks/useProjectOverview', () => ({
   useOverview: vi.fn(),
 }));
 
-vi.mock('../../src/hooks/useDashboardBeads', () => ({
-  priorityLabel: vi.fn(() => 'MED'),
-}));
-
 vi.mock('../../src/contexts/ProjectContext', () => ({
   useProject: vi.fn(),
 }));
@@ -50,8 +46,6 @@ const useProjectMock = useProject as unknown as ReturnType<typeof vi.fn>;
 const EMPTY_OVERVIEW = {
   data: {
     projects: [],
-    beads: { open: [], inProgress: [], recentlyClosed: [] },
-    epics: { inProgress: [], recentlyCompleted: [] },
     agents: [],
     unreadMessages: [],
   },
@@ -66,7 +60,7 @@ describe('OverviewDashboard timeline polling (adj-pvp0x)', () => {
     consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     useOverviewMock.mockReturnValue(EMPTY_OVERVIEW);
     useProjectMock.mockReturnValue({
-      selectedProject: { id: 'proj-1', name: 'p1', path: '/p1', hasBeads: true },
+      selectedProject: { id: 'proj-1', name: 'p1', path: '/p1' },
       projects: [],
       loading: false,
       selectProject: vi.fn(),

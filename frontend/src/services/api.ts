@@ -6,10 +6,6 @@ import type {
   ApiResponse,
   CrewMember,
   PaginatedResponse,
-  BeadInfo,
-  BeadDetail,
-  BeadsGraphResponse,
-  EpicWithProgressResponse,
   ChatMessage,
   ChatThread,
   Conversation,
@@ -36,8 +32,14 @@ import type {
   AnswerQuestionParams,
   ListQuestionsParams,
 } from '../types/questions';
-import type { DashboardResponse } from '../types/dashboard';
-import type { ProjectOverview, GlobalOverview } from '../types/overview';
+import type { GlobalOverview } from '../types/overview';
+import type {
+  CreateTaskInput,
+  ListTasksParams,
+  Task,
+  TaskDetail,
+  UpdateTaskInput,
+} from '../types/tasks';
 import type {
   SynthesizeRequest,
   SynthesizeResponse,
@@ -226,15 +228,6 @@ async function apiFetch<T>(
  */
 export const api = {
   /**
-   * Dashboard operations - batch endpoint for initial load.
-   */
-  dashboard: {
-    async get(): Promise<DashboardResponse> {
-      return apiFetch<DashboardResponse>('/dashboard');
-    },
-  },
-
-  /**
    * Global overview - aggregated across all projects.
    */
   overview: {
@@ -290,139 +283,46 @@ export const api = {
   },
 
   /**
-   * Beads operations.
+   * Task tracker operations.
    */
-  beads: {
-    /**
-     * List beads with filtering.
-     * @param params.status - Status filter options:
-     *   - "default": Shows open + in_progress (active work)
-     *   - "open", "in_progress", "deferred", "closed": Single status
-     *   - "all": Shows everything
-     */
-    async list(params?: {
-      status?: 'default' | 'open' | 'hooked' | 'in_progress' | 'deferred' | 'closed' | 'all';
-      type?: string;
-      limit?: number;
-      /** Scope which database(s) to query: "town", "all", or a specific project name */
-      project?: string;
-    }): Promise<BeadInfo[]> {
-      const searchParams = new URLSearchParams();
-      if (params?.status) searchParams.set('status', params.status);
-      if (params?.type) searchParams.set('type', params.type);
-      if (params?.limit) searchParams.set('limit', params.limit.toString());
-      if (params?.project) searchParams.set('project', params.project);
+  tasks: {
+    /** List tasks. Without a status the server returns everything that is not done. */
+    async list(params: ListTasksParams = {}): Promise<Task[]> {
+      const search = new URLSearchParams();
+      for (const [key, value] of Object.entries(params)) {
+        if (value !== undefined) search.set(key, String(value));
+      }
+      const query = search.toString();
+      const { tasks } = await apiFetch<{ tasks: Task[] }>(`/tasks${query ? `?${query}` : ''}`);
+      return tasks;
+    },
 
-      const query = searchParams.toString();
-      return apiFetch(`/beads${query ? `?${query}` : ''}`);
+    /** One task with its subtasks and, for a subtask, its parent. */
+    async get(id: string): Promise<TaskDetail> {
+      const { task } = await apiFetch<{ task: TaskDetail }>(`/tasks/${encodeURIComponent(id)}`);
+      return task;
+    },
+
+    async create(input: CreateTaskInput): Promise<Task> {
+      const { task } = await apiFetch<{ task: Task }>('/tasks', { method: 'POST', body: input });
+      return task;
     },
 
     /**
-     * Get a single bead by ID with full details.
-     * @param id Full bead ID (e.g., "hq-vts8", "adj-53tj")
+     * Change a task. `cascaded` lists related tasks the server moved along with it —
+     * completing a parent completes its open subtasks, for example.
      */
-    async get(id: string): Promise<BeadDetail> {
-      return apiFetch(`/beads/${encodeURIComponent(id)}`);
+    async update(id: string, patch: UpdateTaskInput): Promise<{ task: Task; cascaded: Task[] }> {
+      return apiFetch(`/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch });
     },
 
-    /**
-     * Update a bead's status and/or assignee.
-     * @param id Full bead ID (e.g., "hq-vts8", "gb-53tj")
-     * @param fields Fields to update (at least one required)
-     */
-    async update(id: string, fields: { status?: string; assignee?: string }): Promise<{ id: string; status?: string; assignee?: string }> {
-      return apiFetch(`/beads/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        body: fields,
-      });
-    },
-
-    /**
-     * Assign a bead to an agent.
-     * @param id Full bead ID
-     * @param agentId Agent name to assign to
-     */
-    async assign(id: string, agentId: string): Promise<{ id: string; assignee: string }> {
-      return apiFetch(`/beads/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        body: { assignee: agentId },
-      });
-    },
-
-    /**
-     * Get available bead sources (projects) and deployment mode.
-     * Used to populate filter dropdowns in any deployment mode.
-     */
-    async sources(): Promise<{ sources: { name: string; path: string; hasBeads: boolean }[]; mode: string }> {
-      return apiFetch('/beads/sources');
-    },
-
-    /**
-     * Get beads dependency graph for visualization.
-     * Returns nodes and edges for React Flow rendering.
-     */
-    async graph(): Promise<BeadsGraphResponse> {
-      return apiFetch('/beads/graph');
-    },
-
-    /**
-     * Get scoped dependency graph for a single epic and its descendants.
-     * Returns only nodes in the epic subtree plus parent, with filtered edges.
-     * @param epicId The ID of the epic to scope the graph to
-     */
-    async graphForEpic(epicId: string): Promise<BeadsGraphResponse> {
-      return apiFetch(`/beads/graph?epicId=${encodeURIComponent(epicId)}`);
-    },
-  },
-
-  /**
-   * Epics operations.
-   */
-  epics: {
-    /**
-     * List epics with optional project filter.
-     */
-    async list(): Promise<BeadInfo[]> {
-      const query = new URLSearchParams();
-      query.set('type', 'epic');
-      query.set('status', 'all');
-      return apiFetch(`/beads?${query}`);
-    },
-
-    /**
-     * Get a single epic by ID.
-     */
-    async get(id: string): Promise<BeadInfo> {
-      return apiFetch(`/beads/${encodeURIComponent(id)}`);
-    },
-
-    /**
-     * Get children of an epic using the dependency graph.
-     * Uses `bd children` on the backend - no need to fetch all beads.
-     */
-    async getChildren(epicId: string): Promise<BeadInfo[]> {
-      return apiFetch(`/beads/${encodeURIComponent(epicId)}/children`);
-    },
-
-    /**
-     * List epics with server-computed progress using the dependency graph.
-     * Returns epics with totalCount, closedCount, and progress fields.
-     */
-    async listWithProgress(params?: { status?: string }): Promise<EpicWithProgressResponse[]> {
-      const query = new URLSearchParams();
-      if (params?.status) query.set('status', params.status);
-      const qs = query.toString();
-      return apiFetch(`/beads/epics-with-progress${qs ? `?${qs}` : ''}`);
-    },
-
-    /**
-     * @deprecated Use getChildren() instead. This fetches all beads client-side.
-     */
-    async getSubtasks(epicId: string): Promise<BeadInfo[]> {
-      const all = await apiFetch<BeadInfo[]>('/beads?status=all');
-      return all.filter(
-        (b) => b.labels.some((l) => l.includes(epicId) || l.includes(`parent:${epicId}`))
+    /** Delete a task and its subtasks. Returns every id that was removed. */
+    async remove(id: string): Promise<string[]> {
+      const { deletedIds } = await apiFetch<{ deletedIds: string[] }>(
+        `/tasks/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
       );
+      return deletedIds;
     },
   },
 
@@ -476,10 +376,6 @@ export const api = {
 
     async health(id: string): Promise<ProjectHealth> {
       return apiFetch(`/projects/${encodeURIComponent(id)}/health`);
-    },
-
-    async getOverview(id: string): Promise<ProjectOverview> {
-      return apiFetch(`/projects/${encodeURIComponent(id)}/overview`);
     },
 
     async create(params: {
@@ -1182,7 +1078,7 @@ export interface TimelineEvent {
   agentId: string;
   action: string;
   detail: Record<string, unknown> | null;
-  beadId: string | null;
+  taskId: string | null;
   messageId: string | null;
   createdAt: string;
 }
@@ -1195,7 +1091,7 @@ export interface TimelineResponse {
 export async function getTimelineEvents(params?: {
   agentId?: string;
   eventType?: string;
-  beadId?: string;
+  taskId?: string;
   before?: string;
   after?: string;
   limit?: number;
@@ -1203,7 +1099,7 @@ export async function getTimelineEvents(params?: {
   const searchParams = new URLSearchParams();
   if (params?.agentId) searchParams.set('agentId', params.agentId);
   if (params?.eventType) searchParams.set('eventType', params.eventType);
-  if (params?.beadId) searchParams.set('beadId', params.beadId);
+  if (params?.taskId) searchParams.set('taskId', params.taskId);
   if (params?.before) searchParams.set('before', params.before);
   if (params?.after) searchParams.set('after', params.after);
   if (params?.limit) searchParams.set('limit', params.limit.toString());

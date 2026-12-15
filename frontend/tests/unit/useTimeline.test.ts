@@ -42,7 +42,7 @@ function makeEvent(idNum: number, createdAt: string = new Date(Date.now() - idNu
     agentId: 'engineer-c-leaks',
     action: 'report_progress',
     detail: { idx: idNum },
-    beadId: null,
+    taskId: null,
     messageId: null,
     createdAt,
   };

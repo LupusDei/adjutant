@@ -4,7 +4,7 @@
  * Before adj-139.2.4, `AppContent` called `useUnreadCounts()` directly,
  * which causes a state update inside the hook every time a chat_message
  * arrives. AppContent's re-render then propagated to ALL child views
- * (CommandChat, Timeline, Beads, ...) — none of which care about unread
+ * (CommandChat, Timeline, Tasks, ...) — none of which care about unread
  * counts. The fix extracts `<ChatBadge />` so only the badge subscribes.
  *
  * We verify by mocking useUnreadCounts with a state-driven implementation

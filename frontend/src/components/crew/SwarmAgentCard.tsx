@@ -3,6 +3,7 @@ import { memo, useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import { api, ApiError } from '../../services/api';
 import { useTerminalStream } from '../../hooks/useTerminalStream';
 import type { CrewMember } from '../../types';
+import { AssignTaskForm } from './AssignTaskForm';
 
 /** Format ISO timestamp as relative time (e.g., "2m ago", "just now"). */
 function formatRelativeTime(iso: string): string {
@@ -69,9 +70,6 @@ interface SwarmAgentCardProps {
 /** Kill button state for agent card. */
 type KillState = 'idle' | 'confirm' | 'loading';
 
-/** Assign bead state. */
-type AssignState = 'idle' | 'loading';
-
 /**
  * Rich agent card for swarm mode.
  * Shows status, current task, branch, last activity, and worktree.
@@ -121,28 +119,8 @@ function SwarmAgentCardImpl({ agent, onNavigateToChat }: SwarmAgentCardProps) {
     }
   }, [agent.sessionId]);
 
-  // D3: Assign bead state
+  // D3: Assign task form
   const [showAssign, setShowAssign] = useState(false);
-  const [beadId, setBeadId] = useState('');
-  const [assignState, setAssignState] = useState<AssignState>('idle');
-
-  const handleAssignSubmit = useCallback(async (e: React.SyntheticEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const trimmed = beadId.trim();
-    if (!trimmed || assignState === 'loading') return;
-    setAssignState('loading');
-    try {
-      await api.messages.send({
-        to: agent.name,
-        body: `Please work on bead ${trimmed}`,
-      });
-      setShowAssign(false);
-      setBeadId('');
-    } catch {
-      // Keep form open on error
-    }
-    setAssignState('idle');
-  }, [beadId, agent.name, assignState]);
 
   // Terminal expansion state
   const [expanded, setExpanded] = useState(false);
@@ -325,40 +303,20 @@ function SwarmAgentCardImpl({ agent, onNavigateToChat }: SwarmAgentCardProps) {
           <button
             style={styles.assignButton}
             onClick={() => { setShowAssign(true); }}
-            aria-label={`Assign bead to ${agent.name}`}
+            aria-label={`Assign a task to ${agent.name}`}
           >
-            ASSIGN BEAD
+            ASSIGN TASK
           </button>
         )}
       </div>
 
-      {/* D3: Assign bead inline form */}
+      {/* D3: Assign task inline form */}
       {showAssign && (
-        <form style={styles.assignForm} onSubmit={(e) => { void handleAssignSubmit(e); }}>
-          <input
-            style={styles.assignInput}
-            type="text"
-            value={beadId}
-            onChange={(e) => { setBeadId(e.target.value); }}
-            placeholder="BEAD ID..."
-            autoFocus
-            disabled={assignState === 'loading'}
-          />
-          <button
-            style={styles.assignSubmit}
-            type="submit"
-            disabled={!beadId.trim() || assignState === 'loading'}
-          >
-            {assignState === 'loading' ? '...' : 'GO'}
-          </button>
-          <button
-            style={styles.assignCancel}
-            type="button"
-            onClick={() => { setShowAssign(false); setBeadId(''); }}
-          >
-            ✕
-          </button>
-        </form>
+        <AssignTaskForm
+          agentName={agent.name}
+          projectName={agent.project}
+          onClose={() => { setShowAssign(false); }}
+        />
       )}
 
       {/* Inline terminal expansion */}
@@ -670,7 +628,7 @@ const styles = {
     transition: 'all 0.2s ease',
   },
 
-  // D3: Assign bead
+  // D3: Assign task
   assignButton: {
     padding: '3px 10px',
     border: `1px solid ${colors.primaryDim}`,
@@ -682,57 +640,6 @@ const styles = {
     letterSpacing: '0.1em',
     textTransform: 'uppercase',
     cursor: 'pointer',
-    transition: 'all 0.2s ease',
-  },
-
-  assignForm: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '6px',
-    marginTop: '4px',
-  },
-
-  assignInput: {
-    flex: 1,
-    padding: '3px 6px',
-    border: `1px solid ${colors.primaryDim}`,
-    backgroundColor: 'transparent',
-    color: colors.primary,
-    fontSize: '0.65rem',
-    fontFamily: '"Share Tech Mono", monospace',
-    letterSpacing: '0.05em',
-    outline: 'none',
-    caretColor: colors.primary,
-  },
-
-  assignSubmit: {
-    padding: '3px 8px',
-    border: `1px solid ${colors.primary}`,
-    backgroundColor: 'transparent',
-    color: colors.primary,
-    fontSize: '0.6rem',
-    fontWeight: 'bold',
-    fontFamily: '"Share Tech Mono", monospace',
-    letterSpacing: '0.1em',
-    cursor: 'pointer',
-    transition: 'all 0.2s ease',
-  },
-
-  assignCancel: {
-    width: '18px',
-    height: '18px',
-    padding: 0,
-    border: `1px solid ${colors.primaryDim}`,
-    backgroundColor: 'transparent',
-    color: colors.primaryDim,
-    fontSize: '10px',
-    fontWeight: 'bold',
-    fontFamily: 'monospace',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    lineHeight: 1,
     transition: 'all 0.2s ease',
   },
 

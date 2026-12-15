@@ -77,7 +77,7 @@ interface WsQuestionNew {
   answerBody: string | null;
   chosenOption: string | null;
   answeredBy: string | null;
-  beadId: string | null;
+  taskId: string | null;
   answeredAt: string | null;
   updatedAt: string;
 }
@@ -221,7 +221,7 @@ export function useOpenQuestions(): UseOpenQuestionsResult {
           answerBody: ev.answerBody,
           chosenOption: ev.chosenOption,
           answeredBy: ev.answeredBy,
-          beadId: ev.beadId,
+          taskId: ev.taskId,
           conversationId: ev.conversationId,
           createdAt: ev.createdAt,
           answeredAt: ev.answeredAt,

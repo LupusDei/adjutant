@@ -14,8 +14,10 @@ const EVENT_TYPE_CONFIG: Record<string, { icon: string; label: string; color: st
   progress_report: { icon: '\u{1F4CA}', label: 'PROGRESS', color: 'var(--crt-phosphor)' },
   announcement: { icon: '\u{1F4E2}', label: 'ANNOUNCE', color: '#ffaa00' },
   message_sent: { icon: '\u{1F4AC}', label: 'MESSAGE', color: 'var(--crt-phosphor)' },
-  bead_updated: { icon: '\u{1F4DD}', label: 'BEAD UPD', color: 'var(--crt-phosphor)' },
-  bead_closed: { icon: '\u2705', label: 'CLOSED', color: '#44ff44' },
+  task_created: { icon: '\u{1F4CB}', label: 'NEW TASK', color: 'var(--crt-phosphor)' },
+  task_updated: { icon: '\u{1F4DD}', label: 'TASK', color: 'var(--crt-phosphor)' },
+  task_completed: { icon: '\u2705', label: 'TASK DONE', color: '#44ff44' },
+  task_deleted: { icon: '\u{1F5D1}', label: 'TASK DELETED', color: '#999999' },
   coordinator_action: { icon: '\u{1F4BB}', label: 'COORD', color: '#ffcc00' },
   auto_develop_enabled: { icon: '\u25B6', label: 'AUTO-DEV ON', color: '#44ff44' },
   auto_develop_disabled: { icon: '\u23F9', label: 'AUTO-DEV OFF', color: '#ff4444' },
@@ -89,9 +91,9 @@ function TimelineEventCardImpl({ event, isNew }: TimelineEventCardProps) {
           {isCoordAction ? '>> ' : ''}{event.action}
         </span>
 
-        {/* Bead tag */}
-        {event.beadId && (
-          <span style={styles.beadTag}>{event.beadId}</span>
+        {/* Task tag */}
+        {event.taskId && (
+          <span style={styles.taskTag}>{event.taskId}</span>
         )}
 
         {/* Expand indicator */}
@@ -282,7 +284,7 @@ const styles = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  beadTag: {
+  taskTag: {
     fontFamily: '"Share Tech Mono", monospace',
     fontSize: '0.65rem',
     color: 'var(--crt-phosphor-dim)',

@@ -94,8 +94,6 @@ function timelineEventLabel(eventType: string): string {
     case 'progress_report': return 'PROGRESS';
     case 'announcement': return 'ANNOUNCE';
     case 'message_sent': return 'MESSAGE';
-    case 'bead_updated': return 'BEAD';
-    case 'bead_closed': return 'CLOSED';
     case 'coordinator_action': return 'COORD';
     case 'auto_develop_enabled': return 'AUTO-DEV ON';
     case 'auto_develop_disabled': return 'AUTO-DEV OFF';
@@ -123,7 +121,7 @@ export function DashboardView({ onNavigateToChat }: DashboardViewProps) {
   const [autoDevelopStatus, setAutoDevelopStatus] = useState<AutoDevelopStatus | null>(null);
 
   // Use the selected project from context as the auto-develop target
-  const { selectedProject } = useProject();
+  const { projects, selectedProject } = useProject();
   const activeProjectId = selectedProject?.id ?? null;
 
   const fetchAutoDevelopStatus = useCallback(async () => {
@@ -278,9 +276,9 @@ export function DashboardView({ onNavigateToChat }: DashboardViewProps) {
                       <span className={`dashboard-crew-card-status-text dashboard-text-${statusIndicatorClass(agent.status)}`}>
                         {statusLabel(agent.status)}
                       </span>
-                      {agent.currentBead && (
-                        <span className="dashboard-agent-task" title={timelineActionText(agent.currentBead)}>
-                          {timelineActionText(agent.currentBead)}
+                      {agent.currentTask && (
+                        <span className="dashboard-agent-task" title={timelineActionText(agent.currentTask)}>
+                          {timelineActionText(agent.currentTask)}
                         </span>
                       )}
                       {(agent.contextPercent != null || agent.cost != null) && (
@@ -325,7 +323,7 @@ export function DashboardView({ onNavigateToChat }: DashboardViewProps) {
           {timelineEvents.length > 0 ? (
             <div className="dashboard-timeline-list">
               {timelineEvents.map((evt) => {
-                const project = timelineEventProject(evt);
+                const project = timelineEventProject(evt, projects);
                 return (
                   <div key={evt.id} className="dashboard-timeline-row">
                     <span className="dashboard-timeline-agent" title={evt.agentId}>{evt.agentId}</span>

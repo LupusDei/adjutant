@@ -45,23 +45,3 @@ if (typeof window !== 'undefined') {
   });
 }
 
-// Global mocks for dashboard hooks
-// vi.mock('../src/hooks/useDashboardMail', () => ({
-//   useDashboardMail: vi.fn(() => ({
-//     unreadMessages: [],
-//     recentMessages: [],
-//     loading: false,
-//     error: null,
-//   })),
-// }));
-
-
-// vi.mock('../src/hooks/useDashboardCrew', () => ({
-//   useDashboardCrew: vi.fn(() => ({
-//     totalCrew: 0,
-//     activeCrew: 0,
-//     crewAlerts: [],
-//     loading: false,
-//     error: null,
-//   })),
-// }));

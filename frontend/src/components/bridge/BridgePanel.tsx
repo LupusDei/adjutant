@@ -48,7 +48,7 @@ const QUICK_TOOLS: readonly QuickTool[] = [
   { tool: 'list_agents', label: 'Crew', needsProject: false },
   { tool: 'list_questions', label: 'Questions', needsProject: false },
   { tool: 'get_project_state', label: 'Project state', needsProject: true },
-  { tool: 'list_beads', label: 'Beads', needsProject: true },
+  { tool: 'list_tasks', label: 'Tasks', needsProject: true },
   { tool: 'get_auto_develop_status', label: 'Auto-develop', needsProject: true },
 ];
 

@@ -7,7 +7,7 @@
  * `sandbox` NEVER includes `allow-scripts` (and never pairs `allow-scripts` with
  * `allow-same-origin`, which would let a frame drop its own sandbox). The single
  * download fetch doubles as the preview source AND the exact bytes the DOWNLOAD
- * button saves to disk — the critical requirement of the epic.
+ * button saves to disk — the critical requirement.
  *
  * Mirrors the ProposalPageViewer sandbox pattern; framed as a printout under
  * glass inside the green-phosphor chrome.
