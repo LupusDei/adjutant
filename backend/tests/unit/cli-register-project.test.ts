@@ -17,7 +17,7 @@ import {
   registerProject,
   backendOriginFromMcpJson,
   type PostJsonFn,
-} from "../commands/init.js";
+} from "../../../cli/commands/init.js";
 
 const ORIGIN = "http://localhost:4201";
 const ROOT = "/Users/Reason/code/ai/demo";

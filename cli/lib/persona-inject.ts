@@ -60,7 +60,7 @@ export function personaInjectStatus(projectRoot: string): PersonaInjectStatus {
 
 /**
  * Register the persona-inject command under the "" and "compact" SessionStart matchers,
- * MERGING into existing settings (never clobbering other hooks like `bd prime`). Idempotent.
+ * MERGING into existing settings (never clobbering other hooks). Idempotent.
  * Returns true if it changed anything.
  */
 export function registerPersonaInjectHook(projectRoot: string): boolean {

@@ -38,27 +38,16 @@ state.json
 
 backend/.audio-cache/
 
-# Gas Town (added by gt)
-.beads/*.db
-.beads/*.db-*
-.beads/bd.sock*
-.beads/redirect
-.beads/PRIME.md
-.beads/dolt/
-.beads/.sync.lock
-.beads/.jsonl.lock
-.beads/sync_base.jsonl
-.beads/export-state/
-.beads/dolt-access.lock
-.beads/interactions.jsonl
+# The beads issue tracker, which Adjutant used until December 2026. Checkouts from before
+# then still hold its database and key, which must not be committed.
+.beads/
+.beads-credential-key
+
 .logs/
 logs/
 AuthKey_*.p8
 
-# Dolt database files (added by bd init)
-.dolt/
+# SQLite databases
 *.db
 
-# Beads / Dolt files (added by bd init)
-.beads-credential-key
 backend/avatar-sdk-build/node_modules/

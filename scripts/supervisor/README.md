@@ -1,7 +1,6 @@
 # Adjutant dev-server supervisors (launchd)
 
-Self-healing supervision for the local Adjutant stack, mirroring the existing Dolt
-supervisors. Before this, **only Dolt was launchd-supervised** — the backend
+Self-healing supervision for the local Adjutant stack. Before this, the backend
 (`tsx watch`) and frontend (`vite`) ran under a `concurrently` dev stack with no
 crash or session recovery. When Vite died (often: a node-ABI mismatch after
 `node_modules` was reinstalled under a different nvm node), the dashboard and the
@@ -46,8 +45,7 @@ still works as before — this model is the deployment posture for the fleet hos
   back into watch on a dev box, drop `ADJUTANT_NO_WATCH` from the plist. (adj-yi6do)
 - **Heal watchdog:** KeepAlive only restarts on process *death*. The watchdog
   catches *hung-but-listening* / wedged-port / crash-loop-faster-than-health cases
-  by curling each endpoint and `launchctl kickstart -k`ing the drifted job — the
-  same rationale as `~/.adjutant/dolt-heal.sh`.
+  by curling each endpoint and `launchctl kickstart -k`ing the drifted job.
 - **Logs:** `/tmp/com.adjutant.{backend,frontend,ngrok,server-heal}.log` (survive a
   closed terminal).
 

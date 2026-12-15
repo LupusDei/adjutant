@@ -2,11 +2,8 @@
 # Start Adjutant dev servers + ngrok
 #
 # Usage:
-#   ./scripts/dev.sh [--gt-root <path>]
-#   npm run dev [-- --gt-root <path>]
-#
-# Options:
-#   --gt-root <path>  Path to Gas Town directory (enables mode switching)
+#   ./scripts/dev.sh
+#   npm run dev
 #
 # Environment:
 #   ADJUTANT_NO_WATCH=1  Run the backend in STABLE mode (no `tsx watch` hot-reload).
@@ -17,8 +14,7 @@
 #                        git worktrees so their edits never touch this watched tree.)
 #
 # Examples:
-#   npm run dev                        # Standalone mode in CWD (watch / hot-reload)
-#   npm run dev -- --gt-root ~/gt      # Standalone + Gas Town available
+#   npm run dev                        # Project in CWD (watch / hot-reload)
 #   ADJUTANT_NO_WATCH=1 npm run dev    # Stable backend (no reload) — for agent squads
 
 set -e
@@ -47,38 +43,6 @@ export TZ=UTC
 # Project root is always CWD
 export ADJUTANT_PROJECT_ROOT="$PWD"
 echo -e "${GREEN}Project root: $ADJUTANT_PROJECT_ROOT${NC}"
-
-# Parse --gt-root option
-GT_ROOT=""
-while [[ $# -gt 0 ]]; do
-    case $1 in
-        --gt-root)
-            GT_ROOT="$2"
-            shift 2
-            ;;
-        *)
-            shift
-            ;;
-    esac
-done
-
-# Set GT_TOWN_ROOT only if --gt-root was provided
-if [ -n "$GT_ROOT" ]; then
-    # Expand tilde if present
-    GT_ROOT="${GT_ROOT/#\~/$HOME}"
-
-    if [ ! -d "$GT_ROOT" ]; then
-        echo "Error: Gas Town directory does not exist: $GT_ROOT"
-        exit 1
-    fi
-
-    export GT_TOWN_ROOT="$GT_ROOT"
-    if [ -f "$GT_ROOT/mayor/town.json" ]; then
-        echo -e "${BLUE}Gas Town: $GT_ROOT${NC}"
-    else
-        echo -e "${BLUE}Gas Town: $GT_ROOT (no mayor/town.json)${NC}"
-    fi
-fi
 
 # Auto-install dependencies if missing
 if [ ! -d "node_modules" ] || [ ! -d "backend/node_modules" ] || [ ! -d "frontend/node_modules" ]; then

@@ -110,7 +110,7 @@ function enablePluginViaCli(): CheckResult {
 
 /**
  * Remove old manual hook entries that the plugin.json now handles.
- * Preserves non-adjutant hooks (like bd prime).
+ * Preserves hooks that are not Adjutant's.
  */
 export function removeOldManualHooks(): CheckResult {
   const settingsPath = getClaudeSettingsPath();

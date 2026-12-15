@@ -2,7 +2,7 @@
  * Tests for cli/lib/persona-inject.ts (adj-j0jpz).
  *
  * The persona-inject SessionStart hook must be installable into ANY project and detectable
- * by doctor, without clobbering existing hooks (e.g. `bd prime`). These tests pin the
+ * by doctor, without clobbering existing hooks. These tests pin the
  * merge/idempotency of registration, the status probe, install (copy + register), and the
  * doctor check — the exact wiring that was missing for agents spawned outside the adjutant
  * repo.
@@ -20,7 +20,7 @@ import {
   registerPersonaInjectHook,
   installPersonaInjectHook,
   checkPersonaInjectWiring,
-} from "../lib/persona-inject.js";
+} from "../../../cli/lib/persona-inject.js";
 
 function tmpProject(): string {
   return mkdtempSync(join(tmpdir(), "adj-persona-"));
@@ -47,19 +47,19 @@ function fakeAdjutantRoot(): string {
 describe("registerPersonaInjectHook (adj-j0jpz)", () => {
   it("registers the hook under both '' and 'compact' matchers, preserving existing hooks", () => {
     const root = tmpProject();
-    // Pre-existing settings with only `bd prime` — the real syl starting state.
+    // Pre-existing settings with only somebody else's hook — the real syl starting state.
     writeSettings(root, {
-      hooks: { SessionStart: [{ matcher: "", hooks: [{ command: "bd prime --hook-json", type: "command" }] }] },
+      hooks: { SessionStart: [{ matcher: "", hooks: [{ command: "echo hello", type: "command" }] }] },
     });
     try {
       const changed = registerPersonaInjectHook(root);
       expect(changed).toBe(true);
       const s = readSettings(root);
-      const ss = s.hooks.SessionStart as Array<{ matcher: string; hooks: Array<{ command: string }> }>;
+      const ss = s.hooks.SessionStart as { matcher: string; hooks: { command: string }[] }[];
       const initial = ss.find((m) => m.matcher === "")!;
       const compact = ss.find((m) => m.matcher === "compact")!;
-      // bd prime preserved AND persona-inject added under "".
-      expect(initial.hooks.map((h) => h.command)).toContain("bd prime --hook-json");
+      // That hook preserved AND persona-inject added under "".
+      expect(initial.hooks.map((h) => h.command)).toContain("echo hello");
       expect(initial.hooks.map((h) => h.command)).toContain(PERSONA_INJECT_COMMAND);
       // compact matcher created with the persona-inject command.
       expect(compact.hooks.map((h) => h.command)).toContain(PERSONA_INJECT_COMMAND);
@@ -176,7 +176,7 @@ describe("checkPersonaInjectWiring (adj-j0jpz doctor)", () => {
   it("warns with an actionable message when unwired (the syl state)", () => {
     const root = tmpProject();
     writeSettings(root, {
-      hooks: { SessionStart: [{ matcher: "", hooks: [{ command: "bd prime --hook-json", type: "command" }] }] },
+      hooks: { SessionStart: [{ matcher: "", hooks: [{ command: "echo hello", type: "command" }] }] },
     });
     try {
       const result = checkPersonaInjectWiring(root);

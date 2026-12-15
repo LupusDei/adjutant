@@ -21,14 +21,12 @@ program
 program
   .command('dev', { isDefault: true })
   .description('Start development servers')
-  .option('--gt-root <path>', 'Path to Gas Town directory (enables Gas Town mode switching)')
   .option('--no-tunnel', 'Disable ngrok tunnel')
   .option('--port <port>', 'Frontend port', '4200')
   .option('--api-port <port>', 'Backend API port', '4201')
   .action(async (options) => {
     try {
       await startDev({
-        gtRoot: options.gtRoot,
         tunnel: options.tunnel,
         port: parseInt(options.port, 10),
         apiPort: parseInt(options.apiPort, 10),
@@ -82,11 +80,10 @@ program
 program
   .command('doctor')
   .description('Check system health and prerequisites')
-  .option('--fix', 'Repair Dolt supervisor: install/load agent, pin port, kill rogue servers, clear stale circuit files')
-  .action(async (options) => {
+  .action(async () => {
     try {
       const { runDoctor } = await import('../dist/cli/commands/doctor.js');
-      const exitCode = await runDoctor({ fix: options.fix ?? false });
+      const exitCode = await runDoctor();
       process.exit(exitCode);
     } catch (error) {
       if (error.code === 'ERR_MODULE_NOT_FOUND') {

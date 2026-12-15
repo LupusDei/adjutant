@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # adjutant-server-heal.sh — self-heal watchdog for the supervised dev servers.
 #
-# Mirrors ~/.adjutant/dolt-heal.sh (the 2026-06-11 outage fix): launchd KeepAlive
-# only restarts on process DEATH, not on a hung-but-listening server, a wedged
-# port, or an ABI-mismatched Vite that crash-loops faster than the health window.
+# launchd KeepAlive only restarts on process DEATH, not on a hung-but-listening
+# server, a wedged port, or an ABI-mismatched Vite that crash-loops faster than the
+# health window.
 # This 120s watchdog curls each endpoint and `launchctl kickstart -k`s any job
 # that fails its health probe — closing the "alive process, dead service" gap.
 #

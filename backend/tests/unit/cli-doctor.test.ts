@@ -11,28 +11,10 @@ vi.mock("fs", () => ({
 
 vi.mock("os", () => ({
   homedir: vi.fn(() => "/home/test"),
-  userInfo: vi.fn(() => ({ uid: 501 })),
 }));
 
-// child_process: execSync (existing checks) + execFile (the checkDolt real seams,
-// adj-182.2.1). execFile is promisified at module load, so it must exist on the mock.
 vi.mock("child_process", () => ({
   execSync: vi.fn(),
-  execFile: vi.fn((_cmd: string, _args: unknown, cb: (e: Error | null, r: { stdout: string; stderr: string }) => void) => {
-    if (typeof cb === "function") cb(new Error("not available in test"), { stdout: "", stderr: "" });
-  }),
-}));
-
-// net: the SQL probe seam dials a TCP socket; stub it so the unit test never connects.
-vi.mock("net", () => ({
-  createConnection: vi.fn(() => ({
-    setTimeout: vi.fn(),
-    once: vi.fn((event: string, handler: () => void) => {
-      // Immediately signal an error so realSqlProbe resolves false without I/O.
-      if (event === "error") handler();
-    }),
-    destroy: vi.fn(),
-  })),
 }));
 
 // Mock fetch globally
@@ -63,7 +45,7 @@ describe("cli/commands/doctor", () => {
       }
       return "{}";
     });
-    // claude CLI and bd available; claude plugin list shows adjutant
+    // claude CLI available; claude plugin list shows adjutant
     vi.mocked(execSync).mockImplementation((cmd: string) => {
       if (typeof cmd === "string" && cmd.includes("claude plugin list")) {
         return Buffer.from("adjutant-agent@adjutant-marketplace (user, enabled)");
@@ -102,8 +84,7 @@ describe("cli/commands/doctor", () => {
     expect(exitCode).toBe(1);
   });
 
-  it("returns 0 when optional checks warn (bd missing, db missing)", async () => {
-    // bd CLI not installed + SQLite DB missing + no API keys
+  it("returns 0 when optional checks warn (no database yet, no API keys)", async () => {
     vi.mocked(execSync).mockImplementation((cmd: string) => {
       if (typeof cmd === "string" && cmd.includes("claude plugin list")) {
         return Buffer.from("adjutant-agent@adjutant-marketplace (user, enabled)");
@@ -111,7 +92,6 @@ describe("cli/commands/doctor", () => {
       if (typeof cmd === "string" && cmd.includes("command -v claude")) {
         return Buffer.from("/usr/local/bin/claude");
       }
-      // bd not found
       throw new Error("not found");
     });
     vi.mocked(fs.existsSync).mockImplementation((p: fs.PathLike) => {
@@ -125,6 +105,16 @@ describe("cli/commands/doctor", () => {
     const exitCode = await runDoctor();
     // WARN items don't cause exit code 1
     expect(exitCode).toBe(0);
+  });
+
+  it("should not look for beads or Dolt", async () => {
+    await runDoctor();
+
+    const printed = vi.mocked(console.log).mock.calls.flat().join("\n");
+    expect(printed).toContain("Node.js");
+    expect(printed).not.toMatch(/\bbd\b|beads|dolt/i);
+    const commands = vi.mocked(execSync).mock.calls.map(([command]) => command);
+    expect(commands.filter((command) => /\b(bd|dolt|launchctl)\b/.test(command))).toEqual([]);
   });
 
   it("returns 1 when node_modules are missing", async () => {

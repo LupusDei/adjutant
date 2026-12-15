@@ -34,12 +34,12 @@ and stabilized polling. These budgets enforce that those wins do not silently er
 ### Initial paint
 
 - Chat with 1000 messages: **<= 100ms** to first paint.
-- BeadsList with 500 beads: **<= 100ms** to first paint.
+- Task list with 500 tasks: **<= 100ms** to first paint.
 - Timeline with 1000 events: **<= 100ms** to first paint.
 
 ### Scroll FPS
 
-- **>= 55fps** on all long lists (chat, beads, timeline). Measured against virtualized lists
+- **>= 55fps** on all long lists (chat, tasks, timeline). Measured against virtualized lists
   (`react-virtuoso`) backed by memoized row components.
 
 ### Formatter cache
@@ -76,7 +76,7 @@ You can override the preview URL with `PREVIEW_URL=http://localhost:4173` (the d
 1. Verify you are using a production build (`npm run build && npm run preview`). Dev mode is not budgetable.
 2. Profile with React DevTools Profiler to find the regression — look for renders triggered by
    `CommunicationContext`, formatter calls outside the singleton cache, or unmemoized row components.
-3. Open a bead and assign for fix **before** merging. Performance regressions are bugs, not warnings.
+3. Fix it **before** merging. Performance regressions are bugs, not warnings.
 
 ## Test gating
 
@@ -92,7 +92,6 @@ suite, because it has no environmental dependencies.
 
 - Epic: `adj-139` (frontend performance overhaul)
 - Spec: `specs/054-frontend-performance-overhaul/spec.md` (User Story 5 + Success Criteria SC-001..SC-007)
-- Verification harness bead: `adj-139.6`
 
 ## Measured run — adj-164 (Chat / Messaging Overhaul), 2026-05-29
 

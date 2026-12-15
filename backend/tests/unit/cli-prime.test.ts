@@ -11,11 +11,11 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 
 // The embedded fallback content exported by the generator
-import { PRIME_MD_CONTENT } from "../lib/prime.js";
+import { PRIME_MD_CONTENT } from "../../../cli/lib/prime.js";
 
 // The canonical .adjutant/PRIME.md that upgrade distributes to all agents
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = join(__dirname, "..", "..");
+const repoRoot = join(__dirname, "..", "..", "..");
 const canonicalPrimePath = join(repoRoot, ".adjutant", "PRIME.md");
 const canonicalPrimeContent = readFileSync(canonicalPrimePath, "utf-8");
 
@@ -24,7 +24,7 @@ const canonicalPrimeContent = readFileSync(canonicalPrimePath, "utf-8");
  * canonical distributed file. Both MUST carry the mandate — whichever
  * an agent loads, it gets the right instruction.
  */
-const primeVariants: Array<[string, string]> = [
+const primeVariants: [string, string][] = [
   ["PRIME_MD_CONTENT (embedded fallback in cli/lib/prime.ts)", PRIME_MD_CONTENT],
   [".adjutant/PRIME.md (canonical distributed file)", canonicalPrimeContent],
 ];

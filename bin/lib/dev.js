@@ -1,11 +1,7 @@
 import { spawn } from 'child_process';
-import { existsSync } from 'fs';
-import { join, resolve } from 'path';
-import { homedir } from 'os';
+import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { dirname } from 'path';
 import { checkNgrok } from './tunnel.js';
-import { expandHome } from './utils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -23,23 +19,12 @@ const COLORS = {
  * Start the development servers
  */
 export async function startDev(options) {
-  const { gtRoot, tunnel, port, apiPort } = options;
+  const { tunnel, port, apiPort } = options;
 
   // Project root is always CWD
   const projectRoot = process.cwd();
   process.env.ADJUTANT_PROJECT_ROOT = projectRoot;
   console.log(`${COLORS.green}Project root: ${projectRoot}${COLORS.reset}`);
-
-  // Gas Town root is optional — only set if explicitly provided
-  if (gtRoot) {
-    const resolvedGtRoot = expandHome(gtRoot);
-    if (!existsSync(resolvedGtRoot)) {
-      throw new Error(`Gas Town directory does not exist: ${resolvedGtRoot}`);
-    }
-    process.env.GT_TOWN_ROOT = resolvedGtRoot;
-    const hasTown = existsSync(join(resolvedGtRoot, 'mayor', 'town.json'));
-    console.log(`${COLORS.blue}Gas Town: ${resolvedGtRoot}${hasTown ? '' : ' (no mayor/town.json)'}${COLORS.reset}`);
-  }
 
   // Check if ngrok is available
   const ngrokAvailable = tunnel && (await checkNgrok());

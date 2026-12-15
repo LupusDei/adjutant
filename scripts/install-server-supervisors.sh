@@ -3,9 +3,9 @@
 # Adjutant dev stack: backend (:4201), frontend Vite (:4200), the ngrok tunnel, and
 # a 120s health watchdog (adj-yi6do).
 #
-# WHY: only Dolt was launchd-supervised before this. The backend (tsx watch) and
-# frontend (vite) ran under a `concurrently` dev stack with NO crash/session
-# recovery — when Vite or the terminal died the dashboard + ngrok tunnel went 502.
+# WHY: before this, the backend (tsx watch) and frontend (vite) ran under a
+# `concurrently` dev stack with NO crash/session recovery — when Vite or the
+# terminal died the dashboard + ngrok tunnel went 502.
 # These LaunchAgents make the servers self-healing (KeepAlive auto-restart) under a
 # PINNED node (.nvmrc => v20.19.6, so native bins never ABI-mismatch).
 #

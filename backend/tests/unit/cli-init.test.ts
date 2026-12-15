@@ -99,7 +99,7 @@ describe("cli/lib/checks", () => {
     it("returns true when command exists", async () => {
       const { execSync } = await import("child_process");
       vi.mocked(execSync).mockReturnValue(Buffer.from(""));
-      expect(commandAvailable("bd")).toBe(true);
+      expect(commandAvailable("git")).toBe(true);
     });
 
     it("returns false when command not found", async () => {
@@ -111,8 +111,8 @@ describe("cli/lib/checks", () => {
     });
 
     it("rejects commands with shell metacharacters", () => {
-      expect(commandAvailable("bd; rm -rf /")).toBe(false);
-      expect(commandAvailable("bd && evil")).toBe(false);
+      expect(commandAvailable("git; rm -rf /")).toBe(false);
+      expect(commandAvailable("git && evil")).toBe(false);
       expect(commandAvailable("$(whoami)")).toBe(false);
     });
 

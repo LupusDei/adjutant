@@ -7,6 +7,7 @@ import {
   rmSync,
   lstatSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   realpathSync,
   existsSync,
@@ -69,6 +70,12 @@ describe("provision-worktree.sh", () => {
     isSymlinkTo(join(worktree, "node_modules"), join(mainRepo, "node_modules"));
     isSymlinkTo(join(worktree, "backend/node_modules"), join(mainRepo, "backend/node_modules"));
     isSymlinkTo(join(worktree, "frontend/node_modules"), join(mainRepo, "frontend/node_modules"));
+  });
+
+  it("should link nothing but node_modules", () => {
+    mkdirSync(join(mainRepo, ".beads"));
+    run([worktree, mainRepo]);
+    expect(readdirSync(worktree).sort()).toEqual(["backend", "frontend", "node_modules"]);
   });
 
   it("should make a symlinked dependency resolvable inside the worktree", () => {
