@@ -11,7 +11,7 @@
  * - mode_changed: Deployment mode switch
  * - stream_status: Agent streaming state changes
  *
- * Supports Last-Event-ID for automatic gap recovery on reconnect.
+ * Nothing is replayed: a client that reconnects should reload what it shows.
  * Sends heartbeat comments every 15 seconds to keep connection alive.
  */
 
@@ -88,10 +88,6 @@ export function createEventsRouter(eventStore?: EventStore): Router {
     sseClientCount++;
     logInfo("SSE client connected", { clientCount: sseClientCount });
 
-    // Check for Last-Event-ID for gap recovery
-    const lastEventId = req.headers["last-event-id"];
-    const lastSeq = lastEventId ? parseInt(lastEventId as string, 10) : 0;
-
     // Send initial connection event
     res.write(`event: connected\ndata: ${JSON.stringify({ seq: getEventBus().getSeq(), serverTime: new Date().toISOString() })}\n\n`);
 
@@ -99,9 +95,6 @@ export function createEventsRouter(eventStore?: EventStore): Router {
     const eventBus = getEventBus();
 
     const handler = (eventName: EventName, data: unknown, seq: number) => {
-      // Skip events the client has already seen (gap recovery)
-      if (seq <= lastSeq) return;
-
       const sseEventType = EVENT_TYPE_MAP[eventName];
       if (!sseEventType) return;
 

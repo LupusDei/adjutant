@@ -243,33 +243,19 @@ describe("events routes (SSE)", () => {
       expect(allText).toContain("event: agent_status");
     });
 
-    it("should skip events with seq <= Last-Event-ID", async () => {
+    // Numbering starts over with the server, so an id from before a restart says nothing
+    // about which events the client has seen.
+    it("should deliver events when the client's last id is from before a restart", async () => {
       await new Promise<void>((resolve) => server.listen(0, resolve));
-
-      // Pre-emit some events to advance the sequence
-      const bus = getEventBus();
-      bus.emit("task:created", taskEvent({ id: "T-1" }));
-      bus.emit("task:created", taskEvent({ id: "T-2" }));
-      bus.emit("task:created", taskEvent({ id: "T-3" }));
-      const currentSeq = bus.getSeq(); // should be 3
-
-      // Connect with Last-Event-ID = 3
-      const client = connectSse(server, { lastEventId: String(currentSeq) });
+      const client = connectSse(server, { lastEventId: "5000" });
       await client.waitForEvents(1); // connected event
 
-      // Emit a new event (seq 4)
-      bus.emit("agent:status_changed", {
-        agent: "onyx",
-        status: "working",
-      });
+      getEventBus().emit("task:created", taskEvent({ id: "T-1" }));
 
       const received = await client.waitForEvents(2);
       client.close();
 
-      const allText = received.join("");
-      // Should see the new event but not the old ones
-      expect(allText).toContain("event: agent_status");
-      expect(allText).toContain('"agent":"onyx"');
+      expect(received.join("")).toContain("event: task_update");
     });
 
     it("should export getSseClientCount function", () => {
