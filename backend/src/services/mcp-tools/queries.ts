@@ -138,9 +138,8 @@ function registerGetProjectState(
     "Open tasks in your project (every project when your session has none), plus connected agents and recent messages fleet-wide",
     {},
     async (_args, extra) => {
-      // Connected agents count
-      const connected = getConnectedAgents();
-      const connectedAgents = connected.length;
+      // An agent can be connected more than once.
+      const connectedAgents = new Set(getConnectedAgents().map((c) => c.agentId)).size;
 
       const projectId = extra.sessionId ? getProjectContextBySession(extra.sessionId)?.projectId : undefined;
 

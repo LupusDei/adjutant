@@ -56,19 +56,23 @@ let toolRegistrar: ToolRegistrar | null = null;
  * Evict (close + remove) any existing connections for `agentId` except
  * `keepSessionId`.
  *
- * An agent has at most one live MCP session, so a freshly-initialized session
- * supersedes the agent's prior ones. This is the adj-6iwin leak fix: when an
- * agent reconnects (a NEW sessionId is minted), an ungraceful drop of the old
- * session frequently never fires `transport.onclose`/`onsessionclosed`, so the
- * stale entry would otherwise linger in `connections` forever — each one
- * retaining a full per-connection `McpServer` + its Ajv validator graph
- * (~37K closures). A live heap snapshot showed 323 servers created / 317 still
- * retained by this Map. Superseding on (re)connect keeps the Map bounded to the
- * set of genuinely-distinct live agents.
+ * A freshly-initialized session supersedes the agent's prior ones. This is the
+ * adj-6iwin leak fix: when an agent reconnects (a NEW sessionId is minted), an
+ * ungraceful drop of the old session frequently never fires
+ * `transport.onclose`/`onsessionclosed`, so the stale entry would otherwise
+ * linger in `connections` forever — each one retaining a full per-connection
+ * `McpServer` + its Ajv validator graph (~37K closures). A live heap snapshot
+ * showed 323 servers created / 317 still retained by this Map. Superseding on
+ * (re)connect keeps the Map bounded to the set of genuinely-distinct live
+ * agents.
  *
  * Note: we intentionally do NOT clearAgentStatus here — the same agent is
  * reconnecting and the new session owns its status; clearing would briefly
  * blank a live agent's dashboard status mid-reconnect.
+ *
+ * If a superseded client was alive after all (two windows of one agent, or one
+ * window with the server configured twice), it returns through recoverSession,
+ * which evicts nobody. Both then stay connected.
  *
  * Placeholder identities are EXEMPT: a non-unique id like `unknown` or a
  * generated `unknown-agent-*` fallback can belong to MANY distinct clients.
@@ -110,6 +114,13 @@ function isAgentConnected(agentId: string): boolean {
     }
   }
   return false;
+}
+
+/** Forget what an agent was doing, unless another of its sessions is still connected. */
+function clearStatusIfGone(agentId: string): void {
+  if (!isAgentConnected(agentId)) {
+    clearAgentStatus(agentId);
+  }
 }
 
 /**
@@ -214,7 +225,7 @@ export function reapStaleSessions(
     }
     connections.delete(sid);
     conn.server.close().catch(() => {});
-    clearAgentStatus(conn.agentId);
+    clearStatusIfGone(conn.agentId);
     reaped++;
     logInfo("MCP reaped idle session", {
       agentId: conn.agentId,
@@ -490,7 +501,7 @@ export async function createSessionTransport(
 
       connections.delete(sessionId);
       connection.server.close().catch(() => {});
-      clearAgentStatus(connection.agentId);
+      clearStatusIfGone(connection.agentId);
 
       logInfo("MCP agent disconnected", {
         agentId: connection.agentId,
@@ -536,7 +547,7 @@ export function disconnectAgent(sessionId: string): void {
 
   // Clean up stale status data so disconnected agents
   // don't appear as working/blocked in /api/agents listings
-  clearAgentStatus(connection.agentId);
+  clearStatusIfGone(connection.agentId);
 
   logInfo("MCP agent disconnected", {
     agentId: connection.agentId,
@@ -665,6 +676,10 @@ interface TransportWithInternals {
  * directly initializes the transport's internal state, and registers the
  * connection so subsequent requests route normally.
  *
+ * The agent's other sessions stay. Only a live client asks for its old session
+ * back, and the session that replaced it may well be alive too: evicting it here
+ * made two clients of one agent push each other out every second, endlessly.
+ *
  * Returns the recovered transport, or undefined if recovery fails.
  */
 export async function recoverSession(
@@ -690,9 +705,6 @@ export async function recoverSession(
 
     // Manually register the connection — the onsessioninitialized callback
     // set up in createSessionTransport won't fire without handleRequest.
-    // adj-6iwin: supersede this agent's prior (stale) sessions first.
-    evictSupersededConnections(agentId, sessionId);
-
     const now = new Date();
     const connection: AgentConnection = {
       agentId,

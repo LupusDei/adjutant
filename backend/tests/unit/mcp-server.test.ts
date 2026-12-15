@@ -109,6 +109,7 @@ import {
 } from "../../src/services/mcp-server.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { getEventBus } from "../../src/services/event-bus.js";
+import { getAgentStatuses, resetAgentStatuses } from "../../src/services/mcp-tools/status.js";
 
 const MockedMcpServer = vi.mocked(McpServer);
 
@@ -717,6 +718,72 @@ describe("MCP Server", () => {
 
       // Different generated fallbacks are distinct clients — none evicts another.
       expect(getConnectedAgents()).toHaveLength(3);
+    });
+
+    // Regression: a client that returns with the session it had is alive, and so may be
+    // the one that replaced it. When each return pushed out the other, two clients of one
+    // agent reconnected every second for weeks (observed live: 900,000 times).
+    it("should keep both sessions when a replaced client turns out to be alive", async () => {
+      await connect("researcher", "window-1");
+      await connect("researcher", "window-2");
+      mockClose.mockClear();
+
+      await recoverSession("window-1", "researcher");
+
+      expect(getConnectedAgents().map((a) => a.sessionId).sort()).toEqual(["window-1", "window-2"]);
+      expect(mockClose).not.toHaveBeenCalled();
+    });
+
+    it("should still clean up every older session when an agent connects afresh", async () => {
+      await connect("researcher", "window-1");
+      await connect("researcher", "window-2");
+      await recoverSession("window-1", "researcher");
+
+      await connect("researcher", "window-3");
+
+      expect(getConnectedAgents().map((a) => a.sessionId)).toEqual(["window-3"]);
+    });
+  });
+
+  describe("status of an agent with two sessions", () => {
+    beforeEach(async () => {
+      await recoverSession("window-1", "researcher");
+      await recoverSession("window-2", "researcher");
+      resetAgentStatuses();
+      getAgentStatuses().set("researcher", {
+        agentId: "researcher",
+        status: "working",
+        task: "Reading papers",
+        updatedAt: new Date().toISOString(),
+      });
+    });
+
+    it("should be kept when one of them disconnects", () => {
+      disconnectAgent("window-1");
+
+      expect(getAgentStatuses().get("researcher")?.status).toBe("working");
+    });
+
+    it("should be kept when one of them is closed by its client", () => {
+      createdTransports[0]!._onsessionclosed!("window-1");
+
+      expect(getAgentStatuses().get("researcher")?.status).toBe("working");
+    });
+
+    it("should be kept when one of them is reaped for being idle", () => {
+      const [first] = getConnectedAgents();
+      first!.lastActivityAt = new Date(Date.now() - 10_000);
+
+      expect(reapStaleSessions(5_000)).toBe(1);
+
+      expect(getAgentStatuses().get("researcher")?.status).toBe("working");
+    });
+
+    it("should be forgotten when the last one disconnects", () => {
+      disconnectAgent("window-1");
+      disconnectAgent("window-2");
+
+      expect(getAgentStatuses().has("researcher")).toBe(false);
     });
   });
 

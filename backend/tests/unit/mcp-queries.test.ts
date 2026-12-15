@@ -285,6 +285,17 @@ describe("Query MCP Tools", () => {
       });
     });
 
+    it("should count an agent once when it is connected twice", async () => {
+      mockGetConnectedAgents.mockReturnValue([
+        { agentId: "researcher", sessionId: "sess-1", connectedAt: new Date() },
+        { agentId: "researcher", sessionId: "sess-2", connectedAt: new Date() },
+      ]);
+
+      const result = await invokeTool("get_project_state", {}, { sessionId: "sess-1" });
+
+      expect(JSON.parse(result.content[0].text).connectedAgents).toBe(1);
+    });
+
     it("should count every project's open tasks when the session has no project", async () => {
       tasks.createTask({ projectId: "proj-a", title: "A" });
       tasks.createTask({ projectId: "proj-b", title: "B", status: "in_progress" });
