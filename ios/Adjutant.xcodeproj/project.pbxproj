@@ -14,7 +14,6 @@
 		A01234560000000000000010 /* AdjutantTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01234570000000000000010 /* AdjutantTests.swift */; };
 		A01234560000000000000011 /* TTSPlaybackServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01234570000000000000011 /* TTSPlaybackServiceTests.swift */; };
 		A01234560000000000000012 /* AgentDetailViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01234570000000000000012 /* AgentDetailViewModelTests.swift */; };
-		A01234560000000000000014 /* DependencyGraphViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01234570000000000000014 /* DependencyGraphViewModelTests.swift */; };
 		A0123456000000000000C101 /* ChatViewModelConversationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C101 /* ChatViewModelConversationTests.swift */; };
 		A0123456000000000000C102 /* ChatViewLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C102 /* ChatViewLayoutTests.swift */; };
 		A0123456000000000000C103 /* MockURLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C103 /* MockURLProtocol.swift */; };
@@ -38,6 +37,21 @@
 		A0123456000000000000C136 /* BridgeSessionLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C136 /* BridgeSessionLifecycleTests.swift */; };
 		A0123456000000000000C137 /* BridgeInterruptionMatrixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C137 /* BridgeInterruptionMatrixTests.swift */; };
 		A0123456000000000000C138 /* BridgePiPAcceptanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C138 /* BridgePiPAcceptanceTests.swift */; };
+		A0123456000000000000C151 /* AppCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C151 /* AppCoordinatorTests.swift */; };
+		A0123456000000000000C152 /* AppStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C152 /* AppStateTests.swift */; };
+		A0123456000000000000C153 /* BackgroundTaskServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C153 /* BackgroundTaskServiceTests.swift */; };
+		A0123456000000000000C154 /* CommunicationChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C154 /* CommunicationChannelTests.swift */; };
+		A0123456000000000000C155 /* LiveActivityServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C155 /* LiveActivityServiceTests.swift */; };
+		A0123456000000000000C156 /* DataSyncServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C156 /* DataSyncServiceTests.swift */; };
+		A0123456000000000000C157 /* ResponseCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C157 /* ResponseCacheTests.swift */; };
+		A0123456000000000000C161 /* MissionControlLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C161 /* MissionControlLayoutTests.swift */; };
+		A0123456000000000000C162 /* MissionControlSegmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C162 /* MissionControlSegmentTests.swift */; };
+		A0123456000000000000C163 /* MissionControlSelectorModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C163 /* MissionControlSelectorModelTests.swift */; };
+		A0123456000000000000C164 /* MissionControlViewModelAllProjectsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C164 /* MissionControlViewModelAllProjectsTests.swift */; };
+		A0123456000000000000C165 /* MissionControlViewModelSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C165 /* MissionControlViewModelSelectionTests.swift */; };
+		A0123456000000000000C166 /* MissionControlViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C166 /* MissionControlViewModelTests.swift */; };
+		A0123456000000000000C167 /* SwarmOverviewViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C167 /* SwarmOverviewViewModelTests.swift */; };
+		A0123456000000000000C171 /* SwarmProjectDetailViewModelStyleGuideTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C171 /* SwarmProjectDetailViewModelStyleGuideTests.swift */; };
 		A01234560000000000000020 /* AdjutantUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01234570000000000000020 /* AdjutantUITests.swift */; };
 		A01234560000000000000021 /* AdjutantUITestsLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01234570000000000000021 /* AdjutantUITestsLaunchTests.swift */; };
 		A01234560000000000000040 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01234570000000000000040 /* AppDelegate.swift */; };
@@ -97,7 +111,6 @@
 		A01234570000000000000010 /* AdjutantTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdjutantTests.swift; sourceTree = "<group>"; };
 		A01234570000000000000011 /* TTSPlaybackServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TTSPlaybackServiceTests.swift; sourceTree = "<group>"; };
 		A01234570000000000000012 /* AgentDetailViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailViewModelTests.swift; sourceTree = "<group>"; };
-		A01234570000000000000014 /* DependencyGraphViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyGraphViewModelTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C101 /* ChatViewModelConversationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatViewModelConversationTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C102 /* ChatViewLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatViewLayoutTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C103 /* MockURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockURLProtocol.swift; sourceTree = "<group>"; };
@@ -120,6 +133,21 @@
 		A0123457000000000000C136 /* BridgeSessionLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeSessionLifecycleTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C137 /* BridgeInterruptionMatrixTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeInterruptionMatrixTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C138 /* BridgePiPAcceptanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgePiPAcceptanceTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C151 /* AppCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCoordinatorTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C152 /* AppStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStateTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C153 /* BackgroundTaskServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundTaskServiceTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C154 /* CommunicationChannelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunicationChannelTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C155 /* LiveActivityServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityServiceTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C156 /* DataSyncServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataSyncServiceTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C157 /* ResponseCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponseCacheTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C161 /* MissionControlLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionControlLayoutTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C162 /* MissionControlSegmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionControlSegmentTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C163 /* MissionControlSelectorModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionControlSelectorModelTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C164 /* MissionControlViewModelAllProjectsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionControlViewModelAllProjectsTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C165 /* MissionControlViewModelSelectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionControlViewModelSelectionTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C166 /* MissionControlViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionControlViewModelTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C167 /* SwarmOverviewViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwarmOverviewViewModelTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C171 /* SwarmProjectDetailViewModelStyleGuideTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwarmProjectDetailViewModelStyleGuideTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C106 /* ChatNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatNavigationTests.swift; sourceTree = "<group>"; };
 		A01234570000000000000020 /* AdjutantUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdjutantUITests.swift; sourceTree = "<group>"; };
 		A01234570000000000000021 /* AdjutantUITestsLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdjutantUITestsLaunchTests.swift; sourceTree = "<group>"; };
@@ -272,6 +300,13 @@
 		A012345D0000000000000012 /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				A0123457000000000000C151 /* AppCoordinatorTests.swift */,
+				A0123457000000000000C152 /* AppStateTests.swift */,
+				A0123457000000000000C153 /* BackgroundTaskServiceTests.swift */,
+				A0123457000000000000C154 /* CommunicationChannelTests.swift */,
+				A0123457000000000000C155 /* LiveActivityServiceTests.swift */,
+				A0123457000000000000C156 /* DataSyncServiceTests.swift */,
+				A0123457000000000000C157 /* ResponseCacheTests.swift */,
 				A01234570000000000000011 /* TTSPlaybackServiceTests.swift */,
 			);
 			path = Core;
@@ -281,11 +316,34 @@
 			isa = PBXGroup;
 			children = (
 				A012345D0000000000000014 /* Agents */,
-				A012345D0000000000000015 /* Beads */,
 				A012345D000000000000C100 /* Chat */,
 				A012345D000000000000C120 /* Bridge */,
+				A012345D000000000000C160 /* SwarmOverview */,
+				A012345D000000000000C170 /* Projects */,
 			);
 			path = Features;
+			sourceTree = "<group>";
+		};
+		A012345D000000000000C160 /* SwarmOverview */ = {
+			isa = PBXGroup;
+			children = (
+				A0123457000000000000C161 /* MissionControlLayoutTests.swift */,
+				A0123457000000000000C162 /* MissionControlSegmentTests.swift */,
+				A0123457000000000000C163 /* MissionControlSelectorModelTests.swift */,
+				A0123457000000000000C164 /* MissionControlViewModelAllProjectsTests.swift */,
+				A0123457000000000000C165 /* MissionControlViewModelSelectionTests.swift */,
+				A0123457000000000000C166 /* MissionControlViewModelTests.swift */,
+				A0123457000000000000C167 /* SwarmOverviewViewModelTests.swift */,
+			);
+			path = SwarmOverview;
+			sourceTree = "<group>";
+		};
+		A012345D000000000000C170 /* Projects */ = {
+			isa = PBXGroup;
+			children = (
+				A0123457000000000000C171 /* SwarmProjectDetailViewModelStyleGuideTests.swift */,
+			);
+			path = Projects;
 			sourceTree = "<group>";
 		};
 		A012345D000000000000C120 /* Bridge */ = {
@@ -322,14 +380,6 @@
 				A0123457000000000000C106 /* ChatNavigationTests.swift */,
 			);
 			path = Chat;
-			sourceTree = "<group>";
-		};
-		A012345D0000000000000015 /* Beads */ = {
-			isa = PBXGroup;
-			children = (
-				A01234570000000000000014 /* DependencyGraphViewModelTests.swift */,
-			);
-			path = Beads;
 			sourceTree = "<group>";
 		};
 		A012345D0000000000000014 /* Agents */ = {
@@ -587,7 +637,6 @@
 				A01234560000000000000010 /* AdjutantTests.swift in Sources */,
 				A01234560000000000000011 /* TTSPlaybackServiceTests.swift in Sources */,
 				A01234560000000000000012 /* AgentDetailViewModelTests.swift in Sources */,
-				A01234560000000000000014 /* DependencyGraphViewModelTests.swift in Sources */,
 				A0123456000000000000C101 /* ChatViewModelConversationTests.swift in Sources */,
 				A0123456000000000000C102 /* ChatViewLayoutTests.swift in Sources */,
 				A0123456000000000000C103 /* MockURLProtocol.swift in Sources */,
@@ -610,6 +659,21 @@
 				A0123456000000000000C136 /* BridgeSessionLifecycleTests.swift in Sources */,
 				A0123456000000000000C137 /* BridgeInterruptionMatrixTests.swift in Sources */,
 				A0123456000000000000C138 /* BridgePiPAcceptanceTests.swift in Sources */,
+				A0123456000000000000C151 /* AppCoordinatorTests.swift in Sources */,
+				A0123456000000000000C152 /* AppStateTests.swift in Sources */,
+				A0123456000000000000C153 /* BackgroundTaskServiceTests.swift in Sources */,
+				A0123456000000000000C154 /* CommunicationChannelTests.swift in Sources */,
+				A0123456000000000000C155 /* LiveActivityServiceTests.swift in Sources */,
+				A0123456000000000000C156 /* DataSyncServiceTests.swift in Sources */,
+				A0123456000000000000C157 /* ResponseCacheTests.swift in Sources */,
+				A0123456000000000000C161 /* MissionControlLayoutTests.swift in Sources */,
+				A0123456000000000000C162 /* MissionControlSegmentTests.swift in Sources */,
+				A0123456000000000000C163 /* MissionControlSelectorModelTests.swift in Sources */,
+				A0123456000000000000C164 /* MissionControlViewModelAllProjectsTests.swift in Sources */,
+				A0123456000000000000C165 /* MissionControlViewModelSelectionTests.swift in Sources */,
+				A0123456000000000000C166 /* MissionControlViewModelTests.swift in Sources */,
+				A0123456000000000000C167 /* SwarmOverviewViewModelTests.swift in Sources */,
+				A0123456000000000000C171 /* SwarmProjectDetailViewModelStyleGuideTests.swift in Sources */,
 				A0123456000000000000C106 /* ChatNavigationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

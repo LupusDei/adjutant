@@ -8,6 +8,9 @@ struct MainTabView: View {
     @EnvironmentObject private var dependencyContainer: DependencyContainer
     @Environment(\.crtTheme) private var theme
     @ObservedObject private var appState = AppState.shared
+    /// A tab's view is thrown away when you leave it. Kept here, the task list and a
+    /// half-typed task are still there when you come back.
+    @State private var tasksViewModel = TasksViewModel(apiClient: { AppState.shared.apiClient })
     /// The app-root Bridge host (adj-207.1.2). The LIVE button opens the Bridge
     /// through it, so the avatar surface is mounted above the tab bar and
     /// survives navigation — replacing the old full-screen `fullScreenCover`.
@@ -21,7 +24,8 @@ struct MainTabView: View {
             // Main content area with navigation
             TabContent(
                 selectedTab: coordinator.selectedTab,
-                coordinator: coordinator
+                coordinator: coordinator,
+                tasksViewModel: tasksViewModel
             )
             .environmentObject(coordinator)
 
@@ -47,12 +51,23 @@ struct MainTabView: View {
                 to: nil, from: nil, for: nil
             )
         }
+        .onChange(of: appState.apiBaseURL) { forgetOldServer() }
+        .onChange(of: appState.apiKey) { forgetOldServer() }
         .task {
             // Deferred setup: start Combine notification observers for deep linking
             coordinator.start()
             // Start network monitoring
             NetworkMonitor.shared.configure()
         }
+    }
+
+    /// What the app keeps while you move between tabs came from the old server. Everything
+    /// else is loaded again when you go there.
+    private func forgetOldServer() {
+        coordinator.closePages(exceptIn: .settings)
+        tasksViewModel = TasksViewModel(apiClient: { AppState.shared.apiClient })
+        DataSyncService.shared.forgetCrew()
+        ResponseCache.shared.clear()
     }
 }
 
@@ -65,6 +80,7 @@ struct MainTabView: View {
 private struct TabContent: View {
     let selectedTab: AppTab
     @ObservedObject var coordinator: AppCoordinator
+    let tasksViewModel: TasksViewModel
     @ObservedObject private var appState = AppState.shared
 
     /// Tracks which tabs have been visited so their NavigationStack is preserved.
@@ -81,6 +97,9 @@ private struct TabContent: View {
                     // the tab content is wrapped in a Group that SwiftUI can skip.
                     if selectedTab == tab {
                         tabView(for: tab)
+                            // Their headers are their own. Without this, an empty bar stays
+                            // behind after coming back from a detail screen.
+                            .toolbar(.hidden, for: .navigationBar)
                             .navigationDestination(for: AppRoute.self) { route in
                                 destinationView(for: route)
                             }
@@ -88,6 +107,7 @@ private struct TabContent: View {
                         // Keep NavigationStack alive but use a lightweight placeholder
                         // that doesn't subscribe to any @Published data
                         Color.clear
+                            .toolbar(.hidden, for: .navigationBar)
                             .navigationDestination(for: AppRoute.self) { route in
                                 destinationView(for: route)
                             }
@@ -121,8 +141,8 @@ private struct TabContent: View {
                     coordinator.navigateReplacingPath(to: .projectDetail(project: project))
                 }
             )
-        case .beads:
-            BeadsView()
+        case .tasks:
+            TasksView(viewModel: tasksViewModel)
         case .timeline:
             TimelineView()
         case .proposals:
@@ -135,14 +155,13 @@ private struct TabContent: View {
     @ViewBuilder
     private func destinationView(for route: AppRoute) -> some View {
         switch route {
-        case .epicDetail(let id):
-            EpicDetailView(epicId: id)
         case .agentDetail(let member):
             AgentDetailView(member: member)
         case .agentDetailById(let id):
             AgentDetailByIdView(agentId: id)
-        case .beadDetail(let id):
-            BeadDetailView(beadId: id)
+        case .taskDetail(let id):
+            TaskDetailView(taskId: id)
+                .id(id)
         case .proposalDetail(let id):
             ProposalDetailView(proposalId: id)
         case .proposalWebView(let id):
@@ -355,11 +374,6 @@ private struct CRTTabBarItem: View {
         .accessibilityHint("Tab \(tab.rawValue + 1) of \(AppTab.allCases.count)")
     }
 }
-
-// MARK: - Type Aliases
-
-/// Beads tab view - uses BeadsListView from Features/Beads.
-typealias BeadsView = BeadsListView
 
 // MARK: - Preview
 

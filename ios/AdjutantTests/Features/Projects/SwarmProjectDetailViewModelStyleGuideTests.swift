@@ -3,7 +3,7 @@ import XCTest
 @testable import AdjutantKit
 
 /// Tests for the Style Guide editing surface on `SwarmProjectDetailViewModel`
-/// (epic adj-201, US4 / adj-201.5.2).
+/// (adj-201.5.2).
 ///
 /// The editor is brand-color only (v1): a required primary + optional secondary,
 /// both hex-validated for PARITY with the backend

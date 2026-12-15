@@ -279,7 +279,7 @@ struct ChatBubble_Previews: PreviewProvider {
             agentId: "user",
             recipient: "system",
             role: .user,
-            body: "I need to check the status of my beads.",
+            body: "I need to check the status of my tasks.",
             deliveryStatus: .delivered,
             createdAt: now,
             updatedAt: now

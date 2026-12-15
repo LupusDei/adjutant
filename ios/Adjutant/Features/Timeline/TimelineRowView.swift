@@ -9,8 +9,8 @@ struct TimelineRowView: View {
 
     let event: TimelineEvent
 
-    /// Optional callback for navigation actions (tappable bead links — resolves first action)
-    var onNavigate: ((TimelineEvent) -> Void)? = nil
+    /// Optional callback for the link to the event's task
+    var onOpenTask: ((_ id: String) -> Void)? = nil
 
     /// Optional callback for a specific context menu action
     var onAction: ((TimelineAction) -> Void)? = nil
@@ -68,15 +68,15 @@ struct TimelineRowView: View {
                             .lineLimit(3)
                             .multilineTextAlignment(.leading)
 
-                        // Bead reference — tappable link
-                        if let beadId = event.beadId, !beadId.isEmpty {
+                        // Link to the task, while there is one
+                        if let taskId = event.openableTaskId {
                             Button {
-                                onNavigate?(event)
+                                onOpenTask?(taskId)
                             } label: {
                                 HStack(spacing: CRTTheme.Spacing.xxxs) {
                                     Image(systemName: "link")
                                         .font(.system(size: 9))
-                                    Text(beadId)
+                                    Text(taskId)
                                         .font(CRTTheme.Typography.font(size: 10))
                                         .underline()
                                 }
@@ -136,8 +136,10 @@ struct TimelineRowView: View {
         case "progress_report": return "chart.bar.fill"
         case "announcement": return "megaphone.fill"
         case "message_sent": return "envelope.fill"
-        case "bead_updated": return "circle.grid.3x3"
-        case "bead_closed": return "checkmark.circle.fill"
+        case "task_created": return "plus.circle"
+        case "task_updated": return "checklist"
+        case "task_completed": return "checkmark.circle.fill"
+        case "task_deleted": return "trash"
         case "coordinator_action": return "terminal.fill"
         case "auto_develop_enabled": return "play.circle.fill"
         case "auto_develop_disabled": return "stop.circle.fill"
@@ -154,8 +156,8 @@ struct TimelineRowView: View {
         case "progress_report": return CRTTheme.State.info
         case "announcement": return CRTTheme.State.warning
         case "message_sent": return theme.primary
-        case "bead_updated": return CRTTheme.State.info
-        case "bead_closed": return CRTTheme.State.success
+        case "task_created", "task_updated": return CRTTheme.State.info
+        case "task_completed": return CRTTheme.State.success
         case "coordinator_action": return Color(red: 1.0, green: 0.8, blue: 0.0)
         case "auto_develop_enabled": return CRTTheme.State.success
         case "auto_develop_disabled": return CRTTheme.State.error
@@ -172,8 +174,10 @@ struct TimelineRowView: View {
         case "progress_report": return "PROGRESS"
         case "announcement": return "ANNOUNCE"
         case "message_sent": return "MESSAGE"
-        case "bead_updated": return "BEAD"
-        case "bead_closed": return "CLOSED"
+        case "task_created": return "NEW TASK"
+        case "task_updated": return "TASK"
+        case "task_completed": return "TASK DONE"
+        case "task_deleted": return "TASK DELETED"
         case "coordinator_action": return "COORD"
         case "auto_develop_enabled": return "AUTO-DEV ON"
         case "auto_develop_disabled": return "AUTO-DEV OFF"
@@ -294,7 +298,7 @@ struct TimelineRowView: View {
                 id: "evt-001",
                 eventType: "status_change",
                 agentId: "ios-timeline",
-                action: "Status changed to working on adj-028.3",
+                action: "Status changed to working on T-28",
                 detail: ["status": .string("working")],
                 createdAt: "2026-02-28T10:00:00Z"
             )
@@ -318,17 +322,17 @@ struct TimelineRowView: View {
                 id: "evt-003",
                 eventType: "announcement",
                 agentId: "web-timeline",
-                action: "Completed adj-028.2.1: Created TimelinePanel component",
+                action: "The timeline panel is ready to try",
                 createdAt: "2026-02-28T09:45:00Z"
             )
         )
         TimelineRowView(
             event: TimelineEvent(
                 id: "evt-004",
-                eventType: "bead_closed",
+                eventType: "task_completed",
                 agentId: "backend-timeline",
-                action: "Closed bead adj-028.1.6",
-                beadId: "adj-028.1.6",
+                action: "Completed T-28: Store timeline events",
+                taskId: "T-28",
                 createdAt: "2026-02-28T09:30:00Z"
             )
         )

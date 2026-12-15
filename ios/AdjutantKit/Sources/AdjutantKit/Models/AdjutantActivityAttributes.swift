@@ -15,34 +15,31 @@ public struct AdjutantActivityAttributes: ActivityAttributes {
     /// Dynamic content state that updates during the Live Activity lifecycle.
     ///
     /// ContentState contains the real-time data displayed in the Live Activity,
-    /// including power state, active agent summaries, and bead summaries.
+    /// including active agents and the tasks they are on. Encoded, it has to stay under
+    /// 4 KB, so it holds only the first few of each and counts the rest.
     public struct ContentState: Codable, Hashable {
         /// Number of unread chat messages for the user
         public let unreadMessageCount: Int
 
-        /// Active agent summaries (up to 4 agents with status)
+        public let agentCount: Int
         public let activeAgents: [AgentSummary]
 
-        /// Beads currently in progress with details
-        public let beadsInProgress: [BeadSummary]
+        public let tasksInProgressCount: Int
+        public let tasksInProgress: [TaskSummary]
 
-        /// Beads recently completed (within last hour, up to 3)
-        public let recentlyCompleted: [BeadSummary]
+        /// Tasks completed within the last hour
+        public let recentlyCompleted: [TaskSummary]
 
         /// Timestamp of the last status update
         public let lastUpdated: Date
 
-        public init(
-            unreadMessageCount: Int,
-            activeAgents: [AgentSummary],
-            beadsInProgress: [BeadSummary] = [],
-            recentlyCompleted: [BeadSummary] = [],
-            lastUpdated: Date
-        ) {
+        public init(_ glance: StatusGlance, unreadMessageCount: Int = 0, lastUpdated: Date = Date()) {
             self.unreadMessageCount = unreadMessageCount
-            self.activeAgents = activeAgents
-            self.beadsInProgress = beadsInProgress
-            self.recentlyCompleted = recentlyCompleted
+            agentCount = glance.agents.count
+            activeAgents = Array(glance.agents.prefix(3))
+            tasksInProgressCount = glance.tasksInProgress.count
+            tasksInProgress = Array(glance.tasksInProgress.prefix(2))
+            recentlyCompleted = Array(glance.recentlyCompleted.prefix(3))
             self.lastUpdated = lastUpdated
         }
     }

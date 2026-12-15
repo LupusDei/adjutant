@@ -21,13 +21,16 @@ struct AdjutantLiveActivity: Widget {
             LockScreenView(context: context)
         } dynamicIsland: { context in
             DynamicIsland {
-                // Expanded Dynamic Island regions
+                // Expanded Dynamic Island regions. The padding keeps the two upper ones clear
+                // of its round corners, which would cut them off.
                 DynamicIslandExpandedRegion(.leading) {
                     ExpandedLeadingView(context: context)
+                        .padding([.leading, .top], 8)
                 }
 
                 DynamicIslandExpandedRegion(.trailing) {
                     ExpandedTrailingView(context: context)
+                        .padding([.trailing, .top], 8)
                 }
 
                 DynamicIslandExpandedRegion(.bottom) {
@@ -61,13 +64,11 @@ private func aggregateStatusColor(for agents: [AgentSummary]) -> Color {
 // MARK: - Lock Screen View
 
 /// Main Lock Screen presentation for the Live Activity.
-/// Shows agents, bead counts, unread messages, and recently completed beads.
+/// Shows agents, the number of tasks in progress, unread messages, and recently completed tasks.
 private struct LockScreenView: View {
     let context: ActivityViewContext<AdjutantActivityAttributes>
 
     private var agents: [AgentSummary] { context.state.activeAgents }
-    private var beads: [BeadSummary] { context.state.beadsInProgress }
-    private var completed: [BeadSummary] { context.state.recentlyCompleted }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -89,8 +90,7 @@ private struct LockScreenView: View {
                     }
                 }
 
-                // Top 3 agents with status dots
-                ForEach(Array(agents.prefix(3).enumerated()), id: \.offset) { _, agent in
+                ForEach(Array(agents.enumerated()), id: \.offset) { _, agent in
                     HStack(spacing: 4) {
                         Circle()
                             .fill(agentStatusColor(agent.status))
@@ -104,27 +104,25 @@ private struct LockScreenView: View {
 
             Spacer()
 
-            // Right: Bead count + recently completed
+            // Right: Task count + recently completed
             VStack(alignment: .trailing, spacing: 4) {
-                // In-progress bead count
                 HStack(spacing: 4) {
                     Image(systemName: "circle.fill")
                         .foregroundStyle(.blue)
                         .font(.caption2)
-                    Text("\(beads.count)")
+                    Text("\(context.state.tasksInProgressCount)")
                         .fontWeight(.semibold)
                     Text("in progress")
                         .foregroundStyle(.secondary)
                 }
                 .font(.caption)
 
-                // Recently completed beads (up to 3)
-                ForEach(Array(completed.prefix(3).enumerated()), id: \.offset) { _, bead in
+                ForEach(context.state.recentlyCompleted, id: \.id) { task in
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                             .font(.caption2)
-                        Text(bead.title)
+                        Text(task.title)
                             .font(.caption2)
                             .lineLimit(1)
                             .foregroundStyle(.secondary)
@@ -188,7 +186,7 @@ private struct ExpandedCenterView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ForEach(Array(context.state.activeAgents.prefix(3).enumerated()), id: \.offset) { _, agent in
+            ForEach(Array(context.state.activeAgents.enumerated()), id: \.offset) { _, agent in
                 HStack(spacing: 3) {
                     Circle()
                         .fill(agentStatusColor(agent.status))
@@ -202,22 +200,22 @@ private struct ExpandedCenterView: View {
     }
 }
 
-/// Bottom region: active bead titles + recently completed.
+/// Bottom region: titles of tasks in progress + recently completed.
 private struct ExpandedBottomView: View {
     let context: ActivityViewContext<AdjutantActivityAttributes>
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(Array(context.state.beadsInProgress.prefix(2).enumerated()), id: \.offset) { _, bead in
+            ForEach(context.state.tasksInProgress, id: \.id) { task in
                 HStack(spacing: 4) {
                     Circle()
                         .fill(.blue)
                         .frame(width: 4, height: 4)
-                    Text(bead.title)
+                    Text(task.title)
                         .font(.caption2)
                         .lineLimit(1)
-                    if let assignee = bead.assignee {
-                        Text("@\(assignee)")
+                    if let assignee = task.assignee {
+                        Text(TaskFormat.person(assignee))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -225,19 +223,19 @@ private struct ExpandedBottomView: View {
                 }
             }
 
-            if context.state.beadsInProgress.isEmpty {
-                Text("No active beads")
+            if context.state.tasksInProgress.isEmpty {
+                Text("Nothing in progress")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
 
             // Show recently completed
-            ForEach(Array(context.state.recentlyCompleted.prefix(2).enumerated()), id: \.offset) { _, bead in
+            ForEach(context.state.recentlyCompleted.prefix(2), id: \.id) { task in
                 HStack(spacing: 4) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                         .font(.caption2)
-                    Text(bead.title)
+                    Text(task.title)
                         .font(.caption2)
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
@@ -257,14 +255,14 @@ private struct CompactLeadingView: View {
         HStack(spacing: 3) {
             Image(systemName: "person.2.fill")
                 .font(.caption2)
-            Text("\(context.state.activeAgents.count)")
+            Text("\(context.state.agentCount)")
                 .font(.caption)
                 .monospacedDigit()
         }
     }
 }
 
-/// Compact trailing: in-progress bead count + unread indicator.
+/// Compact trailing: count of tasks in progress + unread indicator.
 private struct CompactTrailingView: View {
     let context: ActivityViewContext<AdjutantActivityAttributes>
 
@@ -278,7 +276,7 @@ private struct CompactTrailingView: View {
             Image(systemName: "circle.fill")
                 .font(.caption2)
                 .foregroundStyle(.blue)
-            Text("\(context.state.beadsInProgress.count)")
+            Text("\(context.state.tasksInProgressCount)")
                 .font(.caption)
                 .monospacedDigit()
         }
@@ -312,73 +310,45 @@ private func agentStatusColor(_ status: String) -> Color {
 
 // MARK: - Previews
 
-private let previewAgents: [AgentSummary] = [
-    AgentSummary(name: "obsidian", status: "working"),
-    AgentSummary(name: "onyx", status: "working"),
-    AgentSummary(name: "slate", status: "idle")
-]
+private let previewGlance = StatusGlance(
+    agents: [
+        AgentSummary(name: "obsidian", status: "working"),
+        AgentSummary(name: "onyx", status: "working"),
+        AgentSummary(name: "slate", status: "idle")
+    ],
+    tasksInProgress: [
+        TaskSummary(id: "T-12", title: "Add widget support", assignee: "obsidian"),
+        TaskSummary(id: "T-9", title: "Fix authentication", assignee: "onyx")
+    ],
+    recentlyCompleted: [
+        TaskSummary(id: "T-7", title: "Update models", assignee: "slate"),
+        TaskSummary(id: "T-4", title: "Fix login flow", assignee: "onyx")
+    ]
+)
 
-private let previewBeads: [BeadSummary] = [
-    BeadSummary(id: "adj-001", title: "Add widget support", assignee: "obsidian"),
-    BeadSummary(id: "adj-002", title: "Fix authentication", assignee: "onyx")
-]
-
-private let previewCompleted: [BeadSummary] = [
-    BeadSummary(id: "adj-003", title: "Update models", assignee: "slate"),
-    BeadSummary(id: "adj-004", title: "Fix login flow", assignee: "onyx")
-]
+private let emptyGlance = StatusGlance(agents: [], tasksInProgress: [], recentlyCompleted: [])
 
 #Preview("Lock Screen", as: .content, using: AdjutantActivityAttributes(townName: "Adjutant")) {
     AdjutantLiveActivity()
 } contentStates: {
-    AdjutantActivityAttributes.ContentState(
-        unreadMessageCount: 5,
-        activeAgents: previewAgents,
-        beadsInProgress: previewBeads,
-        recentlyCompleted: previewCompleted,
-        lastUpdated: Date()
-    )
-    AdjutantActivityAttributes.ContentState(
-        unreadMessageCount: 0,
-        activeAgents: [],
-        beadsInProgress: [],
-        recentlyCompleted: [],
-        lastUpdated: Date()
-    )
+    AdjutantActivityAttributes.ContentState(previewGlance, unreadMessageCount: 5)
+    AdjutantActivityAttributes.ContentState(emptyGlance)
 }
 
 #Preview("Dynamic Island Expanded", as: .dynamicIsland(.expanded), using: AdjutantActivityAttributes(townName: "Adjutant")) {
     AdjutantLiveActivity()
 } contentStates: {
-    AdjutantActivityAttributes.ContentState(
-        unreadMessageCount: 3,
-        activeAgents: previewAgents,
-        beadsInProgress: previewBeads,
-        recentlyCompleted: previewCompleted,
-        lastUpdated: Date()
-    )
+    AdjutantActivityAttributes.ContentState(previewGlance, unreadMessageCount: 3)
 }
 
 #Preview("Dynamic Island Compact", as: .dynamicIsland(.compact), using: AdjutantActivityAttributes(townName: "Adjutant")) {
     AdjutantLiveActivity()
 } contentStates: {
-    AdjutantActivityAttributes.ContentState(
-        unreadMessageCount: 2,
-        activeAgents: previewAgents,
-        beadsInProgress: previewBeads,
-        recentlyCompleted: previewCompleted,
-        lastUpdated: Date()
-    )
+    AdjutantActivityAttributes.ContentState(previewGlance, unreadMessageCount: 2)
 }
 
 #Preview("Dynamic Island Minimal", as: .dynamicIsland(.minimal), using: AdjutantActivityAttributes(townName: "Adjutant")) {
     AdjutantLiveActivity()
 } contentStates: {
-    AdjutantActivityAttributes.ContentState(
-        unreadMessageCount: 0,
-        activeAgents: previewAgents,
-        beadsInProgress: previewBeads,
-        recentlyCompleted: previewCompleted,
-        lastUpdated: Date()
-    )
+    AdjutantActivityAttributes.ContentState(previewGlance)
 }

@@ -7,7 +7,7 @@ A Swift networking layer for the Adjutant iOS app, providing communication with 
 AdjutantKit provides a complete networking layer for the Adjutant iOS companion app, including:
 
 - Type-safe API client with async/await support
-- Data models for agents, messages, beads, and system status
+- Data models for agents, messages, tasks, and system status
 - Automatic retry logic with exponential backoff
 - Comprehensive error handling
 
@@ -27,8 +27,8 @@ let status = try await client.getStatus()
 // Get agents
 let agents = try await client.getAgents()
 
-// Get beads
-let beads = try await client.getBeads(status: .open)
+// Get open tasks
+let tasks = try await client.listTasks()
 ```
 
 ### Architecture
@@ -51,7 +51,7 @@ AdjutantKit follows a layered architecture:
 
 - ``Message``
 - ``CrewMember``
-- ``BeadInfo``
+- ``TaskItem``
 - ``SystemStatus``
 
 ### Networking

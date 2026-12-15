@@ -3,7 +3,7 @@ import Combine
 
 /// Observable view model owning the Artifacts library: the list, load/error state, the
 /// publish / unpublish / create / delete operations, and the selection that drives the
-/// list → viewer flow (epic adj-j7az6, Phase 4 / US4).
+/// list → viewer flow (adj-j7az6).
 ///
 /// Lives in AdjutantKit (not the app target) so all of this logic is unit-testable
 /// without an app host. The active server base URL is injected as a closure

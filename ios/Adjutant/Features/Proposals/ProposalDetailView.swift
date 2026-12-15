@@ -64,7 +64,7 @@ struct ProposalDetailView: View {
         .alert("SENT TO AGENT", isPresented: $viewModel.sendSuccess) {
             Button("OK") { }
         } message: {
-            Text("Proposal has been sent to the agent for epic planning.")
+            Text("The proposal was sent to the agent to plan and carry out.")
         }
         .sheet(item: $sendToAgentMode) { mode in
             if let proposal = viewModel.proposal {

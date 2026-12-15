@@ -1,6 +1,6 @@
 import Foundation
 
-/// Builds the public, no-API-key URL for a published artifact (epic adj-j7az6, Phase 4).
+/// Builds the public, no-API-key URL for a published artifact (adj-j7az6).
 ///
 /// The active server `baseURL` ends in `/api` (e.g. `https://host/api`). The public
 /// page is served at the server origin with `/api` stripped:

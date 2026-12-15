@@ -62,7 +62,7 @@ struct AppHeaderView: View {
 #Preview("App Header - Loading") {
     VStack {
         AppHeaderView(
-            title: "BEADS",
+            title: "AGENTS",
             subtitle: nil,
             isLoading: true
         )

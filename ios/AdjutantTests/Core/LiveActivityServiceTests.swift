@@ -1,237 +1,86 @@
 #if os(iOS)
 import XCTest
-import Combine
 import AdjutantKit
 @testable import AdjutantUI
 
+/// The Live Activity's state, and what the service does when there is nothing to act on.
+/// Starting a real activity needs the app on screen, so that is checked by hand.
 @MainActor
 final class LiveActivityServiceTests: XCTestCase {
 
-    var sut: LiveActivityService!
-    var cancellables: Set<AnyCancellable>!
+    private typealias ContentState = AdjutantActivityAttributes.ContentState
 
-    override func setUp() async throws {
-        try await super.setUp()
-        sut = LiveActivityService.shared
-        cancellables = []
-    }
+    private let service = LiveActivityService.shared
 
-    override func tearDown() async throws {
-        // End any activities that might have been started during tests
-        await sut.endAllActivities()
-        cancellables = nil
-        try await super.tearDown()
-    }
-
-    // MARK: - Singleton Tests
-
-    func testSharedInstanceExists() {
-        XCTAssertNotNil(LiveActivityService.shared)
-    }
-
-    func testSharedInstanceIsSameReference() {
-        let instance1 = LiveActivityService.shared
-        let instance2 = LiveActivityService.shared
-        XCTAssertTrue(instance1 === instance2)
-    }
-
-    // MARK: - Initial State Tests
-
-    func testInitialHasActiveActivityIsFalse() {
-        // On a fresh launch, there should be no active activity
-        // Note: This might be true if a previous test left an activity running
-        // so we end all activities first
-        Task {
-            await sut.endAllActivities()
+    private func glance(agents: Int = 0, inProgress: Int = 0, completed: Int = 0, title: String = "Task") -> StatusGlance {
+        func tasks(_ count: Int, from first: Int) -> [TaskSummary] {
+            (0..<count).map { TaskSummary(id: "T-\(first + $0)", title: title, assignee: "raynor") }
         }
-        // After ending, hasActiveActivity should be false
-        XCTAssertFalse(sut.hasActiveActivity)
-    }
-
-    func testInitialCurrentActivityIdIsNil() {
-        XCTAssertNil(sut.currentActivityId)
-    }
-
-    // MARK: - Support Detection Tests
-
-    func testIsSupportedPropertyExists() {
-        // Just verify the property is accessible
-        _ = sut.isSupported
-    }
-
-    // MARK: - Content State Tests
-
-    func testContentStateInitialization() {
-        let agents = [
-            AgentSummary(name: "obsidian", status: "working"),
-            AgentSummary(name: "onyx", status: "idle"),
-            AgentSummary(name: "slate", status: "blocked")
-        ]
-        let state = AdjutantActivityAttributes.ContentState(
-            unreadMessageCount: 5,
-            activeAgents: agents,
-            lastUpdated: Date()
+        return StatusGlance(
+            agents: (0..<agents).map { AgentSummary(name: "agent-\($0)", status: "working") },
+            tasksInProgress: tasks(inProgress, from: 1),
+            recentlyCompleted: tasks(completed, from: 100)
         )
-
-        XCTAssertEqual(state.unreadMessageCount, 5)
-        XCTAssertEqual(state.activeAgents.count, 3)
-        XCTAssertEqual(state.activeAgents[0].name, "obsidian")
-        XCTAssertNotNil(state.lastUpdated)
     }
 
-    func testContentStateWithExplicitDate() {
-        let testDate = Date(timeIntervalSince1970: 0)
-        let state = AdjutantActivityAttributes.ContentState(
-            unreadMessageCount: 0,
-            activeAgents: [],
-            lastUpdated: testDate
-        )
+    // MARK: - State
 
-        XCTAssertEqual(state.lastUpdated, testDate)
+    func testStateCountsEverythingAndListsTheFirstFew() {
+        let state = ContentState(glance(agents: 5, inProgress: 4, completed: 6), unreadMessageCount: 2)
+
+        XCTAssertEqual(state.agentCount, 5)
+        XCTAssertEqual(state.activeAgents.map(\.name), ["agent-0", "agent-1", "agent-2"])
+        XCTAssertEqual(state.tasksInProgressCount, 4)
+        XCTAssertEqual(state.tasksInProgress.map(\.id), ["T-1", "T-2"])
+        XCTAssertEqual(state.recentlyCompleted.map(\.id), ["T-100", "T-101", "T-102"])
+        XCTAssertEqual(state.unreadMessageCount, 2)
     }
 
-    func testContentStateEquality() {
-        let date = Date()
-        let agents = [AgentSummary(name: "obsidian", status: "working")]
-        let beads = [BeadSummary(id: "adj-001", title: "Test", assignee: "obsidian")]
-        let state1 = AdjutantActivityAttributes.ContentState(
-            unreadMessageCount: 5,
-            activeAgents: agents,
-            beadsInProgress: beads,
-            lastUpdated: date
-        )
-        let state2 = AdjutantActivityAttributes.ContentState(
-            unreadMessageCount: 5,
-            activeAgents: agents,
-            beadsInProgress: beads,
-            lastUpdated: date
-        )
+    func testStateOfAQuietMoment() {
+        let state = ContentState(glance())
 
-        XCTAssertEqual(state1, state2)
+        XCTAssertEqual(state.agentCount, 0)
+        XCTAssertEqual(state.tasksInProgressCount, 0)
+        XCTAssertTrue(state.activeAgents.isEmpty)
+        XCTAssertTrue(state.tasksInProgress.isEmpty)
+        XCTAssertTrue(state.recentlyCompleted.isEmpty)
     }
 
-    func testContentStateInequality() {
-        let state1 = AdjutantActivityAttributes.ContentState(
-            unreadMessageCount: 5,
-            activeAgents: [AgentSummary(name: "obsidian", status: "working")],
-            lastUpdated: Date()
-        )
-        let state2 = AdjutantActivityAttributes.ContentState(
-            unreadMessageCount: 10,
-            activeAgents: [AgentSummary(name: "obsidian", status: "working")],
-            lastUpdated: Date()
-        )
+    /// iOS refuses an update whose encoded state is larger than 4 KB.
+    func testStateStaysUnderTheLimitWithALotGoingOn() throws {
+        let longestTitle = String(repeating: "界", count: 80)
+        let state = ContentState(glance(agents: 40, inProgress: 60, completed: 20, title: longestTitle))
 
-        XCTAssertNotEqual(state1, state2)
+        XCTAssertLessThan(try JSONEncoder().encode(state).count, 4_096)
     }
 
-    // MARK: - Attributes Tests
+    // MARK: - Nothing to act on
 
-    func testAttributesInitialization() {
-        let attributes = AdjutantActivityAttributes(townName: "test-town")
-        XCTAssertEqual(attributes.townName, "test-town")
+    func testEndingWithoutAnActivityLeavesNothingRunning() async {
+        await service.endAllActivities()
+
+        XCTAssertFalse(service.hasActiveActivity)
+        XCTAssertNil(service.currentActivityId)
     }
 
-    // MARK: - Error Tests
+    func testUpdatingWithoutAnActivityDoesNotStartOne() async {
+        await service.endAllActivities()
 
-    func testLiveActivityErrorNotSupported() {
-        let error = LiveActivityError.notSupported
-        XCTAssertNotNil(error.errorDescription)
-        XCTAssertTrue(error.errorDescription!.contains("not supported"))
+        await service.updateActivity(with: ContentState(glance(agents: 1)))
+
+        XCTAssertFalse(service.hasActiveActivity)
     }
 
-    func testLiveActivityErrorAlreadyActive() {
-        let error = LiveActivityError.alreadyActive
-        XCTAssertNotNil(error.errorDescription)
-        XCTAssertTrue(error.errorDescription!.contains("already running"))
-    }
+    // MARK: - Errors
 
-    func testLiveActivityErrorNoActiveActivity() {
-        let error = LiveActivityError.noActiveActivity
-        XCTAssertNotNil(error.errorDescription)
-        XCTAssertTrue(error.errorDescription!.contains("No active"))
-    }
+    func testErrorsSayWhatHappened() {
+        let cause = NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Too many activities."])
 
-    func testLiveActivityErrorStartFailed() {
-        let underlyingError = NSError(domain: "test", code: 1, userInfo: nil)
-        let error = LiveActivityError.startFailed(underlyingError)
-        XCTAssertNotNil(error.errorDescription)
-        XCTAssertTrue(error.errorDescription!.contains("start"))
-    }
-
-    func testLiveActivityErrorUpdateFailed() {
-        let underlyingError = NSError(domain: "test", code: 1, userInfo: nil)
-        let error = LiveActivityError.updateFailed(underlyingError)
-        XCTAssertNotNil(error.errorDescription)
-        XCTAssertTrue(error.errorDescription!.contains("update"))
-    }
-
-    // MARK: - Create State Helper Tests
-
-    func testCreateStateWithParameters() {
-        let agents = [
-            AgentSummary(name: "obsidian", status: "working"),
-            AgentSummary(name: "onyx", status: "idle")
-        ]
-        let state = LiveActivityService.createState(
-            unreadMessageCount: 10,
-            activeAgents: agents
-        )
-
-        XCTAssertEqual(state.unreadMessageCount, 10)
-        XCTAssertEqual(state.activeAgents.count, 2)
-    }
-
-    func testCreateStateWithEmptyState() {
-        let state = LiveActivityService.createState(
-            unreadMessageCount: 0,
-            activeAgents: []
-        )
-
-        XCTAssertEqual(state.unreadMessageCount, 0)
-        XCTAssertEqual(state.activeAgents.count, 0)
-    }
-
-    // MARK: - Published Property Tests
-
-    func testHasActiveActivityPublishes() {
-        let expectation = expectation(description: "hasActiveActivity publishes")
-        expectation.assertForOverFulfill = false
-
-        sut.$hasActiveActivity
-            .dropFirst() // Skip initial value
-            .sink { _ in
-                expectation.fulfill()
-            }
-            .store(in: &cancellables)
-
-        // Trigger a state change by ending all activities
-        Task {
-            await sut.endAllActivities()
-        }
-
-        wait(for: [expectation], timeout: 2.0)
-    }
-
-    // MARK: - Activity Lifecycle Tests (Simulator-Safe)
-
-    func testEndAllActivitiesWithNoActiveActivities() async {
-        // Should not throw or crash when no activities exist
-        await sut.endAllActivities()
-        XCTAssertFalse(sut.hasActiveActivity)
-        XCTAssertNil(sut.currentActivityId)
-    }
-
-    func testUpdateActivityWithNoActiveActivity() async {
-        // Should handle gracefully when trying to update non-existent activity
-        let state = AdjutantActivityAttributes.ContentState(
-            unreadMessageCount: 1,
-            activeAgents: [AgentSummary(name: "obsidian", status: "working")],
-            lastUpdated: Date()
-        )
-
-        // Should not throw - just prints a message
-        await sut.updateActivity(with: state)
+        XCTAssertEqual(LiveActivityError.notSupported.errorDescription, "Live Activities are not supported on this device")
+        XCTAssertEqual(LiveActivityError.alreadyActive.errorDescription, "A Live Activity is already running")
+        XCTAssertEqual(LiveActivityError.noActiveActivity.errorDescription, "No active Live Activity to update")
+        XCTAssertEqual(LiveActivityError.startFailed(cause).errorDescription, "Failed to start Live Activity: Too many activities.")
+        XCTAssertEqual(LiveActivityError.updateFailed(cause).errorDescription, "Failed to update Live Activity: Too many activities.")
     }
 }
 #endif

@@ -3,7 +3,7 @@ import WebKit
 import AdjutantKit
 
 /// The Artifacts library screen — reached from an **ARTIFACTS** row in Settings
-/// (epic adj-j7az6, Phase 4 / US4).
+/// (adj-j7az6).
 ///
 /// Lists the fleet-wide (global/personal) artifacts. Each artifact can be opened in a
 /// WKWebView viewer (rendering the composed, self-contained document), published /

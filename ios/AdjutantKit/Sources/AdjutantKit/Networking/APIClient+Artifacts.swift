@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Artifacts Endpoints (epic adj-j7az6, Phase 4 / US4)
+// MARK: - Artifacts Endpoints (adj-j7az6)
 
 extension APIClient {
     /// Fetches all artifacts (newest-first). Artifacts are global/personal — no project scope.

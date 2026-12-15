@@ -22,7 +22,7 @@ final class AppCoordinator: Coordinator, ObservableObject {
     @Published var chatPath = NavigationPath()
     @Published var agentsPath = NavigationPath()
     @Published var projectsPath = NavigationPath()
-    @Published var beadsPath = NavigationPath()
+    @Published var tasksPath = NavigationPath()
     @Published var timelinePath = NavigationPath()
     @Published var proposalsPath = NavigationPath()
     @Published var settingsPath = NavigationPath()
@@ -38,7 +38,7 @@ final class AppCoordinator: Coordinator, ObservableObject {
         case .chat: return chatPath
         case .crew: return agentsPath
         case .projects: return projectsPath
-        case .beads: return beadsPath
+        case .tasks: return tasksPath
         case .timeline: return timelinePath
         case .proposals: return proposalsPath
         case .settings: return settingsPath
@@ -51,7 +51,7 @@ final class AppCoordinator: Coordinator, ObservableObject {
         case .chat: chatPath = newPath
         case .crew: agentsPath = newPath
         case .projects: projectsPath = newPath
-        case .beads: beadsPath = newPath
+        case .tasks: tasksPath = newPath
         case .timeline: timelinePath = newPath
         case .proposals: proposalsPath = newPath
         case .settings: settingsPath = newPath
@@ -108,7 +108,7 @@ final class AppCoordinator: Coordinator, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] notification in
                 guard let taskId = notification.userInfo?["taskId"] as? String else { return }
-                self?.handleTaskNotificationTap(taskId: taskId)
+                self?.showTask(taskId)
             }
             .store(in: &cancellables)
 
@@ -121,9 +121,9 @@ final class AppCoordinator: Coordinator, ObservableObject {
             .store(in: &cancellables)
     }
 
-    private func handleTaskNotificationTap(taskId: String) {
-        selectTab(.beads)
-        navigateReplacingPath(to: .beadDetail(id: taskId))
+    private func showTask(_ id: String) {
+        selectTab(.tasks)
+        navigateReplacingPath(to: .taskDetail(id: id))
     }
 
     @Published var activeViewingAgentId: String?
@@ -142,14 +142,12 @@ final class AppCoordinator: Coordinator, ObservableObject {
             selectTab(.overview)
         case .chat:
             selectTab(.chat)
-        case .epics:
-            selectTab(.beads)
         case .crew:
             selectTab(.crew)
         case .projects:
             selectTab(.projects)
-        case .beads:
-            selectTab(.beads)
+        case .tasks:
+            selectTab(.tasks)
         case .proposals:
             selectTab(.proposals)
         case .timeline:
@@ -157,7 +155,7 @@ final class AppCoordinator: Coordinator, ObservableObject {
         case .settings:
             selectTab(.settings)
 
-        case .agentDetail, .agentDetailById, .beadDetail, .epicDetail, .proposalDetail, .proposalWebView, .projectDetail:
+        case .agentDetail, .agentDetailById, .taskDetail, .proposalDetail, .proposalWebView, .projectDetail:
             appendToCurrentPath(route)
 
         case .themeSettings, .voiceSettings:
@@ -184,7 +182,7 @@ final class AppCoordinator: Coordinator, ObservableObject {
         case .chat: chatPath.append(route)
         case .crew: agentsPath.append(route)
         case .projects: projectsPath.append(route)
-        case .beads: beadsPath.append(route)
+        case .tasks: tasksPath.append(route)
         case .timeline: timelinePath.append(route)
         case .proposals: proposalsPath.append(route)
         case .settings: settingsPath.append(route)
@@ -206,6 +204,13 @@ final class AppCoordinator: Coordinator, ObservableObject {
     func popToRoot() {
         dismissKeyboard()
         setPath(NavigationPath(), for: selectedTab)
+    }
+
+    /// Returns every tab but one to its first screen.
+    func closePages(exceptIn kept: AppTab) {
+        for tab in AppTab.allCases where tab != kept {
+            setPath(NavigationPath(), for: tab)
+        }
     }
 
     private func dismissKeyboard() {
@@ -249,12 +254,11 @@ final class AppCoordinator: Coordinator, ObservableObject {
             selectTab(.chat)
             return true
 
-        case "beads":
+        case "tasks":
             if let id = components.queryItems?.first(where: { $0.name == "id" })?.value {
-                selectTab(.beads)
-                navigateReplacingPath(to: .beadDetail(id: id))
+                showTask(id)
             } else {
-                selectTab(.beads)
+                selectTab(.tasks)
             }
             return true
 

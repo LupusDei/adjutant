@@ -1,7 +1,7 @@
 import SwiftUI
 import AdjutantKit
 
-/// Swarm Overview page — aggregated project dashboard showing agents, unread messages, tasks, and epics.
+/// Swarm Overview page — the agents, what happened lately, unread messages and spending.
 struct SwarmOverviewView: View {
     @StateObject private var viewModel = SwarmOverviewViewModel()
     @EnvironmentObject private var coordinator: AppCoordinator
@@ -110,8 +110,6 @@ struct SwarmOverviewView: View {
 
                 // 3. Unread messages grouped by agent
                 unreadMessagesSection(overview.unreadMessages ?? [])
-
-                // Tasks removed — adj-157
 
                 // 4. Spending overview (loads independently)
                 CostOverviewWidget()
@@ -284,7 +282,7 @@ struct SwarmOverviewView: View {
             // Name + status title (task description)
             VStack(alignment: .leading, spacing: CRTTheme.Spacing.xxs) {
                 CRTText(agent.name.uppercased(), style: .body)
-                if let task = agent.currentBead {
+                if let task = agent.currentTask {
                     Text(task)
                         .font(CRTTheme.Typography.font(size: 11))
                         .foregroundColor(theme.primary.opacity(0.7))
@@ -425,104 +423,6 @@ struct SwarmOverviewView: View {
         )
     }
 
-    // MARK: - Tasks Section
-
-    @ViewBuilder
-    private func tasksSection(_ beads: BeadsOverview) -> some View {
-        let tasks = filterTasks(beads)
-        let inProgress = tasks.filter { $0.status == "in_progress" }
-        let completed = tasks.filter { $0.status == "closed" }
-
-        CRTCard(style: .standard) {
-            VStack(alignment: .leading, spacing: CRTTheme.Spacing.sm) {
-                Button(action: { coordinator.navigate(to: .beads) }) {
-                    HStack {
-                        Image(systemName: "checklist")
-                            .foregroundColor(theme.primary)
-                        CRTText("TASKS", style: .subheader)
-                        Spacer()
-                        if !inProgress.isEmpty {
-                            BadgeView("\(inProgress.count) ACTIVE", style: .status(.success))
-                        }
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundColor(theme.dim)
-                    }
-                }
-                .buttonStyle(.plain)
-
-                Divider()
-                    .background(theme.dim.opacity(0.3))
-
-                if inProgress.isEmpty && completed.isEmpty {
-                    EmptyStateView(title: "NO TASKS", icon: "tray")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, CRTTheme.Spacing.sm)
-                } else {
-                    if !inProgress.isEmpty {
-                        CRTText("IN PROGRESS", style: .caption, color: theme.dim)
-                        VStack(spacing: CRTTheme.Spacing.xs) {
-                            ForEach(inProgress.prefix(7)) { bead in
-                                Button(action: { coordinator.navigate(to: .beadDetail(id: bead.id)) }) {
-                                    taskRow(bead, completedAt: nil)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            if inProgress.count > 7 {
-                                CRTText("+\(inProgress.count - 7) more", style: .caption, color: theme.dim)
-                                    .frame(maxWidth: .infinity, alignment: .center)
-                            }
-                        }
-                    }
-
-                    if !completed.isEmpty {
-                        if !inProgress.isEmpty {
-                            Divider()
-                                .background(theme.dim.opacity(0.2))
-                                .padding(.vertical, CRTTheme.Spacing.xxs)
-                        }
-                        CRTText("RECENTLY COMPLETED", style: .caption, color: theme.dim)
-                        VStack(spacing: CRTTheme.Spacing.xs) {
-                            ForEach(completed.prefix(5)) { bead in
-                                Button(action: { coordinator.navigate(to: .beadDetail(id: bead.id)) }) {
-                                    taskRow(bead, completedAt: bead.closedAt ?? bead.updatedAt)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func taskRow(_ bead: OverviewBeadSummary, completedAt: String?) -> some View {
-        HStack(spacing: CRTTheme.Spacing.xs) {
-            CRTText(bead.id.uppercased(), style: .caption, color: theme.dim)
-                .lineLimit(1)
-
-            CRTText(bead.title, style: .caption, color: theme.primary)
-                .lineLimit(1)
-
-            Spacer()
-
-            if let ts = completedAt {
-                CRTText(formatChatTimestamp(ts), style: .caption, color: theme.dim)
-            }
-
-            CRTText("P\(bead.priority)", style: .caption, color: priorityColor(bead.priority))
-        }
-        .padding(CRTTheme.Spacing.xs)
-        .background(
-            RoundedRectangle(cornerRadius: 4)
-                .fill(theme.dim.opacity(0.05))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 4)
-                .stroke(theme.dim.opacity(0.15), lineWidth: 1)
-        )
-    }
-
     // MARK: - Timeline Section (adj-156 → adj-160: reuses TimelineRowView)
 
     private var timelineSection: some View {
@@ -536,11 +436,7 @@ struct SwarmOverviewView: View {
                     ForEach(viewModel.timelineEvents, id: \.id) { event in
                         TimelineRowView(
                             event: event,
-                            onNavigate: { event in
-                                if let route = TimelineNavigationResolver.resolve(event) {
-                                    coordinator.navigate(to: route)
-                                }
-                            },
+                            onOpenTask: { coordinator.navigate(to: .taskDetail(id: $0)) },
                             onAction: { action in
                                 if action.isChatNavigation {
                                     coordinator.pendingChatAgentId = event.agentId
@@ -554,118 +450,6 @@ struct SwarmOverviewView: View {
                 }
             }
         }
-    }
-
-    // MARK: - Epics Section (deprecated — replaced by Timeline, adj-156)
-
-    @ViewBuilder
-    private func epicsSection(_ epics: EpicsOverview) -> some View {
-        CRTCard(style: .standard) {
-            VStack(alignment: .leading, spacing: CRTTheme.Spacing.sm) {
-                Button(action: { coordinator.navigate(to: .beads) }) {
-                    HStack {
-                        Image(systemName: "flag.fill")
-                            .foregroundColor(theme.primary)
-                        CRTText("EPICS", style: .subheader)
-                        Spacer()
-                        if !epics.inProgress.isEmpty {
-                            BadgeView("\(epics.inProgress.count) ACTIVE", style: .status(.success))
-                        }
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundColor(theme.dim)
-                    }
-                }
-                .buttonStyle(.plain)
-
-                Divider()
-                    .background(theme.dim.opacity(0.3))
-
-                if epics.inProgress.isEmpty && epics.recentlyCompleted.isEmpty {
-                    EmptyStateView(title: "NO EPICS", icon: "flag")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, CRTTheme.Spacing.sm)
-                } else {
-                    if !epics.inProgress.isEmpty {
-                        CRTText("IN PROGRESS", style: .caption, color: theme.dim)
-                        VStack(spacing: CRTTheme.Spacing.xs) {
-                            ForEach(epics.inProgress.prefix(5)) { epic in
-                                Button(action: { coordinator.navigate(to: .epicDetail(id: epic.id)) }) {
-                                    epicRow(epic, completedAt: nil)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            if epics.inProgress.count > 5 {
-                                CRTText("+\(epics.inProgress.count - 5) more", style: .caption, color: theme.dim)
-                                    .frame(maxWidth: .infinity, alignment: .center)
-                            }
-                        }
-                    }
-
-                    if !epics.recentlyCompleted.isEmpty {
-                        if !epics.inProgress.isEmpty {
-                            Divider()
-                                .background(theme.dim.opacity(0.2))
-                                .padding(.vertical, CRTTheme.Spacing.xxs)
-                        }
-                        CRTText("RECENTLY COMPLETED", style: .caption, color: theme.dim)
-                        VStack(spacing: CRTTheme.Spacing.xs) {
-                            ForEach(epics.recentlyCompleted.prefix(5)) { epic in
-                                Button(action: { coordinator.navigate(to: .epicDetail(id: epic.id)) }) {
-                                    epicRow(epic, completedAt: epic.closedAt)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func epicRow(_ epic: EpicProgress, completedAt: String?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: CRTTheme.Spacing.xs) {
-                CRTText(epic.id.uppercased(), style: .caption, color: theme.dim)
-                CRTText(epic.title, style: .caption, color: theme.primary)
-                    .lineLimit(1)
-                Spacer()
-                if let ts = completedAt {
-                    CRTText(formatChatTimestamp(ts), style: .caption, color: theme.dim)
-                }
-            }
-
-            // Progress bar
-            HStack(spacing: CRTTheme.Spacing.xs) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(theme.dim.opacity(0.15))
-                            .frame(height: 6)
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(epicProgressColor(epic))
-                            .frame(width: geo.size.width * epic.completionPercent, height: 6)
-                    }
-                }
-                .frame(height: 6)
-
-                CRTText(
-                    "\(epic.closedChildren)/\(epic.totalChildren)",
-                    style: .caption,
-                    color: theme.dim
-                )
-                .frame(minWidth: 40, alignment: .trailing)
-            }
-        }
-        .padding(CRTTheme.Spacing.xs)
-        .background(
-            RoundedRectangle(cornerRadius: 4)
-                .fill(theme.dim.opacity(0.05))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 4)
-                .stroke(epicProgressColor(epic).opacity(0.3), lineWidth: 1)
-        )
     }
 
     // MARK: - States
@@ -762,7 +546,7 @@ struct SwarmOverviewView: View {
             name: agent.name,
             type: .agent,
             status: CrewMemberStatus(rawValue: agent.status) ?? .idle,
-            currentTask: agent.currentBead,
+            currentTask: agent.currentTask,
             unreadMail: agent.unreadCount,
             sessionId: agent.sessionId,
             cost: agent.cost,
@@ -789,73 +573,9 @@ struct SwarmOverviewView: View {
         }
     }
 
-    private func epicProgressColor(_ epic: EpicProgress) -> Color {
-        if epic.status == "closed" || epic.completionPercent >= 1.0 {
-            return .green
-        } else if epic.completionPercent > 0.5 {
-            return theme.primary
-        } else if epic.completionPercent > 0 {
-            return .orange
-        }
-        return theme.dim
-    }
-
-    private func priorityColor(_ priority: Int) -> Color {
-        switch priority {
-        case 0: return .red
-        case 1: return .orange
-        case 2: return theme.primary
-        default: return theme.dim
-        }
-    }
-
-    /// Filter beads to non-epic tasks only
-    private func filterTasks(_ beads: BeadsOverview) -> [OverviewBeadSummary] {
-        let all = beads.inProgress + beads.recentlyClosed
-        return all.filter { $0.type != "epic" }
-    }
-
     private func truncatedBody(_ body: String) -> String {
         let oneLine = body.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
         if oneLine.count <= 60 { return oneLine }
         return String(oneLine.prefix(60)) + "..."
-    }
-
-    // Shared date formatters (avoid per-call allocation — adj-6yp4.1)
-    private static let isoFormatter = ISO8601DateFormatter()
-    private static let sqliteDateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        f.timeZone = TimeZone(identifier: "UTC")
-        return f
-    }()
-    private static let tsFormatterToday: DateFormatter = {
-        let f = DateFormatter(); f.dateFormat = "h:mma"; f.amSymbol = "am"; f.pmSymbol = "pm"; return f
-    }()
-    private static let tsFormatterThisYear: DateFormatter = {
-        let f = DateFormatter(); f.dateFormat = "M/d h:mma"; f.amSymbol = "am"; f.pmSymbol = "pm"; return f
-    }()
-    private static let tsFormatterOther: DateFormatter = {
-        let f = DateFormatter(); f.dateFormat = "M/d/yy h:mma"; f.amSymbol = "am"; f.pmSymbol = "pm"; return f
-    }()
-
-    /// Formats a date string like "2/26 8:23pm" matching the chat bubble style.
-    private func formatChatTimestamp(_ dateString: String) -> String {
-        let date: Date
-        if let d = Self.isoFormatter.date(from: dateString) {
-            date = d
-        } else {
-            guard let d = Self.sqliteDateFormatter.date(from: dateString) else { return dateString }
-            date = d
-        }
-
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) {
-            return Self.tsFormatterToday.string(from: date)
-        } else if calendar.component(.year, from: date) == calendar.component(.year, from: Date()) {
-            return Self.tsFormatterThisYear.string(from: date)
-        } else {
-            return Self.tsFormatterOther.string(from: date)
-        }
     }
 }

@@ -83,8 +83,9 @@ final class TimelineViewModel: BaseViewModel {
         ("progress_report", "PROGRESS"),
         ("announcement", "ANNOUNCE"),
         ("message_sent", "MESSAGE"),
-        ("bead_updated", "BEAD"),
-        ("bead_closed", "CLOSED"),
+        ("task_created", "NEW TASK"),
+        ("task_updated", "TASK"),
+        ("task_completed", "TASK DONE"),
         ("coordinator_action", "COORD"),
         ("auto_develop_enabled", "AUTO-DEV ON"),
         ("auto_develop_disabled", "AUTO-DEV OFF"),
@@ -180,15 +181,15 @@ extension TimelineViewModel {
             id: "evt-002",
             eventType: "announcement",
             agentId: "web-timeline",
-            action: "Completed adj-028.2.1: Timeline component",
+            action: "The timeline component is ready to try",
             createdAt: "2026-02-28T09:45:00Z"
         ),
         TimelineEvent(
             id: "evt-003",
-            eventType: "bead_updated",
+            eventType: "task_updated",
             agentId: "backend-timeline",
-            action: "Updated bead adj-028.1.6 status to in_progress",
-            beadId: "adj-028.1.6",
+            action: "Started T-28: Store timeline events",
+            taskId: "T-28",
             createdAt: "2026-02-28T09:30:00Z"
         ),
         TimelineEvent(

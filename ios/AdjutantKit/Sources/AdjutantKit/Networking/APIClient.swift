@@ -154,14 +154,16 @@ public actor APIClient {
         path: String,
         queryItems: [URLQueryItem]? = nil,
         body: (any Encodable)? = nil,
-        timeout: TimeInterval? = nil
+        timeout: TimeInterval? = nil,
+        retryPolicy: RetryPolicy? = nil
     ) async throws -> T {
         let envelope: ApiResponse<T> = try await request(
             method,
             path: path,
             queryItems: queryItems,
             body: body,
-            timeout: timeout
+            timeout: timeout,
+            retryPolicy: retryPolicy
         )
 
         if envelope.success, let data = envelope.data {
@@ -351,36 +353,5 @@ public struct IdentityResponse: Codable, Equatable {
 
     public init(identity: String) {
         self.identity = identity
-    }
-}
-
-/// Request body for updating a bead's status
-public struct BeadStatusUpdateRequest: Codable, Equatable {
-    public let status: String
-
-    public init(status: String) {
-        self.status = status
-    }
-}
-
-/// Request body for assigning a bead to an agent
-public struct BeadAssignRequest: Codable, Equatable {
-    public let assignee: String
-
-    public init(assignee: String) {
-        self.assignee = assignee
-    }
-}
-
-/// Response from updating a bead
-public struct BeadUpdateResponse: Codable, Equatable {
-    public let id: String
-    public let status: String?
-    public let assignee: String?
-
-    public init(id: String, status: String? = nil, assignee: String? = nil) {
-        self.id = id
-        self.status = status
-        self.assignee = assignee
     }
 }

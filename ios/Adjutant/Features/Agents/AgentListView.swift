@@ -181,11 +181,10 @@ struct AgentListView: View {
                 .frame(height: 20)
                 .background(theme.dim.opacity(0.3))
 
-            // Beads in progress
             workloadStat(
-                value: "\(viewModel.totalBeadsInProgress)",
-                label: "BEADS",
-                icon: "circle.grid.3x3"
+                value: "\(viewModel.workload.inProgressCount)",
+                label: "TASKS IN PROGRESS",
+                icon: "checklist"
             )
         }
         .padding(.horizontal, CRTTheme.Spacing.md)
@@ -444,7 +443,8 @@ struct AgentListView: View {
                     ForEach(group.members) { member in
                         AgentRowView(
                             member: member,
-                            beadContext: viewModel.beadContext(for: member)
+                            currentTaskId: viewModel.workload.currentTask(of: member.name)?.id,
+                            openTaskCount: viewModel.workload.openCount(for: member.name)
                         ) {
                             onSelectMember?(member)
                         }

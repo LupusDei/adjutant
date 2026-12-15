@@ -46,12 +46,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
         registerForPushNotifications(application)
 
-        // Defer BackgroundTaskService and LiveActivityService initialization past first render.
-        // These singletons are not needed for the initial UI frame and their init work
-        // (BGTaskScheduler registration, ActivityKit queries) adds ~125-250ms to launch.
+        // Defer BackgroundTaskService initialization past first render. It is not needed for
+        // the initial UI frame, and BGTaskScheduler registration slows the launch.
         DispatchQueue.main.async { [weak self] in
             self?.registerBackgroundTasks()
-            self?.startLiveActivityOnLaunch()
         }
         return true
     }
@@ -124,7 +122,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     /// Handles incoming remote notifications in both foreground and background.
-    /// Triggers voice announcements for mail and bead status updates.
+    /// Triggers voice announcements for mail.
     func application(
         _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
@@ -157,9 +155,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         case "mail", "new_mail":
             return await handleMailNotification(userInfo: userInfo)
 
-        case "task", "bead_update", "bead_status":
-            return await handleTaskNotification(userInfo: userInfo)
-
         case "chat_message":
             return await handleChatMessageNotification(userInfo: userInfo)
 
@@ -189,30 +184,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
         print("[AppDelegate] Mail notification had incomplete push payload, cannot process")
         return .noData
-    }
-
-    /// Handles task/bead notifications by triggering voice announcements directly from push payload.
-    /// Falls back to polling if push data is incomplete.
-    @MainActor
-    private func handleTaskNotification(userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
-        // Try direct push handling first (bypasses polling delay)
-        if let payload = PushNotificationPayload(userInfo: userInfo) {
-            let handled = await BeadStatusMonitor.shared.handlePushNotification(payload)
-            if handled {
-                print("[AppDelegate] Announced bead status directly from push notification")
-                return .newData
-            }
-        }
-
-        // Fallback: poll for all bead changes (for incomplete push payloads)
-        await BeadStatusMonitor.shared.pollNow()
-
-        if BeadStatusMonitor.shared.changesDetectedCount > 0 {
-            print("[AppDelegate] Detected bead changes via poll fallback")
-            return .newData
-        } else {
-            return .noData
-        }
     }
 
     /// Handles chat message notifications by scheduling a local notification with agent context.
@@ -341,28 +312,5 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
     func scheduleBackgroundProcessing() {
         BackgroundTaskService.shared.scheduleBackgroundProcessing()
-    }
-
-    // MARK: - Live Activity
-
-    /// Starts a Live Activity on app launch with initial state.
-    /// The activity will be updated by DashboardViewModel polling.
-    private func startLiveActivityOnLaunch() {
-        guard #available(iOS 16.1, *) else { return }
-
-        Task {
-            let initialState = AdjutantActivityAttributes.ContentState(
-                unreadMessageCount: 0,
-                activeAgents: [],
-                beadsInProgress: [],
-                recentlyCompleted: [],
-                lastUpdated: Date()
-            )
-
-            await LiveActivityService.shared.startActivity(
-                townName: "Adjutant",
-                initialState: initialState
-            )
-        }
     }
 }

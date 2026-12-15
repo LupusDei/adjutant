@@ -3,12 +3,13 @@
 //  Adjutant
 //
 //  SSE (Server-Sent Events) client for real-time event streaming.
-//  Connects to GET /api/events and parses text/event-stream format.
-//  Replaces polling when connected; polling resumes as fallback on disconnect.
+//  Connects to GET /api/events. The server does not replay missed events, so
+//  reload what you show whenever the stream connects again.
 //
 
 import Foundation
 import Combine
+import AdjutantKit
 
 /// Connection state for the SSE stream
 enum EventStreamState: Equatable {
@@ -16,28 +17,6 @@ enum EventStreamState: Equatable {
     case connecting
     case connected
     case reconnecting(attempt: Int)
-}
-
-/// A parsed SSE event from the server
-struct ServerSentEvent {
-    let id: String?
-    let event: String
-    let data: String
-}
-
-/// Convenience wrapper used by tests — maps `type` to `ServerSentEvent.event`
-/// and adds a typed JSON decode helper.
-struct SSEEvent {
-    let type: String
-    let data: String
-    let id: String?
-
-    /// Decode the JSON `data` payload into a Decodable type.
-    func decode<T: Decodable>(_ type: T.Type) -> T? {
-        guard !data.isEmpty,
-              let jsonData = data.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(type, from: jsonData)
-    }
 }
 
 /// Service that maintains a persistent SSE connection to the backend
@@ -69,7 +48,7 @@ public final class EventStreamService: ObservableObject {
     // MARK: - Private Properties
 
     private var connectionTask: Task<Void, Never>?
-    private var lastEventId: String?
+    private var serverChange: AnyCancellable?
     private var reconnectAttempt = 0
     private var isStarted = false
 
@@ -82,11 +61,22 @@ public final class EventStreamService: ObservableObject {
         guard !isStarted else { return }
         isStarted = true
         connect()
+
+        // A different server, or a different key for it: listen there instead.
+        serverChange = AppState.shared.$apiBaseURL
+            .combineLatest(AppState.shared.$apiKey)
+            .removeDuplicates { $0 == $1 }
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.reconnectAttempt = 0
+                self?.connect()
+            }
     }
 
     /// Stop the SSE connection and cancel reconnection.
     func stop() {
         isStarted = false
+        serverChange = nil
         connectionTask?.cancel()
         connectionTask = nil
         state = .disconnected
@@ -138,11 +128,6 @@ public final class EventStreamService: ObservableObject {
         request.setValue("1", forHTTPHeaderField: "ngrok-skip-browser-warning")
         request.timeoutInterval = 0 // No timeout for streaming
 
-        // Gap recovery: send last event ID
-        if let lastEventId {
-            request.setValue(lastEventId, forHTTPHeaderField: "Last-Event-ID")
-        }
-
         // Auth
         if let apiKey = appState.apiKey, !apiKey.isEmpty {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -167,48 +152,8 @@ public final class EventStreamService: ObservableObject {
         reconnectAttempt = 0
         print("[EventStreamService] Connected to \(eventsURL)")
 
-        // Parse the SSE stream line by line
-        var currentEvent = ""
-        var currentData = ""
-        var currentId: String?
-
-        for try await line in bytes.lines {
-            try Task.checkCancellation()
-
-            if line.isEmpty {
-                // Blank line = event dispatch
-                if !currentData.isEmpty {
-                    let event = ServerSentEvent(
-                        id: currentId,
-                        event: currentEvent.isEmpty ? "message" : currentEvent,
-                        data: currentData
-                    )
-
-                    if let id = currentId {
-                        lastEventId = id
-                    }
-
-                    eventSubject.send(event)
-                }
-
-                // Reset for next event
-                currentEvent = ""
-                currentData = ""
-                currentId = nil
-            } else if line.hasPrefix("event:") {
-                currentEvent = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
-            } else if line.hasPrefix("data:") {
-                let data = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-                if currentData.isEmpty {
-                    currentData = data
-                } else {
-                    currentData += "\n" + data
-                }
-            } else if line.hasPrefix("id:") {
-                currentId = String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-            } else if line.hasPrefix(":") {
-                // Comment (heartbeat), ignore
-            }
+        for try await event in ServerSentEvents(bytes) {
+            eventSubject.send(event)
         }
     }
 

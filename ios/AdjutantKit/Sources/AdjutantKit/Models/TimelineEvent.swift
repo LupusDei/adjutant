@@ -5,7 +5,7 @@ import Foundation
 public struct TimelineEvent: Codable, Identifiable, Equatable {
     /// Unique event ID
     public let id: String
-    /// Event type (status_change, progress_report, announcement, message_sent, bead_updated, bead_closed, coordinator_action)
+    /// Event type (status_change, progress_report, announcement, message_sent, task_created, task_updated, task_completed, task_deleted, coordinator_action)
     public let eventType: String
     /// Agent that triggered the event
     public let agentId: String
@@ -13,8 +13,8 @@ public struct TimelineEvent: Codable, Identifiable, Equatable {
     public let action: String
     /// Additional event-specific data
     public let detail: [String: AnyCodableValue]?
-    /// Related bead ID, if any
-    public let beadId: String?
+    /// Related task, if any. Events from before the task tracker may name an old bead here.
+    public let taskId: String?
     /// Related message ID, if any
     public let messageId: String?
     /// ISO 8601 timestamp
@@ -26,7 +26,7 @@ public struct TimelineEvent: Codable, Identifiable, Equatable {
         agentId: String,
         action: String,
         detail: [String: AnyCodableValue]? = nil,
-        beadId: String? = nil,
+        taskId: String? = nil,
         messageId: String? = nil,
         createdAt: String
     ) {
@@ -35,9 +35,15 @@ public struct TimelineEvent: Codable, Identifiable, Equatable {
         self.agentId = agentId
         self.action = action
         self.detail = detail
-        self.beadId = beadId
+        self.taskId = taskId
         self.messageId = messageId
         self.createdAt = createdAt
+    }
+
+    /// The related task, if it can still be opened.
+    public var openableTaskId: String? {
+        guard let taskId, taskId.hasPrefix("T-"), eventType != "task_deleted" else { return nil }
+        return taskId
     }
 
     private static let dateFormatterWithFractional: ISO8601DateFormatter = {

@@ -1,22 +1,14 @@
 import SwiftUI
 import AdjutantKit
 
-/// Context about an agent's bead workload for display in the row.
-struct AgentBeadContext {
-    /// Number of beads assigned to this agent
-    let assignedCount: Int
-    /// The ID of the current in-progress bead, if any
-    let currentBeadId: String?
-
-    static let empty = AgentBeadContext(assignedCount: 0, currentBeadId: nil)
-}
-
 /// A row view for displaying a single agent in the list.
 struct AgentRowView: View {
     @Environment(\.crtTheme) private var theme
 
     let member: CrewMember
-    var beadContext: AgentBeadContext = .empty
+    /// The task the agent is working on, such as "T-12"
+    var currentTaskId: String?
+    var openTaskCount = 0
     let onTap: () -> Void
 
     var body: some View {
@@ -27,7 +19,7 @@ struct AgentRowView: View {
 
                 // Main content
                 VStack(alignment: .leading, spacing: CRTTheme.Spacing.xxxs) {
-                    // Name and bead badge row
+                    // Name, project and current task
                     HStack(spacing: CRTTheme.Spacing.xs) {
                         // Friendly: agent-specific color from palette
                         let agentColor = theme.colorPalette?.color(for: member.name) ?? theme.primary
@@ -48,9 +40,8 @@ struct AgentRowView: View {
                                 )
                         }
 
-                        // Current bead ID badge
-                        if let beadId = beadContext.currentBeadId {
-                            Text(beadId)
+                        if let currentTaskId {
+                            Text(currentTaskId)
                                 .font(CRTTheme.Typography.font(size: 9, weight: .bold))
                                 .tracking(0.5)
                                 .foregroundColor(agentColor)
@@ -88,13 +79,13 @@ struct AgentRowView: View {
 
                 Spacer()
 
-                // Bead count indicator
-                if beadContext.assignedCount > 0 {
+                // Open tasks
+                if openTaskCount > 0 {
                     HStack(spacing: 3) {
-                        Image(systemName: "circle.grid.3x3")
+                        Image(systemName: "checklist")
                             .font(.system(size: 9))
                             .foregroundColor(theme.dim)
-                        Text("\(beadContext.assignedCount)")
+                        Text("\(openTaskCount)")
                             .font(CRTTheme.Typography.font(size: 10, weight: .bold))
                             .foregroundColor(theme.dim)
                     }
@@ -204,6 +195,12 @@ struct AgentRowView: View {
     private var accessibilityDescription: String {
         var description = "\(member.name), \(member.type.rawValue)"
         description += ", status: \(statusDisplayText.lowercased())"
+        if let currentTaskId {
+            description += ", working on \(currentTaskId)"
+        }
+        if openTaskCount > 0 {
+            description += ", \(openTaskCount) open \(openTaskCount == 1 ? "task" : "tasks")"
+        }
         if (member.unreadMail ?? 0) > 0 {
             description += ", \(member.unreadMail ?? 0) unread messages"
         }
@@ -227,6 +224,8 @@ struct AgentRowView: View {
                 cost: 1.23,
                 contextPercent: 42
             ),
+            currentTaskId: "T-12",
+            openTaskCount: 3,
             onTap: {}
         )
 

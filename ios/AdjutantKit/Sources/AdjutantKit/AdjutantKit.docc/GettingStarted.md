@@ -96,14 +96,15 @@ try await client.sendMail(
 )
 ```
 
-### Working with Beads
+### Working with Tasks
 
 ```swift
-// Get all beads for a project
-let beads = try await client.getBeads(project: "adjutant")
+// A project's open tasks
+let tasks = try await client.listTasks(projectId: project.id)
 
-// Filter by status
-let openBeads = beads.filter { $0.status == "open" }
+// Add one, then finish it
+let task = try await client.createTask(NewTask(projectId: project.id, title: "Write the release notes"))
+try await client.updateTask(id: task.id, TaskChanges(status: .done))
 ```
 
 ## Error Handling

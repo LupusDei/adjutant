@@ -219,10 +219,10 @@ public struct BudgetSpendStatus: Equatable {
     public let remaining: Double
 }
 
-// MARK: - Bead Cost
+// MARK: - Task Cost
 
-/// Per-session cost entry within a bead cost result.
-public struct BeadSessionCost: Codable, Equatable {
+/// One session's share of a task's cost.
+public struct TaskSessionCost: Codable, Equatable {
     public let sessionId: String
     public let cost: Double
     public let tokens: TokenBreakdown
@@ -234,27 +234,20 @@ public struct BeadSessionCost: Codable, Equatable {
     }
 }
 
-/// Cost data for a bead (issue/task), optionally aggregated with children.
-/// Returned by GET /api/costs/by-bead/:id.
-public struct BeadCost: Codable, Equatable {
-    /// Bead identifier
-    public let beadId: String
-    /// Total dollar cost for this bead (and children if requested)
+/// What a task and its subtasks have cost. Returned by GET /api/costs/by-task/:id.
+public struct TaskCost: Codable, Equatable {
+    public let taskId: String
+    /// In dollars
     public let totalCost: Double
-    /// Per-session cost breakdown
-    public let sessions: [BeadSessionCost]
-    /// Token usage breakdown
+    public let sessions: [TaskSessionCost]
     public let tokenBreakdown: TokenBreakdown
 
-    public init(beadId: String, totalCost: Double, sessions: [BeadSessionCost], tokenBreakdown: TokenBreakdown) {
-        self.beadId = beadId
+    public init(taskId: String, totalCost: Double, sessions: [TaskSessionCost], tokenBreakdown: TokenBreakdown) {
+        self.taskId = taskId
         self.totalCost = totalCost
         self.sessions = sessions
         self.tokenBreakdown = tokenBreakdown
     }
-
-    /// Number of sessions that contributed to this bead's cost
-    public var sessionCount: Int { sessions.count }
 }
 
 // MARK: - Create Budget Request

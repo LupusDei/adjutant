@@ -573,7 +573,7 @@ private struct TypingDots: View {
 // MARK: - Recipient Selector Sheet
 
 /// Sheet view for selecting a chat recipient.
-/// Shows agent status, current task, and assigned beads for context.
+/// Shows what each agent is doing and how many open tasks it has.
 private struct RecipientSelectorSheet: View {
     @Environment(\.crtTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -584,7 +584,7 @@ private struct RecipientSelectorSheet: View {
     let onSelect: (String) -> Void
 
     @State private var searchText = ""
-    @State private var agentBeads: [String: [BeadInfo]] = [:]
+    @State private var workload = TaskWorkload()
 
     private let apiClient = AppState.shared.apiClient
 
@@ -618,8 +618,7 @@ private struct RecipientSelectorSheet: View {
                                 name: crew.name,
                                 type: crew.type,
                                 status: crew.status,
-                                currentTask: crew.currentTask,
-                                beads: agentBeads[crew.id] ?? [],
+                                statusText: crew.currentTask,
                                 isSelected: selectedRecipient == crew.id,
                                 unreadCount: unreadCounts[crew.id] ?? 0
                             )
@@ -649,7 +648,10 @@ private struct RecipientSelectorSheet: View {
             }
         }
         .task {
-            await loadAgentBeads()
+            // Without an answer, the list just says less.
+            if let openTasks = try? await apiClient.listTasks() {
+                workload = TaskWorkload(openTasks: openTasks)
+            }
         }
     }
 
@@ -659,11 +661,11 @@ private struct RecipientSelectorSheet: View {
         name: String,
         type: AgentType,
         status: CrewMemberStatus?,
-        currentTask: String?,
-        beads: [BeadInfo],
+        statusText: String?,
         isSelected: Bool,
         unreadCount: Int = 0
     ) -> some View {
+        let openTaskCount = workload.openCount(for: name)
         Button {
             onSelect(id)
         } label: {
@@ -683,7 +685,7 @@ private struct RecipientSelectorSheet: View {
                     }
                 }
 
-                // Name, status, and bead context
+                // Name, status, and what the agent is doing
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: CRTTheme.Spacing.xs) {
                         CRTText(name.uppercased(), style: .body, glowIntensity: isSelected ? .medium : .subtle)
@@ -698,26 +700,25 @@ private struct RecipientSelectorSheet: View {
                         }
                     }
 
-                    // Show current task prominently when available
-                    if let task = currentTask, !task.isEmpty {
-                        Text(task)
+                    // The agent's own words, or else the task it has started
+                    if let statusText, !statusText.isEmpty {
+                        Text(statusText)
                             .font(CRTTheme.Typography.font(size: 13, theme: theme))
                             .foregroundColor(theme.dim)
                             .lineLimit(2)
-                    } else if let topBead = beads.first {
-                        HStack(spacing: CRTTheme.Spacing.xxs) {
-                            CRTText(topBead.id, style: .caption, glowIntensity: .subtle, color: theme.dim)
-                            CRTText(topBead.title, style: .caption, glowIntensity: .none, color: theme.dim)
-                                .lineLimit(1)
-                        }
+                    } else if let task = workload.currentTask(of: name) {
+                        Text("\(task.id) \(task.title)")
+                            .font(CRTTheme.Typography.font(size: 13, theme: theme))
+                            .foregroundColor(theme.dim)
+                            .lineLimit(1)
                     }
                 }
 
                 Spacer()
 
-                // Bead count badge (if assigned beads)
-                if !beads.isEmpty {
-                    Text("\(beads.count)")
+                // Open tasks
+                if openTaskCount > 0 {
+                    Text("\(openTaskCount)")
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundColor(theme.dim)
                         .padding(.horizontal, 4)
@@ -726,6 +727,7 @@ private struct RecipientSelectorSheet: View {
                             RoundedRectangle(cornerRadius: 3)
                                 .stroke(theme.dim.opacity(0.4), lineWidth: 1)
                         )
+                        .accessibilityLabel("\(openTaskCount) open \(openTaskCount == 1 ? "task" : "tasks")")
                 }
 
                 // Unread count badge
@@ -777,55 +779,6 @@ private struct RecipientSelectorSheet: View {
         case .blocked: return "BLOCKED"
         case .stuck: return "STUCK"
         case .offline: return "OFFLINE"
-        }
-    }
-
-    /// Checks if a bead's assignee matches a given agent ID.
-    /// Handles format differences: assignee may be "project/role/name" while agent ID could be just "name".
-    private func assigneeMatches(_ assignee: String?, agentId: String) -> Bool {
-        guard let assignee, !assignee.isEmpty else { return false }
-        if assignee == agentId { return true }
-        // Match last path component: "adjutant/agents/toast" matches agent ID "toast"
-        if let lastComponent = assignee.split(separator: "/").last, String(lastComponent) == agentId {
-            return true
-        }
-        // Match agent ID as path prefix: agent "adjutant/agents/toast" matches assignee "toast"
-        if let lastComponent = agentId.split(separator: "/").last, String(lastComponent) == assignee {
-            return true
-        }
-        return false
-    }
-
-    /// Loads beads and groups them by assignee for display in recipient rows
-    private func loadAgentBeads() async {
-        do {
-            // Fetch active beads (open, hooked, in_progress) + recently closed
-            let activeBeads = try await apiClient.getBeads(status: .default)
-            let closedBeads = try await apiClient.getBeads(status: .closed, limit: 50)
-
-            var mapping: [String: [BeadInfo]] = [:]
-            let allAgentIds = recipients.map(\.id)
-
-            // Group active beads by matching agent ID
-            for bead in activeBeads {
-                for agentId in allAgentIds {
-                    if assigneeMatches(bead.assignee, agentId: agentId) {
-                        mapping[agentId, default: []].append(bead)
-                        break
-                    }
-                }
-            }
-
-            // For agents with no active beads, show their last closed bead
-            for agentId in allAgentIds where mapping[agentId] == nil {
-                if let lastClosed = closedBeads.first(where: { assigneeMatches($0.assignee, agentId: agentId) }) {
-                    mapping[agentId] = [lastClosed]
-                }
-            }
-
-            agentBeads = mapping
-        } catch {
-            // Non-critical — just show recipients without bead context
         }
     }
 }

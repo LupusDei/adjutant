@@ -16,9 +16,6 @@ final class AppState: ObservableObject {
     /// Current theme identifier
     @Published var currentTheme: ThemeIdentifier = .pipboy
 
-    /// Whether overseer mode is enabled (filters infrastructure content)
-    @Published var isOverseerMode = true
-
     /// Count of unread mail messages
     @Published private(set) var unreadMailCount = 0
 
@@ -131,7 +128,7 @@ final class AppState: ObservableObject {
     }
 
     /// Phase B: Deferred initialization (called from `.task{}` after first render).
-    /// Loads persisted theme, overseer mode, voice mute, and communication priority.
+    /// Loads persisted theme, voice mute, and communication priority.
     /// Sets up Combine persistence observers, network recovery observer, and
     /// registers lazy dependencies. Safe to call multiple times (only runs once).
     func completeInitialization() {
@@ -180,8 +177,10 @@ final class AppState: ObservableObject {
             .store(in: &cancellables)
     }
 
-    private func recreateAPIClient() {
-        let config = APIClientConfiguration(baseURL: apiBaseURL, apiKey: apiKey)
+    /// Takes the new values as arguments, because a `@Published` property still holds the
+    /// old one while its subscribers run.
+    private func recreateAPIClient(baseURL: URL, apiKey: String?) {
+        let config = APIClientConfiguration(baseURL: baseURL, apiKey: apiKey)
         apiClient = APIClient(configuration: config)
     }
 
@@ -292,7 +291,6 @@ final class AppState: ObservableObject {
     /// Holds the result of reading all non-critical UserDefaults keys on a background thread.
     private struct PersistedPreferences: Sendable {
         let themeRaw: String?
-        let isOverseerMode: Bool
         let isVoiceMuted: Bool
         let communicationPriorityRaw: String?
     }
@@ -306,7 +304,6 @@ final class AppState: ObservableObject {
             let prefs = await Task.detached(priority: .userInitiated) {
                 PersistedPreferences(
                     themeRaw: UserDefaults.standard.string(forKey: "selectedTheme"),
-                    isOverseerMode: UserDefaults.standard.bool(forKey: "isOverseerMode"),
                     isVoiceMuted: UserDefaults.standard.bool(forKey: "isVoiceMuted"),
                     communicationPriorityRaw: UserDefaults.standard.string(forKey: "communicationPriority")
                 )
@@ -319,7 +316,6 @@ final class AppState: ObservableObject {
                 self.currentTheme = Self.migrateThemeIdentifier(themeRaw)
             }
 
-            self.isOverseerMode = prefs.isOverseerMode
             self.isVoiceMuted = prefs.isVoiceMuted
 
             if let priorityRaw = prefs.communicationPriorityRaw,
@@ -343,13 +339,6 @@ final class AppState: ObservableObject {
             }
             .store(in: &cancellables)
 
-        $isOverseerMode
-            .dropFirst()
-            .sink { isOverseer in
-                UserDefaults.standard.set(isOverseer, forKey: "isOverseerMode")
-            }
-            .store(in: &cancellables)
-
         $isVoiceMuted
             .dropFirst()
             .sink { isMuted in
@@ -362,7 +351,8 @@ final class AppState: ObservableObject {
             .sink { [weak self] url in
                 UserDefaults.standard.set(url.absoluteString, forKey: "apiBaseURL")
                 Self.sharedDefaults?.set(url.absoluteString, forKey: "apiBaseURL")
-                self?.recreateAPIClient()
+                guard let self else { return }
+                self.recreateAPIClient(baseURL: url, apiKey: self.apiKey)
             }
             .store(in: &cancellables)
 
@@ -376,7 +366,8 @@ final class AppState: ObservableObject {
                     UserDefaults.standard.removeObject(forKey: "apiKey")
                     Self.sharedDefaults?.removeObject(forKey: "apiKey")
                 }
-                self?.recreateAPIClient()
+                guard let self else { return }
+                self.recreateAPIClient(baseURL: self.apiBaseURL, apiKey: key)
             }
             .store(in: &cancellables)
 

@@ -10,7 +10,6 @@ public struct AutoDevelopStatus: Codable, Equatable {
     public let activeCycleId: String?
     public let visionContext: String?
     public let proposals: ProposalCounts
-    public let epicsInExecution: Int
     public let cycleStats: CycleStats
 
     public init(
@@ -21,7 +20,6 @@ public struct AutoDevelopStatus: Codable, Equatable {
         activeCycleId: String? = nil,
         visionContext: String? = nil,
         proposals: ProposalCounts,
-        epicsInExecution: Int,
         cycleStats: CycleStats
     ) {
         self.enabled = enabled
@@ -31,7 +29,6 @@ public struct AutoDevelopStatus: Codable, Equatable {
         self.activeCycleId = activeCycleId
         self.visionContext = visionContext
         self.proposals = proposals
-        self.epicsInExecution = epicsInExecution
         self.cycleStats = cycleStats
     }
 

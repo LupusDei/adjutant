@@ -2,10 +2,7 @@ import SwiftUI
 
 // MARK: - CRTBackButton
 
-/// A CRT-styled back button for navigation.
-///
-/// `CRTBackButton` provides a retro terminal-style back button that matches
-/// the overall Adjutant aesthetic with phosphor glow effects.
+/// The back button of detail screens. The navigation bar draws the button around the arrow.
 ///
 /// ## Example Usage
 /// ```swift
@@ -18,66 +15,21 @@ import SwiftUI
 public struct CRTBackButton: View {
     @Environment(\.crtTheme) private var theme
     @Environment(\.dismiss) private var dismiss
-    @State private var isPressed = false
 
-    private let label: String
     private let action: (() -> Void)?
 
-    /// Creates a CRT-styled back button.
-    /// - Parameters:
-    ///   - label: The button label (default: "BACK")
-    ///   - action: Optional custom action. If nil, uses environment dismiss.
-    public init(_ label: String = "BACK", action: (() -> Void)? = nil) {
-        self.label = label
+    /// - Parameter action: What going back does here. If nil, dismisses the screen.
+    public init(action: (() -> Void)? = nil) {
         self.action = action
     }
 
     public var body: some View {
         Button(action: performAction) {
-            HStack(spacing: CRTTheme.Spacing.xxs) {
-                // Chevron icon
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 14, weight: .bold))
-
-                // Label
-                Text(label.uppercased())
-                    .font(CRTTheme.Typography.font(size: 12, weight: .bold, theme: theme))
-                    .tracking(CRTTheme.Typography.letterSpacing)
-            }
-            .foregroundColor(theme.accent)
-            .padding(.vertical, 6)
-            .padding(.horizontal, 10)
-            .background(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                    .fill(isPressed ? theme.primary.opacity(0.15) : Color.clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                    .stroke(theme.primary.opacity(isPressed ? 0.8 : 0.5), lineWidth: 1)
-            )
-            .crtGlow(
-                color: theme.primary,
-                radius: isPressed ? 8 : 4,
-                intensity: isPressed ? 0.5 : 0.2
-            )
-            .scaleEffect(isPressed ? 0.95 : 1.0)
+            Image(systemName: "chevron.left")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(theme.accent)
         }
-        .buttonStyle(.plain)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    withAnimation(CRTTheme.Animation.buttonPress) {
-                        isPressed = true
-                    }
-                }
-                .onEnded { _ in
-                    withAnimation(CRTTheme.Animation.buttonPress) {
-                        isPressed = false
-                    }
-                }
-        )
         .accessibilityLabel("Go back")
-        .accessibilityAddTraits(.isButton)
     }
 
     private func performAction() {
@@ -170,13 +122,4 @@ extension View {
             }
         }
     }
-}
-
-#Preview("CRTBackButton Pressed") {
-    HStack(spacing: 20) {
-        CRTBackButton()
-        CRTBackButton("CLOSE")
-    }
-    .padding()
-    .background(CRTTheme.ColorTheme.pipboy.background.screen)
 }

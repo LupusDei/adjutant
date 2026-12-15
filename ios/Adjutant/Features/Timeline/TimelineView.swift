@@ -252,12 +252,7 @@ struct TimelineView: View {
                 ForEach(viewModel.events) { event in
                     TimelineRowView(
                         event: event,
-                        onNavigate: { event in
-                            // Bead link tap — navigate to first resolved route
-                            if let route = TimelineNavigationResolver.resolve(event) {
-                                coordinator.navigate(to: route)
-                            }
-                        },
+                        onOpenTask: { coordinator.navigate(to: .taskDetail(id: $0)) },
                         onAction: { action in
                             // Context menu action — route based on action type
                             if action.isChatNavigation {
@@ -314,8 +309,10 @@ struct TimelineView: View {
         case "progress_report": return "chart.bar.fill"
         case "announcement": return "megaphone.fill"
         case "message_sent": return "envelope.fill"
-        case "bead_updated": return "circle.grid.3x3"
-        case "bead_closed": return "checkmark.circle.fill"
+        case "task_created": return "plus.circle"
+        case "task_updated": return "checklist"
+        case "task_completed": return "checkmark.circle.fill"
+        case "task_deleted": return "trash"
         case "coordinator_action": return "terminal.fill"
         case "auto_develop_enabled": return "play.circle.fill"
         case "auto_develop_disabled": return "stop.circle.fill"

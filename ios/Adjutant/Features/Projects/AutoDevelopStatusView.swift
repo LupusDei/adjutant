@@ -4,7 +4,7 @@ import AdjutantKit
 /// Displays the auto-develop loop state within a project detail view.
 ///
 /// Shows the current phase in the development pipeline, proposal counts,
-/// cycle statistics, and the number of epics currently in execution.
+/// and cycle statistics.
 struct AutoDevelopStatusView: View {
     @Environment(\.crtTheme) private var theme
 
@@ -97,16 +97,6 @@ struct AutoDevelopStatusView: View {
                     color: theme.primary
                 )
                 CRTText("\(status.cycleStats.completedCycles) COMPLETED", style: .caption, glowIntensity: .subtle, color: theme.dim)
-            }
-
-            VStack(spacing: 2) {
-                CRTText(
-                    "\(status.epicsInExecution)",
-                    style: .body,
-                    glowIntensity: status.epicsInExecution > 0 ? .medium : .subtle,
-                    color: status.epicsInExecution > 0 ? CRTTheme.State.success : theme.dim
-                )
-                CRTText("EPICS ACTIVE", style: .caption, glowIntensity: .subtle, color: theme.dim)
             }
 
             if let cycleId = status.activeCycleId {

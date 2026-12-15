@@ -7,8 +7,8 @@ import CoreGraphics
 /// renderer (adj-208.3.3) consumes verified positions rather than inlining math.
 ///
 /// Coordinate space is top-left origin (SwiftUI/Canvas convention): `y` grows
-/// downward, so the coordinator hub sits at LARGE `y` (the base) and active-epic
-/// nodes rise toward SMALL `y` (the top).
+/// downward, so the coordinator hub sits at LARGE `y` (the base) and project nodes
+/// rise toward SMALL `y` (the top).
 enum MissionControlLayout {
 
     /// Beacon color KEY derived from a project's rolled-up status.
@@ -96,22 +96,21 @@ enum MissionControlLayout {
         CGPoint(x: size.width / 2, y: size.height - margin)
     }
 
-    /// The backlog / queued-epic reservoir anchor — shares the base line with the hub
+    /// The anchor of the queue of waiting tasks — shares the base line with the hub
     /// but sits at the right inset, reading as work waiting to feed the coordinator.
     static func backlogAnchor(size: CGSize, margin: CGFloat) -> CGPoint {
         CGPoint(x: size.width - margin, y: size.height - margin)
     }
 
-    /// Position of a project's active-epic node.
+    /// Position of a project's node, at the top of its stream.
     ///
-    /// Encodes the proposal's signature "distance to done" cue in the stream HEIGHT: the node
-    /// stays on its stream's `streamX`, and its `y` interpolates by completion so the stream
-    /// length reads as remaining work at a glance.
-    /// - A far-from-done epic (`completionFraction` → 0) rises to `topMargin` (TALL stream).
-    /// - A nearly-done epic (`completionFraction` → 1) sits at `topMargin + band` (SHORT stream,
+    /// The stream's height is the distance to done: the node stays on its stream's `streamX`, and
+    /// its `y` follows the completion of the work under way.
+    /// - Far from done (`completionFraction` → 0), the node rises to `topMargin` (a tall stream).
+    /// - Nearly done (`completionFraction` → 1), it sits at `topMargin + band` (a short stream,
     ///   "coming in to land" at the hub).
     /// `completionFraction` is clamped to 0…1.
-    static func epicNodePosition(
+    static func projectNodePosition(
         streamX: CGFloat,
         completionFraction: CGFloat,
         topMargin: CGFloat,
@@ -156,10 +155,10 @@ enum MissionControlLayout {
         return (captionY: captionY, legendY: legendY)
     }
 
-    // MARK: - Per-feature agentic intensity (adj-209.4.1)
+    // MARK: - Intensity (adj-209.4.1)
 
     /// Visual "heat" for a project stream, derived from a normalized composite activity level
-    /// (agents + report_progress cadence + in-progress beads; computed backend-side, 0…1).
+    /// (agents + report_progress cadence + tasks in progress; computed backend-side, 0…1).
     ///
     /// The proposal's signature cue is **busier ⇒ hotter**: an active stream must read as
     /// clearly hotter than an idle one at a glance, not marginally. Each channel therefore has
@@ -197,46 +196,56 @@ enum MissionControlLayout {
         a + (b - a) * t
     }
 
-    // MARK: - Per-feature node layout (adj-209.4.1)
+    // MARK: - Task nodes
 
-    /// Positions of a project's FEATURE nodes along (and fanned around) its stream.
+    /// How many of a project's tasks get a node of their own when the stream has `bandHeight`
+    /// to spare and each node needs `slotHeight`.
     ///
-    /// A project stream branches into its N in-progress features. Features are distributed
-    /// **vertically** between the epic node (`epicY`, top) and the hub (`hubY`, bottom) so each
-    /// occupies a distinct height, and **fanned horizontally** — evenly spread across ±`spread`/2
-    /// and centered (mean offset 0) on the stream centerline (`streamX`) — so multiple features
-    /// never stack into one dot. The fan is clamped to `[minX, maxX]` when provided, so the
-    /// outermost streams' features never spill off-screen (mirrors ``clampedCenterX`` for labels).
+    /// All of them when they fit. When they don't, one slot is given up for a "+N more" line, so
+    /// a project with a lot under way shows a readable few instead of a smear.
+    static func taskNodesShown(of count: Int, bandHeight: CGFloat, slotHeight: CGFloat) -> Int {
+        guard count > 0, slotHeight > 0, bandHeight > 0 else { return 0 }
+        let slots = Int(bandHeight / slotHeight)
+        return count <= slots ? count : max(slots - 1, 0)
+    }
+
+    /// Positions of a project's TASK nodes along (and fanned around) its stream.
+    ///
+    /// Tasks are distributed **vertically** between `topY` (just below the project's node) and
+    /// `bottomY` (just above the hub) so each has its own height, and **fanned horizontally** —
+    /// evenly spread across ±`spread`/2 and centered (mean offset 0) on the stream centerline
+    /// (`streamX`) — so they never stack into one dot. The fan is clamped to `[minX, maxX]` when
+    /// provided, so the outermost streams' tasks never spill off-screen (mirrors
+    /// ``clampedCenterX`` for labels).
     ///
     /// - `count <= 0` → empty.
-    /// - A single feature sits exactly on the centerline, mid-band.
-    /// - Nodes stay strictly inside the `[epicY, hubY]` band (never above the epic or below the hub).
-    static func featureNodePositions(
+    /// - A single task sits exactly on the centerline, mid-band.
+    /// - Nodes stay strictly inside the `[topY, bottomY]` band.
+    static func taskNodePositions(
         count: Int,
         streamX: CGFloat,
-        epicY: CGFloat,
-        hubY: CGFloat,
+        topY: CGFloat,
+        bottomY: CGFloat,
         spread: CGFloat,
         minX: CGFloat = -.greatestFiniteMagnitude,
         maxX: CGFloat = .greatestFiniteMagnitude
     ) -> [CGPoint] {
         guard count > 0 else { return [] }
         guard count > 1 else {
-            let midY = (epicY + hubY) / 2
+            let midY = (topY + bottomY) / 2
             let x = min(max(streamX, minX), maxX)
             return [CGPoint(x: x, y: midY)]
         }
 
-        // Inset the band by a fraction of a slot so nodes never sit exactly on the epic/hub.
-        let bandTop = epicY, bandBottom = hubY
-        let span = bandBottom - bandTop
+        // Inset the band by a fraction of a slot so nodes never sit exactly on its edges.
+        let span = bottomY - topY
         let inset = span / CGFloat(count + 1)
         let usable = span - 2 * inset
         let step = usable / CGFloat(count - 1)
 
         let half = spread / 2
         return (0..<count).map { i -> CGPoint in
-            let y = bandTop + inset + step * CGFloat(i)
+            let y = topY + inset + step * CGFloat(i)
             // Symmetric zig-zag around the centerline: -half, +half, -half/2, +half/2, ...
             // Even count straddles the line; odd count keeps the middle node centered.
             let offset = fanOffset(index: i, count: count, half: half)
@@ -245,7 +254,7 @@ enum MissionControlLayout {
         }
     }
 
-    /// Symmetric horizontal fan offset for feature `index` of `count`, spanning ±`half`.
+    /// Symmetric horizontal fan offset for task `index` of `count`, spanning ±`half`.
     /// Produces a balanced spread whose mean is 0 (centered on the stream) for any count.
     private static func fanOffset(index i: Int, count: Int, half: CGFloat) -> CGFloat {
         guard count > 1 else { return 0 }

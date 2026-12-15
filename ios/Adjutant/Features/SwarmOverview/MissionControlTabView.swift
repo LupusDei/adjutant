@@ -1,9 +1,9 @@
 import SwiftUI
 import AdjutantKit
 
-/// The Mission Control tab: the native map (adj-208) + the per-feature intensity render (adj-209.4)
-/// + the project selector filter (adj-209.3), extracted from `SwarmOverviewView` into a
-/// self-contained view (adj-209.3.2.1).
+/// The Mission Control tab: the native map (adj-208) with its intensity render (adj-209.4) and the
+/// project selector filter (adj-209.3), extracted from `SwarmOverviewView` into a self-contained
+/// view (adj-209.3.2.1).
 ///
 /// Extraction serves two goals: it decouples the Mission Control feature from the large Swarm
 /// summary screen (a change here can't ripple into the dashboard), and it makes the

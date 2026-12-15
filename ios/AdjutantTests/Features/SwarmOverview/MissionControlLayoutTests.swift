@@ -145,7 +145,7 @@ final class MissionControlLayoutTests: XCTestCase {
         XCTAssertEqual(MissionControlLayout.beaconKey(forStatus: ""), .neutral)
     }
 
-    // MARK: - hubAnchor / backlogAnchor / epicNodePosition
+    // MARK: - hubAnchor / backlogAnchor / projectNodePosition
 
     func testHubAnchorIsBottomCenter() {
         let hub = MissionControlLayout.hubAnchor(size: CGSize(width: 300, height: 600), margin: 20)
@@ -159,40 +159,40 @@ final class MissionControlLayoutTests: XCTestCase {
         XCTAssertEqual(backlog.y, 580, accuracy: eps, "Backlog shares the base line with the hub")
     }
 
-    func testEpicNodeStaysOnItsStreamX() {
+    func testProjectNodeStaysOnItsStreamX() {
         for f in [CGFloat(0), 0.3, 0.5, 1.0] {
-            let node = MissionControlLayout.epicNodePosition(streamX: 150, completionFraction: f, topMargin: 80, band: 64)
-            XCTAssertEqual(node.x, 150, accuracy: eps, "Epic node always stays on its stream's x")
+            let node = MissionControlLayout.projectNodePosition(streamX: 150, completionFraction: f, topMargin: 80, band: 64)
+            XCTAssertEqual(node.x, 150, accuracy: eps, "A project's node always stays on its stream's x")
         }
     }
 
-    func testFarFromDoneEpicRisesToTopMargin() {
+    func testFarFromDoneProjectRisesToTopMargin() {
         // completion 0 → tallest stream → node at the top margin.
-        let node = MissionControlLayout.epicNodePosition(streamX: 150, completionFraction: 0, topMargin: 80, band: 64)
-        XCTAssertEqual(node.y, 80, accuracy: eps, "A far-from-done epic reaches the top (tall stream)")
+        let node = MissionControlLayout.projectNodePosition(streamX: 150, completionFraction: 0, topMargin: 80, band: 64)
+        XCTAssertEqual(node.y, 80, accuracy: eps, "A far-from-done project reaches the top (tall stream)")
     }
 
-    func testNearlyDoneEpicSitsLowerNearHub() {
+    func testNearlyDoneProjectSitsLowerNearHub() {
         // completion 1 → shortest stream → node dropped by the full band toward the hub.
-        let node = MissionControlLayout.epicNodePosition(streamX: 150, completionFraction: 1, topMargin: 80, band: 64)
-        XCTAssertEqual(node.y, 144, accuracy: eps, "A done epic sits topMargin+band (short stream)")
+        let node = MissionControlLayout.projectNodePosition(streamX: 150, completionFraction: 1, topMargin: 80, band: 64)
+        XCTAssertEqual(node.y, 144, accuracy: eps, "A done project sits topMargin+band (short stream)")
     }
 
-    func testHalfDoneEpicIsMidBand() {
-        let node = MissionControlLayout.epicNodePosition(streamX: 150, completionFraction: 0.5, topMargin: 80, band: 64)
+    func testHalfDoneProjectIsMidBand() {
+        let node = MissionControlLayout.projectNodePosition(streamX: 150, completionFraction: 0.5, topMargin: 80, band: 64)
         XCTAssertEqual(node.y, 112, accuracy: eps, "Half-done → half the band")
     }
 
-    func testEpicNodeHeightIsMonotonicInCompletion() {
+    func testProjectNodeHeightIsMonotonicInCompletion() {
         // More complete ⇒ larger y (shorter stream) — never inverts.
-        let a = MissionControlLayout.epicNodePosition(streamX: 0, completionFraction: 0.2, topMargin: 80, band: 64).y
-        let b = MissionControlLayout.epicNodePosition(streamX: 0, completionFraction: 0.8, topMargin: 80, band: 64).y
-        XCTAssertGreaterThan(b, a, "A more-complete epic sits lower (shorter stream)")
+        let a = MissionControlLayout.projectNodePosition(streamX: 0, completionFraction: 0.2, topMargin: 80, band: 64).y
+        let b = MissionControlLayout.projectNodePosition(streamX: 0, completionFraction: 0.8, topMargin: 80, band: 64).y
+        XCTAssertGreaterThan(b, a, "A more-complete project sits lower (shorter stream)")
     }
 
-    func testEpicNodeClampsCompletionFraction() {
-        let over = MissionControlLayout.epicNodePosition(streamX: 0, completionFraction: 1.5, topMargin: 80, band: 64).y
-        let under = MissionControlLayout.epicNodePosition(streamX: 0, completionFraction: -0.5, topMargin: 80, band: 64).y
+    func testProjectNodeClampsCompletionFraction() {
+        let over = MissionControlLayout.projectNodePosition(streamX: 0, completionFraction: 1.5, topMargin: 80, band: 64).y
+        let under = MissionControlLayout.projectNodePosition(streamX: 0, completionFraction: -0.5, topMargin: 80, band: 64).y
         XCTAssertEqual(over, 144, accuracy: eps, "Over-100% clamps to the short end")
         XCTAssertEqual(under, 80, accuracy: eps, "Negative clamps to the tall end")
     }
@@ -309,66 +309,92 @@ final class MissionControlLayoutTests: XCTestCase {
                              "Hot node glow has clear extra radius")
     }
 
-    // MARK: - featureNodePositions — features fan out within a project stream (adj-209.4.1)
+    // MARK: - taskNodePositions — tasks fan out along a project's stream
 
-    func testFeatureNodePositionsCountMatchesInput() {
-        let pts = MissionControlLayout.featureNodePositions(
-            count: 4, streamX: 150, epicY: 90, hubY: 560, spread: 60
+    func testTaskNodePositionsCountMatchesInput() {
+        let pts = MissionControlLayout.taskNodePositions(
+            count: 4, streamX: 150, topY: 90, bottomY: 560, spread: 60
         )
         XCTAssertEqual(pts.count, 4)
     }
 
-    func testFeatureNodePositionsEmptyForZero() {
-        XCTAssertTrue(MissionControlLayout.featureNodePositions(
-            count: 0, streamX: 150, epicY: 90, hubY: 560, spread: 60).isEmpty)
+    func testTaskNodePositionsEmptyForZero() {
+        XCTAssertTrue(MissionControlLayout.taskNodePositions(
+            count: 0, streamX: 150, topY: 90, bottomY: 560, spread: 60).isEmpty)
     }
 
-    func testSingleFeatureSitsOnStreamCenterline() {
-        let pts = MissionControlLayout.featureNodePositions(
-            count: 1, streamX: 150, epicY: 90, hubY: 560, spread: 60)
+    func testSingleTaskSitsOnStreamCenterline() {
+        let pts = MissionControlLayout.taskNodePositions(
+            count: 1, streamX: 150, topY: 90, bottomY: 560, spread: 60)
         XCTAssertEqual(pts.count, 1)
-        XCTAssertEqual(pts[0].x, 150, accuracy: eps, "A lone feature stays on the stream's x")
+        XCTAssertEqual(pts[0].x, 150, accuracy: eps, "A lone task stays on the stream's x")
     }
 
-    func testFeaturesFanSymmetricallyAroundStreamX() {
+    func testTasksFanSymmetricallyAroundStreamX() {
         let streamX: CGFloat = 200
-        let pts = MissionControlLayout.featureNodePositions(
-            count: 2, streamX: streamX, epicY: 90, hubY: 560, spread: 80)
-        // Two features straddle the centerline with equal offset.
+        let pts = MissionControlLayout.taskNodePositions(
+            count: 2, streamX: streamX, topY: 90, bottomY: 560, spread: 80)
+        // Two tasks straddle the centerline with equal offset.
         let offsets = pts.map { $0.x - streamX }
         XCTAssertEqual(offsets[0], -offsets[1], accuracy: eps, "Fan is symmetric about the stream centerline")
         XCTAssertEqual((offsets[0] + offsets[1]) / 2, 0, accuracy: eps, "Mean x equals the stream centerline")
     }
 
-    func testFeatureNodesStayWithinVerticalBandBetweenEpicAndHub() {
-        let epicY: CGFloat = 90, hubY: CGFloat = 560
-        let pts = MissionControlLayout.featureNodePositions(
-            count: 5, streamX: 150, epicY: epicY, hubY: hubY, spread: 60)
+    func testTaskNodesStayWithinTheBand() {
+        let topY: CGFloat = 90, bottomY: CGFloat = 560
+        let pts = MissionControlLayout.taskNodePositions(
+            count: 5, streamX: 150, topY: topY, bottomY: bottomY, spread: 60)
         for p in pts {
-            XCTAssertGreaterThanOrEqual(p.y, epicY - eps, "Feature never rises above the epic node")
-            XCTAssertLessThanOrEqual(p.y, hubY + eps, "Feature never drops below the hub")
+            XCTAssertGreaterThanOrEqual(p.y, topY - eps, "A task never rises above the band")
+            XCTAssertLessThanOrEqual(p.y, bottomY + eps, "A task never drops below the band")
         }
     }
 
-    func testFeatureNodesAreVerticallyDistinct() {
+    func testTaskNodesAreVerticallyDistinct() {
         // Distinct nodes must not stack on one y (would read as a single node).
-        let pts = MissionControlLayout.featureNodePositions(
-            count: 4, streamX: 150, epicY: 90, hubY: 560, spread: 60)
+        let pts = MissionControlLayout.taskNodePositions(
+            count: 4, streamX: 150, topY: 90, bottomY: 560, spread: 60)
         let ys = pts.map { $0.y }
         for i in 1..<ys.count {
-            XCTAssertNotEqual(ys[i], ys[i - 1], accuracy: 0.5, "Feature nodes occupy distinct vertical positions")
+            XCTAssertNotEqual(ys[i], ys[i - 1], accuracy: 0.5, "Task nodes occupy distinct vertical positions")
         }
     }
 
-    func testFeatureFanStaysWithinHorizontalBoundsWhenClamped() {
+    func testTaskFanStaysWithinHorizontalBoundsWhenClamped() {
         // Even with a large requested spread, a clamp keeps every node inside [margin, width-margin].
         let width: CGFloat = 402, margin: CGFloat = 46, streamX: CGFloat = margin // leftmost stream
-        let pts = MissionControlLayout.featureNodePositions(
-            count: 6, streamX: streamX, epicY: 90, hubY: 560, spread: 400,
+        let pts = MissionControlLayout.taskNodePositions(
+            count: 6, streamX: streamX, topY: 90, bottomY: 560, spread: 400,
             minX: margin, maxX: width - margin)
         for p in pts {
-            XCTAssertGreaterThanOrEqual(p.x, margin - eps, "Feature node clamped inside the left margin")
-            XCTAssertLessThanOrEqual(p.x, width - margin + eps, "Feature node clamped inside the right margin")
+            XCTAssertGreaterThanOrEqual(p.x, margin - eps, "Task node clamped inside the left margin")
+            XCTAssertLessThanOrEqual(p.x, width - margin + eps, "Task node clamped inside the right margin")
         }
+    }
+
+    // MARK: - taskNodesShown — a stream only holds so many nodes
+
+    func testEveryTaskIsShownWhenTheyFit() {
+        // 300pt holds ten 30pt slots.
+        XCTAssertEqual(MissionControlLayout.taskNodesShown(of: 4, bandHeight: 300, slotHeight: 30), 4)
+        XCTAssertEqual(MissionControlLayout.taskNodesShown(of: 10, bandHeight: 300, slotHeight: 30), 10)
+    }
+
+    func testOneSlotIsGivenUpForTheRestWhenTheyDoNotFit() {
+        // Nine nodes and "+16 more" take the ten slots.
+        XCTAssertEqual(MissionControlLayout.taskNodesShown(of: 25, bandHeight: 300, slotHeight: 30), 9)
+        XCTAssertEqual(MissionControlLayout.taskNodesShown(of: 11, bandHeight: 300, slotHeight: 30), 9)
+    }
+
+    func testNothingIsShownWithoutTasksOrRoom() {
+        XCTAssertEqual(MissionControlLayout.taskNodesShown(of: 0, bandHeight: 300, slotHeight: 30), 0)
+        XCTAssertEqual(MissionControlLayout.taskNodesShown(of: 5, bandHeight: 20, slotHeight: 30), 0)
+        XCTAssertEqual(MissionControlLayout.taskNodesShown(of: 5, bandHeight: -40, slotHeight: 30), 0)
+        XCTAssertEqual(MissionControlLayout.taskNodesShown(of: 5, bandHeight: 300, slotHeight: 0), 0)
+    }
+
+    func testOneSlotHoldsOnlyTheCountOfTheRest() {
+        XCTAssertEqual(MissionControlLayout.taskNodesShown(of: 1, bandHeight: 30, slotHeight: 30), 1)
+        XCTAssertEqual(MissionControlLayout.taskNodesShown(of: 5, bandHeight: 30, slotHeight: 30), 0)
     }
 }

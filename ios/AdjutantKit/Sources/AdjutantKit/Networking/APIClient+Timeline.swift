@@ -10,7 +10,7 @@ extension APIClient {
     /// - Parameters:
     ///   - agentId: Filter events by agent ID
     ///   - eventType: Filter by event type (status_change, progress_report, etc.)
-    ///   - beadId: Filter events related to a specific bead
+    ///   - taskId: Filter events related to a specific task
     ///   - before: Cursor for pagination — ISO 8601 timestamp to fetch events before
     ///   - limit: Maximum events to return (1-200, default 50)
     /// - Returns: A ``TimelineResponse`` with events and pagination info.
@@ -18,7 +18,7 @@ extension APIClient {
     public func getTimelineEvents(
         agentId: String? = nil,
         eventType: String? = nil,
-        beadId: String? = nil,
+        taskId: String? = nil,
         before: String? = nil,
         after: String? = nil,
         limit: Int = 50
@@ -32,8 +32,8 @@ extension APIClient {
         if let eventType {
             queryItems.append(URLQueryItem(name: "eventType", value: eventType))
         }
-        if let beadId {
-            queryItems.append(URLQueryItem(name: "beadId", value: beadId))
+        if let taskId {
+            queryItems.append(URLQueryItem(name: "taskId", value: taskId))
         }
         if let before {
             queryItems.append(URLQueryItem(name: "before", value: before))

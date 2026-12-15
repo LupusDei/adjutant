@@ -62,23 +62,11 @@ extension APIClient {
         let _: EmptyResponse = try await requestWithEnvelope(.delete, path: "/costs/budget/\(id)")
     }
 
-    /// Fetch cost data for a specific bead, optionally aggregated with child beads.
+    /// Fetch what a task and its subtasks have cost. Zero when nothing was recorded.
     ///
-    /// - Parameters:
-    ///   - beadId: The bead identifier to look up.
-    ///   - children: Optional array of child bead IDs for epic cost aggregation.
-    /// - Returns: A ``BeadCost`` with total cost and token breakdown.
+    /// - Returns: A ``TaskCost`` with total cost and token breakdown.
     /// - Throws: ``APIClientError`` if the request fails.
-    public func getBeadCost(beadId: String, children: [String]? = nil) async throws -> BeadCost {
-        let encodedId = beadId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? beadId
-        var queryItems: [URLQueryItem] = []
-        if let children, !children.isEmpty {
-            queryItems.append(URLQueryItem(name: "children", value: children.joined(separator: ",")))
-        }
-        return try await requestWithEnvelope(
-            .get,
-            path: "/costs/by-bead/\(encodedId)",
-            queryItems: queryItems.isEmpty ? nil : queryItems
-        )
+    public func getTaskCost(taskId: String) async throws -> TaskCost {
+        try await requestWithEnvelope(.get, path: "/costs/by-task/\(taskId)")
     }
 }

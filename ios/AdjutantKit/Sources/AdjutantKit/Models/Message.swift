@@ -2,7 +2,7 @@ import Foundation
 
 /// A mail message in the system
 public struct Message: Codable, Identifiable, Equatable, Hashable {
-    /// Unique identifier (beads issue ID format, e.g., "gb-53tj")
+    /// Unique identifier
     public let id: String
     /// Sender address (e.g., "system", "adjutant/agent-abc")
     public let from: String

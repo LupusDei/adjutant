@@ -13,7 +13,7 @@ import XCTest
 ///
 /// AgentQuestion shape from backend `question-store.ts` rowToQuestion:
 ///   { id, projectId, agentId, body, context?, category?, suggestedOptions?,
-///     urgency, status, answerBody?, chosenOption?, answeredBy?, beadId?,
+///     urgency, status, answerBody?, chosenOption?, answeredBy?, taskId?,
 ///     conversationId?, createdAt, answeredAt?, updatedAt }
 final class APIClientQuestionsTests: XCTestCase {
     var client: APIClient!
@@ -50,7 +50,7 @@ final class APIClientQuestionsTests: XCTestCase {
           "answerBody": null,
           "chosenOption": null,
           "answeredBy": null,
-          "beadId": "adj-181",
+          "taskId": "T-181",
           "conversationId": "dm_abc123",
           "createdAt": "2026-05-31 10:00:00",
           "answeredAt": null,
@@ -71,7 +71,7 @@ final class APIClientQuestionsTests: XCTestCase {
         XCTAssertNil(q.answerBody)
         XCTAssertNil(q.chosenOption)
         XCTAssertNil(q.answeredBy)
-        XCTAssertEqual(q.beadId, "adj-181")
+        XCTAssertEqual(q.taskId, "T-181")
         XCTAssertEqual(q.conversationId, "dm_abc123")
         XCTAssertEqual(q.createdAt, "2026-05-31 10:00:00")
         XCTAssertNil(q.answeredAt)
@@ -99,7 +99,7 @@ final class APIClientQuestionsTests: XCTestCase {
         XCTAssertNil(q.context)
         XCTAssertNil(q.category)
         XCTAssertNil(q.suggestedOptions)
-        XCTAssertNil(q.beadId)
+        XCTAssertNil(q.taskId)
         XCTAssertNil(q.conversationId)
     }
 

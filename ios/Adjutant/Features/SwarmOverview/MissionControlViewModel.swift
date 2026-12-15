@@ -22,7 +22,7 @@ final class MissionControlViewModel: ObservableObject {
 
     @Published private(set) var state: MissionControlState = .loading
 
-    /// The persisted project selection (epic adj-209, US2).
+    /// The persisted project selection (adj-209).
     ///
     /// `nil` is the default and means **all projects** — no `projectIds` filter is sent,
     /// so the server returns everything. A non-nil `Set` is an *explicit* selection and may
@@ -63,12 +63,6 @@ final class MissionControlViewModel: ObservableObject {
     /// every project reads as selected.
     func isSelected(_ projectId: String) -> Bool {
         selectedProjectIds?.contains(projectId) ?? true
-    }
-
-    /// The in-progress feature nodes for a project, or `[]` if the project is absent
-    /// from the current rollup (epic adj-209, US2 — per-feature intensity).
-    func features(for projectId: String) -> [FeatureRollup] {
-        rollup?.projects.first { $0.projectId == projectId }?.features ?? []
     }
 
     /// Whether the ~30s poll timer is currently active (drives lifecycle tests).

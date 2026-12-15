@@ -2,12 +2,11 @@ import XCTest
 import AdjutantKit
 @testable import AdjutantUI
 
-/// Tests for `MissionControlViewModel` project-selection + per-feature intensity wiring
-/// (epic adj-209, US2 / adj-209.2.3):
+/// Tests for `MissionControlViewModel` project selection (adj-209):
 ///  - a **persisted** selected-project set (UserDefaults), default = all;
 ///  - the selection is sent as the `projectIds` filter on `refresh()`/poll;
 ///  - `visibleProjects` reflects the selection;
-///  - `features(for:)` + per-project `activityLevel` are surfaced from the rollup.
+///  - each project's active tasks and `activityLevel` come through from the rollup.
 ///
 /// Network is mocked via `MockURLProtocol`; persistence uses an isolated, ephemeral
 /// `UserDefaults` suite per test so nothing leaks into `.standard`.
@@ -41,27 +40,24 @@ final class MissionControlViewModelSelectionTests: XCTestCase {
         return APIClient(configuration: clientConfig, urlSessionConfiguration: sessionConfig)
     }
 
-    /// Builds a rollup envelope carrying explicit project ids, one feature node each,
+    /// Builds a rollup envelope carrying explicit project ids, one active task each,
     /// and a per-project `activityLevel`.
     private func rollupEnvelope(projectIds: [String]) -> [String: Any] {
         let projects: [[String: Any]] = projectIds.enumerated().map { idx, pid in
             [
                 "projectId": pid,
                 "name": "Project-\(pid)",
-                "activeEpic": [
-                    "id": "e-\(pid)", "title": "Epic \(pid)",
-                    "completionPercent": 40, "closedChildren": 2, "totalChildren": 5
-                ] as [String: Any],
-                "epicsRemaining": 1,
-                "openBeadsRemaining": 3,
+                "completionPercent": 50,
+                "tasksTodo": 3,
+                "tasksInProgress": 1,
                 "agents": [["id": "a-\(pid)", "status": "working"] as [String: Any]],
                 "status": "on_track",
                 "activityLevel": 0.5 + Double(idx) * 0.1,
                 "agentCount": 3 + idx,
-                "features": [
+                "activeTasks": [
                     [
-                        "id": "f-\(pid)", "title": "Feature \(pid)",
-                        "completionPercent": 50, "closedChildren": 1, "totalChildren": 2,
+                        "id": "T-\(pid)", "title": "Task \(pid)",
+                        "completionPercent": 50, "subtasksDone": 1, "subtasksTotal": 2,
                         "agents": [["id": "a-\(pid)", "status": "working"] as [String: Any]],
                         "activityLevel": 0.7, "status": "on_track"
                     ] as [String: Any]
@@ -72,8 +68,8 @@ final class MissionControlViewModelSelectionTests: XCTestCase {
             "projects": projects,
             "totals": [
                 "projects": projectIds.count, "agentsActive": projectIds.count,
-                "epicsRemaining": projectIds.count, "openBeadsRemaining": projectIds.count * 3,
-                "blocked": 0, "needsInput": 0, "portfolioCompletionPercent": 40
+                "tasksTodo": projectIds.count * 3, "tasksInProgress": projectIds.count,
+                "blocked": 0, "needsInput": 0, "completionPercent": 50
             ] as [String: Any]
         ]
     }
@@ -209,29 +205,16 @@ final class MissionControlViewModelSelectionTests: XCTestCase {
         XCTAssertTrue(vm.visibleProjects.isEmpty, "deselect-all shows no projects")
     }
 
-    // MARK: - features / activity surfaced
+    // MARK: - active tasks / activity come through
 
-    func testFeaturesAndActivitySurfaced() async {
+    func testActiveTasksAndActivityComeThrough() async throws {
         installCapturingMock(projectIds: ["p1", "p2"]) { _ in }
         let vm = makeVM(apiClient: makeMockAPIClient())
         await vm.refresh()
 
-        let p1 = try? XCTUnwrap(vm.visibleProjects.first { $0.projectId == "p1" })
-        XCTAssertEqual(p1??.activityLevel ?? -1, 0.5, accuracy: 0.0001,
-                       "project activityLevel is surfaced from the rollup")
-
-        let features = vm.features(for: "p1")
-        XCTAssertEqual(features.count, 1)
-        XCTAssertEqual(features.first?.id, "f-p1")
-        XCTAssertEqual(features.first?.activityLevel ?? -1, 0.7, accuracy: 0.0001,
-                       "per-feature activityLevel is surfaced")
-    }
-
-    func testFeaturesForUnknownProjectIsEmpty() async {
-        installCapturingMock(projectIds: ["p1"]) { _ in }
-        let vm = makeVM(apiClient: makeMockAPIClient())
-        await vm.refresh()
-        XCTAssertTrue(vm.features(for: "nope").isEmpty,
-                      "features(for:) returns [] for an unknown/absent project")
+        let p1 = try XCTUnwrap(vm.visibleProjects.first { $0.projectId == "p1" })
+        XCTAssertEqual(p1.activityLevel, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(p1.activeTasks.map(\.id), ["T-p1"])
+        XCTAssertEqual(p1.activeTasks.first?.activityLevel ?? -1, 0.7, accuracy: 0.0001)
     }
 }

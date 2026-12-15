@@ -3,25 +3,24 @@ import AdjutantKit
 
 // MARK: - MissionControlMapView
 
-/// Natively-drawn (SwiftUI `Canvas`/`Path`) portfolio coordination map
-/// (adj-208.3.3, extended for per-feature agentic intensity in adj-209.4.2).
+/// Natively-drawn (SwiftUI `Canvas`/`Path`) portfolio coordination map (adj-208.3.3).
 ///
 /// A single Canvas draws every element in one GPU-backed pass (no per-node SwiftUI views → 60fps):
-/// the coordinator hub at the base, one stream per project rising to its active-epic node with a
-/// completion ring, the project's in-progress FEATURES as distinct waypoint nodes along the stream
-/// (each with its own completion ring, status beacon, and UNCAPPED agent count), a status beacon,
-/// a queued/backlog reservoir, and a portfolio header line. All geometry comes from the pure,
+/// the coordinator hub at the base, one stream per project rising to the project's node with its
+/// completion ring and status beacon, the project's TASKS IN PROGRESS as waypoint nodes along the
+/// stream (each with its own completion ring, status beacon, and UNCAPPED agent count), the queue
+/// of tasks still to do, and a portfolio header line. All geometry comes from the pure,
 /// unit-tested `MissionControlLayout`; all color from the `CRTTheme.Brand` tokens (adj-208.3.1).
 ///
-/// **Per-feature agentic intensity (adj-209.4.2):** each project carries a composite
-/// `activityLevel` (0…1, backend-computed from agents + progress cadence + in-progress beads).
+/// **Intensity (adj-209.4.2):** each project carries a composite `activityLevel`
+/// (0…1, backend-computed from agents + progress cadence + tasks in progress).
 /// `MissionControlLayout.intensity(activityLevel:)` maps it to a monotonic
 /// `(streamThickness, glowRadius, flowSpeed)`. A busier stream is THICKER, BRIGHTER, GLOWS more,
 /// and its flow dashes move FASTER — so "busy reads hotter" at a glance. Thickness/brightness/glow
 /// are visible in a static frame (so a screenshot still tells the story); flow speed is the live
 /// extra via `TimelineView(.animation)`.
 ///
-/// Consumes the real `AdjutantKit` rollup model (`ProjectStreamRollup`/`FeatureRollup`/
+/// Consumes the real `AdjutantKit` rollup model (`ProjectStreamRollup`/`ActiveTaskRollup`/
 /// `PortfolioTotals`). Completion percents are INTEGER 0–100. View-only — no tap-to-drill-down.
 ///
 /// Accessibility & legibility:
@@ -73,9 +72,11 @@ struct MissionControlCanvasView: View {
     private let baseMargin: CGFloat = 72     // hub inset from the bottom (room for caption + legend)
     private let nodeRadius: CGFloat = 22
     private let ringWidth: CGFloat = 5
-    private let featureRadius: CGFloat = 12   // smaller than the headline epic node
-    private let featureRingWidth: CGFloat = 3
-    private let featureSpread: CGFloat = 46    // horizontal fan of feature tributaries
+    private let labelHeight: CGFloat = 60    // the project's name and counts, below its node
+    private let taskRadius: CGFloat = 12     // smaller than the project's node
+    private let taskRingWidth: CGFloat = 3
+    private let taskSlot: CGFloat = 44       // height each task node and its id need to stay apart from the next
+    private let taskSpread: CGFloat = 46     // horizontal fan of the task nodes
     private let hubRadius: CGFloat = 17
     private let heightBand: CGFloat = 66     // vertical range of the distance-to-done encoding
 
@@ -108,8 +109,8 @@ struct MissionControlCanvasView: View {
                 let xs = MissionControlLayout.streamXPositions(
                     count: projects.count, width: canvasSize.width, margin: hMargin
                 )
-                let epics: [CGPoint] = projects.indices.map { i in
-                    MissionControlLayout.epicNodePosition(
+                let nodes: [CGPoint] = projects.indices.map { i in
+                    MissionControlLayout.projectNodePosition(
                         streamX: (i < xs.count ? xs[i] : canvasSize.width / 2),
                         completionFraction: completionFraction(projects[i]),
                         topMargin: topMargin, band: heightBand
@@ -117,15 +118,15 @@ struct MissionControlCanvasView: View {
                 }
                 // Streams first (under the nodes), each with its own intensity.
                 for (i, project) in projects.enumerated() {
-                    drawStream(&context, from: hub, to: epics[i],
+                    drawStream(&context, from: hub, to: nodes[i],
                                intensity: intensity(project), flowPhase: flowPhase)
                 }
-                // Feature tributaries + nodes, then the headline project cluster on top.
+                // Task nodes, then the project's own node and labels on top.
                 for (i, project) in projects.enumerated() {
                     let streamX = (i < xs.count ? xs[i] : canvasSize.width / 2)
-                    drawFeatures(&context, project: project, streamX: streamX,
-                                 epic: epics[i], hub: hub, drawWidth: canvasSize.width)
-                    drawProject(&context, project: project, at: epics[i], drawWidth: canvasSize.width)
+                    drawTasks(&context, project: project, streamX: streamX,
+                              node: nodes[i], hub: hub, drawWidth: canvasSize.width)
+                    drawProject(&context, project: project, at: nodes[i], drawWidth: canvasSize.width)
                 }
                 drawLegend(&context, legendY: bottom.legendY)
             }
@@ -139,7 +140,7 @@ struct MissionControlCanvasView: View {
     }
 
     private func completionFraction(_ project: ProjectStreamRollup) -> CGFloat {
-        CGFloat((project.activeEpic?.completionPercent ?? 0) / 100)
+        CGFloat(project.completionPercent / 100)
     }
 
     private func intensity(_ project: ProjectStreamRollup) -> MissionControlLayout.Intensity {
@@ -171,15 +172,15 @@ struct MissionControlCanvasView: View {
 
     // MARK: - Stream (intensity: thickness + brightness + animated flow)
 
-    private func drawStream(_ context: inout GraphicsContext, from hub: CGPoint, to epic: CGPoint,
+    private func drawStream(_ context: inout GraphicsContext, from hub: CGPoint, to node: CGPoint,
                             intensity: MissionControlLayout.Intensity, flowPhase: CGFloat) {
         var path = Path()
         path.move(to: hub)
-        let dy = (epic.y - hub.y) * 0.5  // smooth S-curve rising from the base hub to the epic node
+        let dy = (node.y - hub.y) * 0.5  // smooth S-curve rising from the base hub to the project's node
         path.addCurve(
-            to: epic,
+            to: node,
             control1: CGPoint(x: hub.x, y: hub.y + dy),
-            control2: CGPoint(x: epic.x, y: epic.y - dy)
+            control2: CGPoint(x: node.x, y: node.y - dy)
         )
 
         // Brightness rises with heat so a busy stream reads brighter, not just thicker.
@@ -200,11 +201,11 @@ struct MissionControlCanvasView: View {
         // Base stream.
         context.stroke(
             path,
-            with: .linearGradient(gradient, startPoint: hub, endPoint: epic),
+            with: .linearGradient(gradient, startPoint: hub, endPoint: node),
             style: StrokeStyle(lineWidth: intensity.streamThickness, lineCap: .round)
         )
 
-        // Animated flow: bright dashes drifting hub → epic at a speed that scales with activity.
+        // Animated flow: bright dashes drifting up from the hub at a speed that scales with activity.
         let dashPhase = -flowPhase * baseFlowRate * intensity.flowSpeed
         context.stroke(
             path,
@@ -223,41 +224,49 @@ struct MissionControlCanvasView: View {
         return min(max((intensity.streamThickness - cold) / (hot - cold), 0), 1)
     }
 
-    // MARK: - Feature tributary nodes (adj-209.4.2)
+    // MARK: - Task nodes
 
-    /// Draws each in-progress FEATURE as a distinct waypoint node fanned along the stream between
-    /// the hub and the epic node — a small completion ring + status beacon + exact agent count,
-    /// linked to the stream centerline by a thin tributary connector.
-    private func drawFeatures(_ context: inout GraphicsContext, project: ProjectStreamRollup,
-                              streamX: CGFloat, epic: CGPoint, hub: CGPoint, drawWidth: CGFloat) {
-        guard !project.features.isEmpty else { return }
-        // Reserve a little clearance above the epic node and above the hub so nodes never collide with them.
-        let bandTop = epic.y + nodeRadius + featureRadius + 6
-        let bandBottom = hub.y - hubRadius - featureRadius - 8
-        guard bandBottom > bandTop else { return }  // stream too short for tributaries this frame
+    /// Draws each task in progress as a waypoint node fanned along the stream, between the project's
+    /// labels and the hub — a small completion ring + status beacon + exact agent count, linked to
+    /// the stream centerline by a thin connector. Tasks that don't fit become a "+N MORE" line.
+    private func drawTasks(_ context: inout GraphicsContext, project: ProjectStreamRollup,
+                           streamX: CGFloat, node: CGPoint, hub: CGPoint, drawWidth: CGFloat) {
+        let bandTop = node.y + nodeRadius + labelHeight
+        let bandBottom = hub.y - hubRadius - 8
+        let shown = MissionControlLayout.taskNodesShown(
+            of: project.activeTasks.count, bandHeight: bandBottom - bandTop, slotHeight: taskSlot
+        )
+        let hidden = project.activeTasks.count - shown
+        guard bandBottom - bandTop >= taskSlot else { return }  // stream too short for nodes this frame
 
-        let pts = MissionControlLayout.featureNodePositions(
-            count: project.features.count,
-            streamX: streamX, epicY: bandTop, hubY: bandBottom,
-            spread: featureSpread,
-            minX: hMargin + featureRadius, maxX: drawWidth - hMargin - featureRadius
+        if hidden > 0 {
+            let more = Text("+\(hidden) MORE")
+                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .foregroundColor(theme.textSecondary)
+            context.draw(more, at: CGPoint(x: streamX, y: bandBottom - taskSlot / 2), anchor: .center)
+        }
+
+        let pts = MissionControlLayout.taskNodePositions(
+            count: shown,
+            streamX: streamX, topY: bandTop, bottomY: hidden > 0 ? bandBottom - taskSlot : bandBottom,
+            spread: taskSpread,
+            minX: hMargin + taskRadius, maxX: drawWidth - hMargin - taskRadius
         )
 
-        for (i, feature) in project.features.enumerated() where i < pts.count {
-            let p = pts[i]
-            let fi = MissionControlLayout.intensity(activityLevel: CGFloat(feature.activityLevel))
+        for (task, p) in zip(project.activeTasks, pts) {
+            let fi = MissionControlLayout.intensity(activityLevel: CGFloat(task.activityLevel))
             let heat = brightness(for: fi)
 
-            // Tributary connector from the stream centerline to the feature node.
+            // Connector from the stream centerline to the node.
             var link = Path()
             link.move(to: CGPoint(x: streamX, y: p.y))
             link.addLine(to: p)
             context.stroke(link, with: .color(theme.dim.opacity(0.35 + 0.25 * heat)),
                            style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
 
-            // Activity glow around the node (scales with the feature's own heat).
+            // Activity glow around the node (scales with the task's own heat).
             if fi.glowRadius > 0.5 {
-                let gr = featureRadius + fi.glowRadius * 0.7
+                let gr = taskRadius + fi.glowRadius * 0.7
                 context.fill(
                     Path(ellipseIn: CGRect(x: p.x - gr, y: p.y - gr, width: gr * 2, height: gr * 2)),
                     with: .color(CRTTheme.Brand.cyan.opacity(0.10 + 0.18 * heat))
@@ -265,40 +274,44 @@ struct MissionControlCanvasView: View {
             }
 
             // Completion ring — track + progress arc, brightened by heat.
-            let r = featureRadius
+            let r = taskRadius
             let rect = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-            context.stroke(Path(ellipseIn: rect), with: .color(theme.dim.opacity(0.30)), lineWidth: featureRingWidth)
-            let fraction = CGFloat(feature.completionPercent / 100)
+            context.stroke(Path(ellipseIn: rect), with: .color(theme.dim.opacity(0.30)), lineWidth: taskRingWidth)
+            let fraction = CGFloat(task.completionPercent / 100)
             let start: CGFloat = -.pi / 2
             let end = MissionControlLayout.completionArcEndAngle(percent: fraction, startAngle: start)
             var arc = Path()
             arc.addArc(center: p, radius: r, startAngle: Angle(radians: Double(start)),
                        endAngle: Angle(radians: Double(end)), clockwise: false)
             context.stroke(arc, with: .color(CRTTheme.Brand.cyan.opacity(0.6 + 0.4 * heat)),
-                           style: StrokeStyle(lineWidth: featureRingWidth, lineCap: .round))
+                           style: StrokeStyle(lineWidth: taskRingWidth, lineCap: .round))
 
             // Node fill.
-            context.fill(Path(ellipseIn: rect.insetBy(dx: featureRingWidth, dy: featureRingWidth)),
+            context.fill(Path(ellipseIn: rect.insetBy(dx: taskRingWidth, dy: taskRingWidth)),
                          with: .color(theme.background.elevated))
 
             // Status beacon (SHAPE + color) at the node's top-left shoulder.
-            let key = MissionControlLayout.beaconKey(forStatus: feature.status)
+            let key = MissionControlLayout.beaconKey(forStatus: task.status)
             drawBeacon(&context, at: CGPoint(x: p.x - r + 1, y: p.y - r + 1), key: key, scale: 0.62)
 
             // Exact, UNCAPPED agent count centered in the node (an ⓐ glyph + number).
-            let count = feature.agents.count
+            let count = task.agents.count
             let label = Text("\(count)")
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundColor(count > 0 ? CRTTheme.Brand.cyanText : theme.dim)
             context.draw(label, at: p, anchor: .center)
+
+            let id = Text(task.id)
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .foregroundColor(theme.textSecondary)
+            context.draw(id, at: CGPoint(x: p.x, y: p.y + r + 10), anchor: .center)
         }
     }
 
-    // MARK: - Project cluster (headline epic node + ring + beacon + name + badge + agents)
+    // MARK: - Project cluster (node + ring + beacon + name + counts + agents)
 
-    private func drawProject(_ context: inout GraphicsContext, project: ProjectStreamRollup, at epic: CGPoint, drawWidth: CGFloat) {
-        let percent100 = project.activeEpic?.completionPercent ?? 0
-        let fraction = CGFloat(percent100 / 100)
+    private func drawProject(_ context: inout GraphicsContext, project: ProjectStreamRollup, at node: CGPoint, drawWidth: CGFloat) {
+        let fraction = completionFraction(project)
         let intens = intensity(project)
         let heat = brightness(for: intens)
 
@@ -306,63 +319,63 @@ struct MissionControlCanvasView: View {
         if intens.glowRadius > 0.5 {
             let gr = nodeRadius + intens.glowRadius
             context.fill(
-                Path(ellipseIn: CGRect(x: epic.x - gr, y: epic.y - gr, width: gr * 2, height: gr * 2)),
+                Path(ellipseIn: CGRect(x: node.x - gr, y: node.y - gr, width: gr * 2, height: gr * 2)),
                 with: .color(CRTTheme.Brand.cyan.opacity(0.08 + 0.16 * heat))
             )
         }
 
         // Completion ring — dim track + bright progress arc.
-        let ringRect = CGRect(x: epic.x - nodeRadius, y: epic.y - nodeRadius, width: nodeRadius * 2, height: nodeRadius * 2)
+        let ringRect = CGRect(x: node.x - nodeRadius, y: node.y - nodeRadius, width: nodeRadius * 2, height: nodeRadius * 2)
         context.stroke(Path(ellipseIn: ringRect), with: .color(theme.dim.opacity(0.3)), lineWidth: ringWidth)
 
         let startAngle: CGFloat = -.pi / 2
         let endAngle = MissionControlLayout.completionArcEndAngle(percent: fraction, startAngle: startAngle)
         var arc = Path()
-        arc.addArc(center: epic, radius: nodeRadius,
+        arc.addArc(center: node, radius: nodeRadius,
                    startAngle: Angle(radians: Double(startAngle)),
                    endAngle: Angle(radians: Double(endAngle)), clockwise: false)
         context.stroke(arc, with: .color(CRTTheme.Brand.cyan.opacity(0.7 + 0.3 * heat)), style: StrokeStyle(lineWidth: ringWidth, lineCap: .round))
 
-        // Node fill + completion % label.
+        // Node fill + completion % label. With nothing under way there is no progress to state.
         context.fill(Path(ellipseIn: ringRect.insetBy(dx: ringWidth, dy: ringWidth)), with: .color(theme.background.elevated))
-        let pctText = Text("\(Int(percent100.rounded()))%")
+        let pctText = Text(project.activeTasks.isEmpty ? "–" : "\(Int(project.completionPercent.rounded()))%")
             .font(.system(size: 12, weight: .bold, design: .monospaced))
             .foregroundColor(CRTTheme.Brand.cyanText)
-        context.draw(pctText, at: epic, anchor: .center)
+        context.draw(pctText, at: node, anchor: .center)
 
         // Status beacon above the node — SHAPE + color (not color-only).
         let beaconKey = MissionControlLayout.beaconKey(forStatus: project.status)
-        drawBeacon(&context, at: CGPoint(x: epic.x, y: epic.y - nodeRadius - 12), key: beaconKey)
+        drawBeacon(&context, at: CGPoint(x: node.x, y: node.y - nodeRadius - 12), key: beaconKey)
 
-        // Label cluster: project name + two-line remaining-work badge + exact agent count. Kept narrow
-        // (two lines) and horizontally CLAMPED as a group so the outermost projects' labels never clip.
+        // Label cluster: project name + two lines of task counts + exact agent count. Kept narrow
+        // and horizontally CLAMPED as a group so the outermost projects' labels never clip.
         let name = Text(project.name.uppercased())
             .font(.system(size: 10, weight: .semibold, design: .monospaced))
             .foregroundColor(theme.textPrimary)
 
-        let remaining = project.epicsRemaining + project.openBeadsRemaining
+        let remaining = project.tasksInProgress + project.tasksTodo
         let badgeScale = MissionControlLayout.remainingBadgeScale(remaining: remaining, maxScale: 1.15)
         let badgeFont = Font.system(size: 8.5 * badgeScale, weight: .medium, design: .monospaced)
-        let epicsLine = Text("\(project.epicsRemaining) EPICS").font(badgeFont).foregroundColor(CRTTheme.Brand.violetText)
-        let beadsLine = Text("\(project.openBeadsRemaining) OPEN BEADS").font(badgeFont).foregroundColor(CRTTheme.Brand.violetText)
+        let inProgressLine = Text("\(project.tasksInProgress) IN PROGRESS").font(badgeFont).foregroundColor(CRTTheme.Brand.violetText)
+        let todoLine = Text("\(project.tasksTodo) TO DO").font(badgeFont).foregroundColor(CRTTheme.Brand.violetText)
 
         let nameResolved = context.resolve(name)
-        let beadsResolved = context.resolve(beadsLine)
+        let inProgressResolved = context.resolve(inProgressLine)
         let clusterWidth = max(
             nameResolved.measure(in: CGSize(width: drawWidth, height: 40)).width,
-            beadsResolved.measure(in: CGSize(width: drawWidth, height: 40)).width
+            inProgressResolved.measure(in: CGSize(width: drawWidth, height: 40)).width
         )
         let labelX = MissionControlLayout.clampedCenterX(
-            desiredCenterX: epic.x, labelWidth: clusterWidth, drawWidth: drawWidth, margin: hMargin
+            desiredCenterX: node.x, labelWidth: clusterWidth, drawWidth: drawWidth, margin: hMargin
         )
 
-        context.draw(nameResolved, at: CGPoint(x: labelX, y: epic.y + nodeRadius + 13), anchor: .center)
-        context.draw(context.resolve(epicsLine), at: CGPoint(x: labelX, y: epic.y + nodeRadius + 27), anchor: .center)
-        context.draw(beadsResolved, at: CGPoint(x: labelX, y: epic.y + nodeRadius + 39), anchor: .center)
+        context.draw(nameResolved, at: CGPoint(x: labelX, y: node.y + nodeRadius + 13), anchor: .center)
+        context.draw(inProgressResolved, at: CGPoint(x: labelX, y: node.y + nodeRadius + 27), anchor: .center)
+        context.draw(context.resolve(todoLine), at: CGPoint(x: labelX, y: node.y + nodeRadius + 39), anchor: .center)
 
         // Exact, UNCAPPED project agent total (no 5-dot cap). A representative status dot + the true number.
         drawAgentTotal(&context, agents: project.agents, agentCount: project.agentCount,
-                       centerX: labelX, y: epic.y + nodeRadius + 54)
+                       centerX: labelX, y: node.y + nodeRadius + 54)
     }
 
     // MARK: - Status beacon shapes (adj-208.3.3.1)
@@ -452,10 +465,10 @@ struct MissionControlCanvasView: View {
                      at: CGPoint(x: hub.x, y: captionY), anchor: .center)
     }
 
-    // MARK: - Backlog reservoir
+    // MARK: - Queue of tasks to do
 
     private func drawBacklog(_ context: inout GraphicsContext, at backlog: CGPoint) {
-        let queued = max(0, totals.epicsRemaining)
+        let queued = max(0, totals.tasksTodo)
         let bars = min(queued, 3)
         for i in 0..<max(bars, 1) {
             let w: CGFloat = 26 - CGFloat(i) * 4
@@ -474,8 +487,8 @@ struct MissionControlCanvasView: View {
         context.draw(Text("MISSION CONTROL").font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundColor(CRTTheme.Brand.cyanText),
                      at: CGPoint(x: hMargin, y: 22), anchor: .leading)
 
-        let pct = Int(totals.portfolioCompletionPercent.rounded())  // already 0–100
-        let stats = Text("\(totals.projects) PROJ · \(pct)% · \(totals.agentsActive) AGENTS · \(totals.epicsRemaining) EPICS · \(totals.openBeadsRemaining) OPEN BEADS")
+        let pct = Int(totals.completionPercent.rounded())  // already 0–100
+        let stats = Text("\(totals.projects) PROJ · \(pct)% · \(totals.agentsActive) AGENTS · \(totals.tasksInProgress) IN PROGRESS · \(totals.tasksTodo) TO DO")
             .font(.system(size: 9, weight: .medium, design: .monospaced))
             .foregroundColor(theme.textSecondary)
         context.draw(stats, at: CGPoint(x: hMargin, y: 40), anchor: .leading)
@@ -529,18 +542,14 @@ struct MissionControlCanvasView: View {
         if projects.isEmpty {
             return "Mission Control. No active projects are reporting activity."
         }
-        let pct = Int(totals.portfolioCompletionPercent.rounded())
-        var parts = ["Mission Control. \(totals.projects) projects, \(pct) percent complete, \(totals.agentsActive) active agents, \(totals.epicsRemaining) epics and \(totals.openBeadsRemaining) open beads remaining."]
+        let pct = Int(totals.completionPercent.rounded())
+        var parts = ["Mission Control. \(totals.projects) projects, \(pct) percent complete, \(totals.agentsActive) active agents, \(totals.tasksInProgress) tasks in progress and \(totals.tasksTodo) to do."]
         if totals.blocked > 0 { parts.append("\(totals.blocked) blocked.") }
         if totals.needsInput > 0 { parts.append("\(totals.needsInput) need input.") }
         for p in projects {
-            let c = Int((p.activeEpic?.completionPercent ?? 0).rounded())
+            let progress = p.activeTasks.isEmpty ? "nothing under way" : "\(Int(p.completionPercent.rounded())) percent"
             let activity = Int((p.activityLevel * 100).rounded())
-            var line = "\(p.name): \(p.status.replacingOccurrences(of: "_", with: " ")), \(c) percent, activity \(activity) percent, \(p.epicsRemaining) epics and \(p.openBeadsRemaining) open beads remaining, \(p.agentCount) agents."
-            if !p.features.isEmpty {
-                line += " \(p.features.count) active features."
-            }
-            parts.append(line)
+            parts.append("\(p.name): \(p.status.replacingOccurrences(of: "_", with: " ")), \(progress), activity \(activity) percent, \(p.tasksInProgress) tasks in progress and \(p.tasksTodo) to do, \(p.agentCount) agents.")
         }
         return parts.joined(separator: " ")
     }
@@ -549,124 +558,115 @@ struct MissionControlCanvasView: View {
 // MARK: - Preview
 
 #if DEBUG
-/// Sample portfolio for previews (real `AdjutantKit` rollup types). Percents are 0–100; activityLevel 0–1.
+/// Sample portfolios for previews (real `AdjutantKit` rollup types). Percents are 0–100; activityLevel 0–1.
 private enum MissionControlPreviewData {
     static func agents(_ statuses: [String]) -> [ProjectAgent] {
         statuses.enumerated().map { ProjectAgent(id: "a\($0.offset)", status: $0.element) }
     }
 
-    /// LOW activity portfolio — everything idle/cool (streams thin, dim, barely flowing).
+    static func working(_ count: Int) -> [ProjectAgent] {
+        agents(Array(repeating: "working", count: count))
+    }
+
+    /// Everything idle and cool (streams thin, dim, barely flowing).
     static let low: [ProjectStreamRollup] = [
         ProjectStreamRollup(
             projectId: "adjutant", name: "Adjutant",
-            activeEpic: ActiveEpic(id: "adj-209", title: "Mission Control", completionPercent: 30, closedChildren: 3, totalChildren: 10),
-            epicsRemaining: 2, openBeadsRemaining: 9, agents: agents(["idle"]),
-            status: "on_track",
-            features: [
-                FeatureRollup(id: "f1", title: "Selector", completionPercent: 20, closedChildren: 1, totalChildren: 5, agents: agents(["idle"]), activityLevel: 0.05, status: "on_track"),
-                FeatureRollup(id: "f2", title: "Map", completionPercent: 40, closedChildren: 2, totalChildren: 5, agents: [], activityLevel: 0.0, status: "on_track"),
+            completionPercent: 30, tasksTodo: 7, tasksInProgress: 2, agents: agents(["idle"]),
+            activeTasks: [
+                ActiveTaskRollup(id: "T-1", title: "Project selector", completionPercent: 40, subtasksDone: 2, subtasksTotal: 5, agents: agents(["idle"]), activityLevel: 0.05),
+                ActiveTaskRollup(id: "T-2", title: "Map", completionPercent: 20, subtasksDone: 1, subtasksTotal: 5),
             ],
-            activityLevel: 0.06, agentCount: 1
+            activityLevel: 0.06
         ),
-        ProjectStreamRollup(
-            projectId: "bloomfolio", name: "Bloomfolio",
-            activeEpic: ActiveEpic(id: "blm-42", title: "Portfolio v2", completionPercent: 55, closedChildren: 11, totalChildren: 20),
-            epicsRemaining: 1, openBeadsRemaining: 4, agents: [],
-            status: "on_track",
-            features: [
-                FeatureRollup(id: "b1", title: "Cards", completionPercent: 60, closedChildren: 3, totalChildren: 5, agents: [], activityLevel: 0.0, status: "on_track"),
-            ],
-            activityLevel: 0.02, agentCount: 0
-        ),
+        ProjectStreamRollup(projectId: "bloomfolio", name: "Bloomfolio", tasksTodo: 4, activityLevel: 0.02),
     ]
 
-    /// HIGH activity portfolio — same shape, but hot: many agents, high activityLevel.
+    /// The same two projects, hot: many agents, high activity, one of them blocked.
     static let high: [ProjectStreamRollup] = [
         ProjectStreamRollup(
             projectId: "adjutant", name: "Adjutant",
-            activeEpic: ActiveEpic(id: "adj-209", title: "Mission Control", completionPercent: 30, closedChildren: 3, totalChildren: 10),
-            epicsRemaining: 2, openBeadsRemaining: 9,
-            agents: agents(["working", "working", "working", "working", "working", "working", "working"]),
-            status: "on_track",
-            features: [
-                FeatureRollup(id: "f1", title: "Selector", completionPercent: 20, closedChildren: 1, totalChildren: 5, agents: agents(["working", "working", "working"]), activityLevel: 0.95, status: "on_track"),
-                FeatureRollup(id: "f2", title: "Map", completionPercent: 40, closedChildren: 2, totalChildren: 5, agents: agents(["working", "working", "working", "working"]), activityLevel: 0.88, status: "on_track"),
+            completionPercent: 30, tasksTodo: 7, tasksInProgress: 7, agents: working(7),
+            activeTasks: [
+                ActiveTaskRollup(id: "T-1", title: "Project selector", completionPercent: 40, subtasksDone: 2, subtasksTotal: 5, agents: working(3), activityLevel: 0.95),
+                ActiveTaskRollup(id: "T-2", title: "Map", completionPercent: 20, subtasksDone: 1, subtasksTotal: 5, agents: working(4), activityLevel: 0.88),
             ],
-            activityLevel: 0.96, agentCount: 7
+            activityLevel: 0.96
         ),
         ProjectStreamRollup(
             projectId: "bloomfolio", name: "Bloomfolio",
-            activeEpic: ActiveEpic(id: "blm-42", title: "Portfolio v2", completionPercent: 55, closedChildren: 11, totalChildren: 20),
-            epicsRemaining: 1, openBeadsRemaining: 4,
-            agents: agents(["working", "working", "blocked"]),
+            completionPercent: 60, tasksTodo: 4, tasksInProgress: 2, agents: agents(["working", "working", "blocked"]),
             status: "blocked",
-            features: [
-                FeatureRollup(id: "b1", title: "Cards", completionPercent: 60, closedChildren: 3, totalChildren: 5, agents: agents(["working", "working", "blocked"]), activityLevel: 0.72, status: "blocked"),
+            activeTasks: [
+                ActiveTaskRollup(id: "T-3", title: "Cards", completionPercent: 60, subtasksDone: 3, subtasksTotal: 5, agents: agents(["working", "working", "blocked"]), activityLevel: 0.72, status: "blocked"),
             ],
-            activityLevel: 0.80, agentCount: 3
+            activityLevel: 0.80
         ),
     ]
 
-    /// A single project with MANY features to exercise the multi-feature tributary layout.
-    static let multiFeature: [ProjectStreamRollup] = [
+    /// One project with more under way than its stream can hold.
+    static let crowded: [ProjectStreamRollup] = [
         ProjectStreamRollup(
             projectId: "runway", name: "Runway",
-            activeEpic: ActiveEpic(id: "rwy-9", title: "Avatar bridge", completionPercent: 45, closedChildren: 9, totalChildren: 20),
-            epicsRemaining: 3, openBeadsRemaining: 22,
+            completionPercent: 45, tasksTodo: 22, tasksInProgress: 14,
             agents: agents(["working", "working", "idle", "working", "blocked", "working"]),
             status: "needs_input",
-            features: [
-                FeatureRollup(id: "r1", title: "STT", completionPercent: 80, closedChildren: 8, totalChildren: 10, agents: agents(["working", "working"]), activityLevel: 0.9, status: "on_track"),
-                FeatureRollup(id: "r2", title: "TTS", completionPercent: 55, closedChildren: 5, totalChildren: 9, agents: agents(["working"]), activityLevel: 0.6, status: "on_track"),
-                FeatureRollup(id: "r3", title: "PiP", completionPercent: 30, closedChildren: 3, totalChildren: 10, agents: agents(["blocked"]), activityLevel: 0.3, status: "blocked"),
-                FeatureRollup(id: "r4", title: "Transport", completionPercent: 15, closedChildren: 1, totalChildren: 7, agents: [], activityLevel: 0.05, status: "needs_input"),
-            ],
-            activityLevel: 0.7, agentCount: 6
+            activeTasks: (0..<14).map(crowdedTask),
+            activityLevel: 0.7
         ),
     ]
+
+    private static func crowdedTask(_ i: Int) -> ActiveTaskRollup {
+        let isStaffed = i < 5
+        return ActiveTaskRollup(
+            id: "T-\(i + 10)",
+            title: "Task \(i + 10)",
+            completionPercent: Double(95 - i * 7),
+            agents: isStaffed ? working(1) : [],
+            activityLevel: isStaffed ? 0.9 - Double(i) * 0.15 : 0.05,
+            status: i == 2 ? "blocked" : "on_track"
+        )
+    }
 
     static func totals(_ projects: [ProjectStreamRollup]) -> PortfolioTotals {
         PortfolioTotals(
             projects: projects.count,
             agentsActive: projects.reduce(0) { $0 + $1.agentCount },
-            epicsRemaining: projects.reduce(0) { $0 + $1.epicsRemaining },
-            openBeadsRemaining: projects.reduce(0) { $0 + $1.openBeadsRemaining },
+            tasksTodo: projects.reduce(0) { $0 + $1.tasksTodo },
+            tasksInProgress: projects.reduce(0) { $0 + $1.tasksInProgress },
             blocked: projects.filter { $0.status == "blocked" }.count,
             needsInput: projects.filter { $0.status == "needs_input" }.count,
-            portfolioCompletionPercent: projects.isEmpty ? 0 :
-                projects.reduce(0) { $0 + ($1.activeEpic?.completionPercent ?? 0) } / Double(projects.count)
+            completionPercent: projects.isEmpty ? 0 :
+                projects.reduce(0) { $0 + $1.completionPercent } / Double(projects.count)
         )
     }
 }
 
-#Preview("Mission Control — LOW intensity") {
+#Preview("Mission Control — quiet") {
     MissionControlMapView(projects: MissionControlPreviewData.low, totals: MissionControlPreviewData.totals(MissionControlPreviewData.low))
         .frame(height: 560)
         .background(CRTTheme.ColorTheme.starcraft.background.screen)
         .crtTheme(.starcraft)
 }
 
-#Preview("Mission Control — HIGH intensity") {
+#Preview("Mission Control — busy") {
     MissionControlMapView(projects: MissionControlPreviewData.high, totals: MissionControlPreviewData.totals(MissionControlPreviewData.high))
         .frame(height: 560)
         .background(CRTTheme.ColorTheme.starcraft.background.screen)
         .crtTheme(.starcraft)
 }
 
-#Preview("Mission Control — multi-feature stream") {
-    MissionControlMapView(projects: MissionControlPreviewData.multiFeature, totals: MissionControlPreviewData.totals(MissionControlPreviewData.multiFeature))
+#Preview("Mission Control — more tasks than fit") {
+    MissionControlMapView(projects: MissionControlPreviewData.crowded, totals: MissionControlPreviewData.totals(MissionControlPreviewData.crowded))
         .frame(height: 560)
         .background(CRTTheme.ColorTheme.starcraft.background.screen)
         .crtTheme(.starcraft)
 }
 
-#Preview("Mission Control — Empty") {
-    MissionControlMapView(projects: [], totals: PortfolioTotals(
-        projects: 0, agentsActive: 0, epicsRemaining: 0, openBeadsRemaining: 0,
-        blocked: 0, needsInput: 0, portfolioCompletionPercent: 0
-    ))
-    .frame(height: 560)
-    .background(CRTTheme.ColorTheme.starcraft.background.screen)
-    .crtTheme(.starcraft)
+#Preview("Mission Control — empty") {
+    MissionControlMapView(projects: [], totals: MissionControlPreviewData.totals([]))
+        .frame(height: 560)
+        .background(CRTTheme.ColorTheme.starcraft.background.screen)
+        .crtTheme(.starcraft)
 }
 #endif

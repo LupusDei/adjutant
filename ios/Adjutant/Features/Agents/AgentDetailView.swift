@@ -1,18 +1,24 @@
 import SwiftUI
 import AdjutantKit
 
-/// Detail view for an agent with tabbed layout: INFO, BEADS, MESSAGES.
+/// Detail view for an agent with tabbed layout: INFO, PERSONA, TASKS, MESSAGES.
 /// Shows agent header with status, type badge, and tabbed content sections.
-/// Includes agent lifecycle controls (terminate, assign bead).
+/// Lets you give the agent a task or end its session.
 struct AgentDetailView: View {
     @Environment(\.crtTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var coordinator: AppCoordinator
     @StateObject private var viewModel: AgentDetailViewModel
+    @StateObject private var tasksViewModel: TasksViewModel
     @State private var scrollProxy: ScrollViewProxy?
+    @State private var isAssigningTask = false
 
     init(member: CrewMember) {
         _viewModel = StateObject(wrappedValue: AgentDetailViewModel(member: member))
+        _tasksViewModel = StateObject(wrappedValue: TasksViewModel(
+            assignee: member.name,
+            apiClient: { AppState.shared.apiClient }
+        ))
     }
 
     var body: some View {
@@ -61,10 +67,6 @@ struct AgentDetailView: View {
         }
         .onChange(of: viewModel.selectedTab) { _, newTab in
             switch newTab {
-            case .beads:
-                if viewModel.activeBeads.isEmpty && viewModel.completedBeads.isEmpty {
-                    Task { await viewModel.loadBeads() }
-                }
             case .messages:
                 if viewModel.messages.isEmpty {
                     Task { await viewModel.loadMessages() }
@@ -73,7 +75,7 @@ struct AgentDetailView: View {
                 if viewModel.persona == nil && !viewModel.isLoadingPersona {
                     Task { await viewModel.loadPersona() }
                 }
-            case .info:
+            case .info, .tasks:
                 break
             }
         }
@@ -90,9 +92,12 @@ struct AgentDetailView: View {
         } message: {
             Text("This action cannot be undone. The agent session will be killed.")
         }
-        .sheet(isPresented: $viewModel.showBeadPicker) {
-            BeadPickerSheet(viewModel: viewModel)
+        .sheet(isPresented: $isAssigningTask) {
+            AssignTaskSheet(agent: viewModel.member.name) {
+                Task { await tasksViewModel.load() }
+            }
         }
+        .task { await tasksViewModel.load() }
         .overlay(copyConfirmationOverlay)
     }
 
@@ -166,8 +171,8 @@ struct AgentDetailView: View {
                     )
 
                     // Badge counts
-                    if tab == .beads && viewModel.totalBeadCount > 0 {
-                        tabBadge(viewModel.totalBeadCount)
+                    if tab == .tasks && openTaskCount > 0 {
+                        tabBadge(openTaskCount)
                     } else if tab == .messages && viewModel.messageCount > 0 {
                         tabBadge(viewModel.messageCount)
                     }
@@ -204,8 +209,8 @@ struct AgentDetailView: View {
             infoTabContent
         case .persona:
             personaTabContent
-        case .beads:
-            beadsTabContent
+        case .tasks:
+            tasksTabContent
         case .messages:
             messagesTabContent
         }
@@ -231,8 +236,7 @@ struct AgentDetailView: View {
                     terminateButton
                 }
 
-                // Assign bead button
-                assignBeadButton
+                assignTaskButton
             }
             .padding(CRTTheme.Spacing.md)
         }
@@ -357,10 +361,9 @@ struct AgentDetailView: View {
         .disabled(viewModel.isPerformingAction)
     }
 
-    private var assignBeadButton: some View {
-        CRTButton("ASSIGN BEAD", variant: .secondary) {
-            viewModel.showBeadPicker = true
-            Task { await viewModel.loadUnassignedBeads() }
+    private var assignTaskButton: some View {
+        CRTButton("ASSIGN A TASK", variant: .secondary) {
+            isAssigningTask = true
         }
         .frame(maxWidth: .infinity)
     }
@@ -493,128 +496,22 @@ struct AgentDetailView: View {
         }
     }
 
-    // MARK: - BEADS Tab
+    // MARK: - TASKS Tab
 
-    private var beadsTabContent: some View {
-        Group {
-            if viewModel.isLoadingBeads {
-                VStack(spacing: CRTTheme.Spacing.md) {
-                    Spacer()
-                    LoadingIndicator(size: .large)
-                    CRTText("LOADING BEADS...", style: .caption, glowIntensity: .subtle, color: theme.dim)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
-            } else if viewModel.activeBeads.isEmpty && viewModel.completedBeads.isEmpty {
-                beadsEmptyState
-            } else {
-                beadsList
-            }
-        }
+    private var openTaskCount: Int {
+        tasksViewModel.tasks(.inProgress).count + tasksViewModel.tasks(.todo).count
     }
 
-    private var beadsEmptyState: some View {
-        VStack(spacing: CRTTheme.Spacing.md) {
-            Spacer()
-
-            Image(systemName: "circle.grid.3x3")
-                .font(.system(size: 48))
-                .foregroundColor(theme.dim)
-
-            CRTText("NO ASSIGNED BEADS", style: .subheader, glowIntensity: .subtle, color: theme.dim)
-            CRTText("This agent has no beads assigned.", style: .body, glowIntensity: .none, color: theme.dim.opacity(0.6))
-
-            CRTButton("ASSIGN BEAD", variant: .secondary) {
-                viewModel.showBeadPicker = true
-                Task { await viewModel.loadUnassignedBeads() }
-            }
-
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
-        .padding(CRTTheme.Spacing.xl)
-    }
-
-    private var beadsList: some View {
-        ScrollView {
-            LazyVStack(spacing: CRTTheme.Spacing.sm) {
-                // Active beads section
-                if !viewModel.activeBeads.isEmpty {
-                    beadSectionHeader("ACTIVE", count: viewModel.activeBeads.count)
-
-                    ForEach(viewModel.activeBeads) { bead in
-                        agentBeadRow(bead)
-                    }
-                }
-
-                // Completed beads section
-                if !viewModel.completedBeads.isEmpty {
-                    beadSectionHeader("COMPLETED", count: viewModel.completedBeads.count)
-
-                    ForEach(viewModel.completedBeads) { bead in
-                        agentBeadRow(bead)
-                    }
-                }
-            }
-            .padding(CRTTheme.Spacing.md)
-        }
-        .refreshable {
-            await viewModel.loadBeads()
-        }
-    }
-
-    private func beadSectionHeader(_ title: String, count: Int) -> some View {
-        HStack {
-            CRTText(title, style: .caption, glowIntensity: .subtle, color: theme.dim)
-
-            Rectangle()
-                .fill(theme.dim.opacity(0.3))
-                .frame(height: 1)
-
-            CRTText("\(count)", style: .caption, glowIntensity: .subtle, color: theme.dim)
-        }
-        .padding(.top, CRTTheme.Spacing.xs)
-    }
-
-    private func agentBeadRow(_ bead: BeadInfo) -> some View {
-        Button {
-            coordinator.navigate(to: .beadDetail(id: bead.id))
-        } label: {
-            HStack(spacing: CRTTheme.Spacing.sm) {
-                // Status dot
-                StatusDot(beadStatusType(bead.status), size: 8, pulse: bead.status == "in_progress")
-
-                // Bead ID badge
-                Text(bead.id)
-                    .font(CRTTheme.Typography.font(size: 10, weight: .medium))
-                    .foregroundColor(theme.dim)
-
-                // Title
-                Text(bead.title)
-                    .font(CRTTheme.Typography.font(size: 13, weight: .medium))
-                    .foregroundColor(theme.primary)
-                    .lineLimit(1)
-
-                Spacer()
-
-                // Priority
-                BadgeView("P\(bead.priority)", style: .priority(bead.priority))
-
-                // Chevron
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10))
-                    .foregroundColor(theme.dim)
-            }
-            .padding(.vertical, CRTTheme.Spacing.sm)
-            .padding(.horizontal, CRTTheme.Spacing.sm)
-            .background(theme.background.panel.opacity(0.3))
-            .overlay(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                    .stroke(theme.primary.opacity(0.15), lineWidth: 1)
+    private var tasksTabContent: some View {
+        VStack(spacing: 0) {
+            TaskList(
+                viewModel: tasksViewModel,
+                emptyText: "\(viewModel.member.name) has no tasks.",
+                showsProjects: true
             )
-            .cornerRadius(CRTTheme.CornerRadius.sm)
+            assignTaskButton
+                .padding(CRTTheme.Spacing.md)
         }
-        .buttonStyle(.plain)
     }
 
     // MARK: - MESSAGES Tab
@@ -899,16 +796,6 @@ struct AgentDetailView: View {
         }
     }
 
-    private func beadStatusType(_ status: String) -> BadgeView.Style.StatusType {
-        switch status.lowercased() {
-        case "closed": return .offline
-        case "blocked": return .warning
-        case "hooked", "in_progress": return .info
-        case "open": return .success
-        default: return .success
-        }
-    }
-
     private func formatTimestamp(_ date: Date) -> String {
         let formatter = DateFormatter()
         let calendar = Calendar.current
@@ -925,114 +812,6 @@ struct AgentDetailView: View {
     }
 }
 
-// MARK: - Bead Picker Sheet
-
-/// CRT-themed sheet for selecting an unassigned bead to assign to an agent.
-private struct BeadPickerSheet: View {
-    @Environment(\.crtTheme) private var theme
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject var viewModel: AgentDetailViewModel
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if viewModel.isLoadingUnassignedBeads {
-                    Spacer()
-                    LoadingIndicator(size: .medium)
-                    CRTText("SCANNING BEADS...", style: .caption, glowIntensity: .subtle, color: theme.dim)
-                        .padding(.top, CRTTheme.Spacing.sm)
-                    Spacer()
-                } else if viewModel.unassignedBeads.isEmpty {
-                    Spacer()
-                    VStack(spacing: CRTTheme.Spacing.sm) {
-                        Image(systemName: "circle.grid.3x3")
-                            .font(.system(size: 36))
-                            .foregroundColor(theme.dim)
-                        CRTText("NO UNASSIGNED BEADS", style: .subheader, glowIntensity: .subtle, color: theme.dim)
-                        CRTText("All open beads are already assigned.", style: .caption, glowIntensity: .none, color: theme.dim.opacity(0.6))
-                    }
-                    Spacer()
-                } else {
-                    beadList
-                }
-            }
-            .background(theme.background.screen)
-            .navigationTitle("")
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    CRTText("ASSIGN BEAD", style: .subheader, glowIntensity: .medium)
-                }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        CRTText("CANCEL", style: .caption, color: theme.dim)
-                    }
-                }
-            }
-        }
-    }
-
-    private var beadList: some View {
-        ScrollView {
-            LazyVStack(spacing: CRTTheme.Spacing.xs) {
-                ForEach(viewModel.unassignedBeads) { bead in
-                    beadRow(bead)
-                }
-            }
-            .padding(.horizontal, CRTTheme.Spacing.md)
-            .padding(.vertical, CRTTheme.Spacing.sm)
-        }
-    }
-
-    private func beadRow(_ bead: BeadInfo) -> some View {
-        Button {
-            #if canImport(UIKit)
-            let impact = UIImpactFeedbackGenerator(style: .medium)
-            impact.impactOccurred()
-            #endif
-            Task {
-                await viewModel.assignBead(bead.id)
-            }
-            dismiss()
-        } label: {
-            HStack(spacing: CRTTheme.Spacing.sm) {
-                // ID badge
-                Text(bead.id)
-                    .font(CRTTheme.Typography.font(size: 10, weight: .medium))
-                    .foregroundColor(theme.dim)
-
-                // Type badge
-                BadgeView(bead.type.uppercased(), style: .tag)
-
-                // Title
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(bead.title)
-                        .font(CRTTheme.Typography.font(size: 13, weight: .medium))
-                        .foregroundColor(theme.primary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                // Priority
-                BadgeView("P\(bead.priority)", style: .priority(bead.priority))
-            }
-            .padding(.vertical, CRTTheme.Spacing.sm)
-            .padding(.horizontal, CRTTheme.Spacing.sm)
-            .background(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                    .fill(theme.dim.opacity(0.05))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                    .stroke(theme.primary.opacity(0.15), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 // MARK: - Preview
 
 #Preview("AgentDetailView - Working Agent") {
@@ -1043,9 +822,9 @@ private struct BeadPickerSheet: View {
                 name: "agent-abc",
                 type: .agent,
                 status: .working,
-                currentTask: "Implementing feature adj-1234",
+                currentTask: "Implementing the export",
                 unreadMail: 2,
-                branch: "feature/adj-1234"
+                branch: "feature/export"
             )
         )
     }
@@ -1056,8 +835,8 @@ private struct BeadPickerSheet: View {
     NavigationStack {
         AgentDetailView(
             member: CrewMember(
-                id: "adjutant/agent/toast",
-                name: "Toast",
+                id: "toast",
+                name: "toast",
                 type: .agent,
                 status: .working,
                 currentTask: "Building iOS features",

@@ -1,9 +1,9 @@
 import XCTest
 @testable import AdjutantKit
 
-/// Tests for `APIClient.getOverviewProjects()` (epic adj-208, US2 / adj-208.2.2).
+/// Tests for `APIClient.getOverviewProjects()`.
 ///
-/// Maps to `GET /api/overview/projects` (US1). The response is the standard
+/// Maps to `GET /api/overview/projects`. The response is the standard
 /// `ApiResponse<OverviewProjectsResponse>` envelope; the method returns the decoded
 /// `data` payload and throws an `APIClientError` on an HTTP/error envelope.
 ///
@@ -27,46 +27,11 @@ final class APIClientOverviewProjectsTests: XCTestCase {
         client = nil
     }
 
-    // A realistic `data` payload (one project with activeEpic, one with null).
-    private static let dataPayload: [String: Any] = [
-        "projects": [
-            [
-                "projectId": "0e578d15-1111-2222-3333-444455556666",
-                "name": "adjutant",
-                "activeEpic": [
-                    "id": "adj-208",
-                    "title": "Mission Control",
-                    "completionPercent": 42,
-                    "closedChildren": 5,
-                    "totalChildren": 12
-                ],
-                "epicsRemaining": 3,
-                "openBeadsRemaining": 27,
-                "agents": [
-                    ["id": "engineer-ios-data", "status": "working"]
-                ],
-                "status": "on_track"
-            ],
-            [
-                "projectId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-                "name": "beta",
-                "activeEpic": NSNull(),
-                "epicsRemaining": 0,
-                "openBeadsRemaining": 4,
-                "agents": [],
-                "status": "blocked"
-            ]
-        ],
-        "totals": [
-            "projects": 2,
-            "agentsActive": 1,
-            "epicsRemaining": 3,
-            "openBeadsRemaining": 31,
-            "blocked": 1,
-            "needsInput": 0,
-            "portfolioCompletionPercent": 21
-        ]
-    ]
+    private static let dataPayload: Any = {
+        let json = Data(MissionControlModelTests.sampleJSON.utf8)
+        // The sample is a constant in this test target, so it always parses.
+        return try! JSONSerialization.jsonObject(with: json)
+    }()
 
     // MARK: - Path + method
 
@@ -101,10 +66,9 @@ final class APIClientOverviewProjectsTests: XCTestCase {
         let rollup = try await client.getOverviewProjects()
         XCTAssertEqual(rollup.projects.count, 2)
         XCTAssertEqual(rollup.projects[0].name, "adjutant")
-        XCTAssertEqual(rollup.projects[0].activeEpic?.id, "adj-208")
-        XCTAssertNil(rollup.projects[1].activeEpic)
-        XCTAssertEqual(rollup.totals.agentsActive, 1)
-        XCTAssertEqual(rollup.totals.portfolioCompletionPercent, 21, accuracy: 0.0001)
+        XCTAssertEqual(rollup.projects[0].activeTasks.map(\.id), ["T-134", "T-139"])
+        XCTAssertTrue(rollup.projects[1].activeTasks.isEmpty)
+        XCTAssertEqual(rollup.totals.tasksInProgress, 2)
     }
 
     // MARK: - Error path
@@ -131,7 +95,7 @@ final class APIClientOverviewProjectsTests: XCTestCase {
         }
     }
 
-    // MARK: - projectIds filter (epic adj-209, US2 / adj-209.2.2)
+    // MARK: - projectIds filter
     //
     // The selection drives a server-side fast path: `?projectIds=a,b,c` rolls up only the
     // chosen projects. The client comma-joins a non-empty selection into a single

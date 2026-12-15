@@ -10,10 +10,11 @@ final class BackgroundTaskServiceTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        sut = BackgroundTaskService.shared
-        cancellables = []
         // Clear any stored last refresh date for clean tests
         UserDefaults.standard.removeObject(forKey: "lastBackgroundRefreshDate")
+        // Not `shared`: the app these tests run in has already used that one.
+        sut = BackgroundTaskService()
+        cancellables = []
     }
 
     override func tearDown() async throws {

@@ -261,31 +261,18 @@ public struct AutoDevelopUpdateRequest: Encodable {
     }
 }
 
-// MARK: - Project Overview Endpoints
+// MARK: - Overview Endpoints
 
 extension APIClient {
-    /// Get aggregated project overview (beads, epics, agents) in a single request.
-    public func getProjectOverview(projectId: String) async throws -> ProjectOverviewResponse {
-        let encodedId = projectId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectId
-        return try await requestWithEnvelope(.get, path: "/projects/\(encodedId)/overview")
-    }
-
-    /// Get global overview aggregated across all projects.
+    /// Agents, projects and unread messages across every project.
     public func getGlobalOverview() async throws -> GlobalOverviewResponse {
         return try await requestWithEnvelope(.get, path: "/overview")
     }
 
-    /// Get the Mission Control portfolio rollup (epic adj-208, US2; filter adj-209, US2).
+    /// Everything Mission Control draws: each project's tasks under way, what is still
+    /// queued, its agents and status, plus totals.
     ///
-    /// Maps to `GET /api/overview/projects`. Returns, per project, the active epic +
-    /// completion, remaining open epics/beads, assigned agents, per-feature intensity
-    /// (`features[]` + `activityLevel`), and a coordination status, plus portfolio-wide
-    /// totals — enough to render the whole map in one request.
-    ///
-    /// - Parameter projectIds: Optional selection filter. When non-empty, the ids are
-    ///   comma-joined into a single `?projectIds=a,b,c` query so the server rolls up only
-    ///   those projects (the fast path that sidesteps cold-dolt noise). A `nil` or empty
-    ///   selection omits the param entirely, which the backend treats as "all projects".
+    /// - Parameter projectIds: Only these projects. Nil or empty means all of them.
     /// - Returns: The decoded ``OverviewProjectsResponse`` from the standard envelope.
     /// - Throws: ``APIClientError`` if the request fails or the server returns an error envelope.
     public func getOverviewProjects(projectIds: [String]? = nil) async throws -> OverviewProjectsResponse {
@@ -298,141 +285,6 @@ extension APIClient {
             path: "/overview/projects",
             queryItems: queryItems.isEmpty ? nil : queryItems
         )
-    }
-}
-
-// MARK: - Beads Endpoints
-
-extension APIClient {
-    /// Bead status filter options
-    public enum BeadStatusFilter: String {
-        case `default`
-        case open
-        case hooked
-        case inProgress = "in_progress"
-        case deferred
-        case closed
-        case all
-    }
-
-    /// List beads with filtering
-    public func getBeads(
-        status: BeadStatusFilter? = nil,
-        type: String? = nil,
-        limit: Int? = nil,
-        assignee: String? = nil,
-        sort: String? = nil,
-        order: String? = nil,
-        project: String? = nil
-    ) async throws -> [BeadInfo] {
-        var queryItems: [URLQueryItem] = []
-
-        if let status {
-            queryItems.append(URLQueryItem(name: "status", value: status.rawValue))
-        }
-        if let type {
-            queryItems.append(URLQueryItem(name: "type", value: type))
-        }
-        if let limit {
-            queryItems.append(URLQueryItem(name: "limit", value: String(limit)))
-        }
-        if let assignee {
-            queryItems.append(URLQueryItem(name: "assignee", value: assignee))
-        }
-        if let sort {
-            queryItems.append(URLQueryItem(name: "sort", value: sort))
-        }
-        if let order {
-            queryItems.append(URLQueryItem(name: "order", value: order))
-        }
-        if let project {
-            queryItems.append(URLQueryItem(name: "project", value: project))
-        }
-
-        return try await requestWithEnvelope(
-            .get,
-            path: "/beads",
-            queryItems: queryItems.isEmpty ? nil : queryItems
-        )
-    }
-
-    /// Get detailed information about a single bead.
-    /// Pass `project` to route the query to the correct project database.
-    public func getBeadDetail(id: String, project: String? = nil) async throws -> BeadDetail {
-        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        var queryItems: [URLQueryItem] = []
-        if let project {
-            queryItems.append(URLQueryItem(name: "project", value: project))
-        }
-        return try await requestWithEnvelope(.get, path: "/beads/\(encodedId)", queryItems: queryItems)
-    }
-
-    /// List available bead sources (projects with beads databases)
-    public func getBeadSources() async throws -> BeadSourcesResponse {
-        try await requestWithEnvelope(.get, path: "/beads/sources")
-    }
-
-    /// Update a bead's status
-    public func updateBeadStatus(id: String, status: String) async throws -> BeadUpdateResponse {
-        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let request = BeadStatusUpdateRequest(status: status)
-        return try await requestWithEnvelope(.patch, path: "/beads/\(encodedId)", body: request)
-    }
-
-    /// Assign a bead to an agent.
-    public func assignBead(id: String, assignee: String) async throws -> BeadUpdateResponse {
-        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let request = BeadAssignRequest(assignee: assignee)
-        return try await requestWithEnvelope(.patch, path: "/beads/\(encodedId)", body: request)
-    }
-
-    /// Get recently closed beads within a time window.
-    public func getRecentlyClosedBeads(hours: Int = 1) async throws -> [BeadInfo] {
-        let queryItems = [URLQueryItem(name: "hours", value: String(hours))]
-        return try await requestWithEnvelope(
-            .get,
-            path: "/beads/recent-closed",
-            queryItems: queryItems
-        )
-    }
-
-    /// Get the beads dependency graph for visualization.
-    public func getBeadsGraph() async throws -> BeadsGraphResponse {
-        try await requestWithEnvelope(.get, path: "/beads/graph")
-    }
-
-    /// Get the dependency graph scoped to a specific epic and its descendants.
-    public func getEpicGraph(epicId: String) async throws -> BeadsGraphResponse {
-        let queryItems = [URLQueryItem(name: "epicId", value: epicId)]
-        return try await requestWithEnvelope(.get, path: "/beads/graph", queryItems: queryItems)
-    }
-
-    /// Get children of an epic using the dependency graph.
-    public func getEpicChildren(epicId: String) async throws -> [BeadInfo] {
-        let encodedId = epicId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? epicId
-        return try await requestWithEnvelope(.get, path: "/beads/\(encodedId)/children")
-    }
-
-    /// List epics with server-computed progress using the dependency graph.
-    public func getEpicsWithProgress(status: String = "all", project: String? = nil) async throws -> [EpicWithProgressResponse] {
-        var queryItems = [URLQueryItem(name: "status", value: status)]
-        if let project {
-            queryItems.append(URLQueryItem(name: "project", value: project))
-        }
-        return try await requestWithEnvelope(
-            .get,
-            path: "/beads/epics-with-progress",
-            queryItems: queryItems
-        )
-    }
-}
-
-// MARK: - Dashboard Endpoints
-
-extension APIClient {
-    /// Fetch all dashboard data in a single request.
-    public func getDashboard() async throws -> DashboardResponse {
-        try await requestWithEnvelope(.get, path: "/dashboard")
     }
 }
 

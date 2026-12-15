@@ -96,20 +96,24 @@ final class RetryPolicyTests: XCTestCase {
 
 // MARK: - WebSocket Reconnection State Tests
 
+/// The default address could be a real server running on this Mac.
+private let nobodyListens = URL(string: "http://localhost:9/api")!
+
+@MainActor
 final class WebSocketReconnectionTests: XCTestCase {
     func testWebSocketClientInitialStateDisconnected() {
-        let client = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
+        let client = WebSocketClient(baseURL: nobodyListens)
         XCTAssertEqual(client.connectionStateSubject.value, .disconnected)
     }
 
     func testIntentionalDisconnectSetsDisconnected() {
-        let client = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
+        let client = WebSocketClient(baseURL: nobodyListens)
         client.disconnect()
         XCTAssertEqual(client.connectionStateSubject.value, .disconnected)
     }
 
     func testDisconnectIsIdempotent() {
-        let client = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
+        let client = WebSocketClient(baseURL: nobodyListens)
 
         client.disconnect()
         XCTAssertEqual(client.connectionStateSubject.value, .disconnected)
@@ -119,10 +123,7 @@ final class WebSocketReconnectionTests: XCTestCase {
     }
 
     func testConnectFromConnectingIsNoOp() {
-        let client = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
-        let cancellables = client.connectionStateSubject
-            .collect(2)
-            .first()
+        let client = WebSocketClient(baseURL: nobodyListens)
 
         // First connect changes state to connecting
         client.connect()
@@ -137,7 +138,7 @@ final class WebSocketReconnectionTests: XCTestCase {
     func testURLConversionHTTPToWS() {
         // Verify the client can be created with HTTP URL (internally converts to ws://)
         let client = WebSocketClient(
-            baseURL: URL(string: "http://localhost:4201/api")!,
+            baseURL: nobodyListens,
             apiKey: nil
         )
         XCTAssertNotNil(client)
@@ -214,93 +215,6 @@ final class WebSocketAuthHandshakeTests: XCTestCase {
 
         XCTAssertEqual(msg.type, "error")
         XCTAssertEqual(msg.code, "auth_timeout")
-    }
-}
-
-// MARK: - SSE Gap Recovery Tests
-
-final class SSEGapRecoveryTests: XCTestCase {
-    func testSSEEventWithSequenceId() {
-        let event = SSEEvent(type: "bead_update", data: "{\"id\":\"x\"}", id: "42")
-        XCTAssertEqual(event.id, "42")
-        XCTAssertEqual(event.type, "bead_update")
-    }
-
-    func testSSEEventWithNilId() {
-        let event = SSEEvent(type: "heartbeat", data: "", id: nil)
-        XCTAssertNil(event.id)
-    }
-
-    func testSSEEventSequenceIsParseable() {
-        let event = SSEEvent(type: "message", data: "{}", id: "100")
-        let seq = Int(event.id ?? "")
-        XCTAssertEqual(seq, 100)
-    }
-
-    func testSSEGapDetectionLogic() {
-        // Simulate SSE gap detection logic
-        var lastSSESequence = 10
-
-        let incomingSeq = 15 // Gap: expected 11, got 15
-        let hasGap = incomingSeq > lastSSESequence + 1 && lastSSESequence > 0
-        XCTAssertTrue(hasGap)
-
-        lastSSESequence = incomingSeq
-        XCTAssertEqual(lastSSESequence, 15)
-    }
-
-    func testNoGapWhenSequential() {
-        var lastSSESequence = 10
-        let incomingSeq = 11
-
-        let hasGap = incomingSeq > lastSSESequence + 1 && lastSSESequence > 0
-        XCTAssertFalse(hasGap)
-
-        lastSSESequence = incomingSeq
-        XCTAssertEqual(lastSSESequence, 11)
-    }
-
-    func testNoGapOnFirstMessage() {
-        let lastSSESequence = 0 // Initial state
-        let incomingSeq = 5
-
-        // Gap detection requires lastSSESequence > 0
-        let hasGap = incomingSeq > lastSSESequence + 1 && lastSSESequence > 0
-        XCTAssertFalse(hasGap)
-    }
-
-    func testSSEEventDecodePayload() {
-        let event = SSEEvent(
-            type: "agent_status",
-            data: "{\"agentId\":\"agent-1\",\"status\":\"active\"}",
-            id: "50"
-        )
-
-        struct AgentStatus: Decodable {
-            let agentId: String
-            let status: String
-        }
-
-        let decoded = event.decode(AgentStatus.self)
-        XCTAssertNotNil(decoded)
-        XCTAssertEqual(decoded?.agentId, "agent-1")
-        XCTAssertEqual(decoded?.status, "active")
-    }
-
-    func testSSEEventDecodeRejectsInvalidJSON() {
-        let event = SSEEvent(type: "test", data: "not valid json", id: nil)
-
-        struct TestPayload: Decodable { let field: String }
-
-        XCTAssertNil(event.decode(TestPayload.self))
-    }
-
-    func testSSEEventDecodeRejectsEmptyData() {
-        let event = SSEEvent(type: "test", data: "", id: nil)
-
-        struct TestPayload: Decodable { let field: String }
-
-        XCTAssertNil(event.decode(TestPayload.self))
     }
 }
 
@@ -502,13 +416,6 @@ final class StreamingEndToEndTests: XCTestCase {
             }
             .store(in: &cancellables)
 
-        // Simulate by directly accessing the subject
-        let wsMsg = WsServerMessage(
-            type: "stream_token",
-            streamId: "test-stream",
-            token: "Hello"
-        )
-
         // Since we can't easily inject messages into ChatWebSocketService
         // without a real WebSocket, test the publisher contract directly
         service.streamToken.send((streamId: "test-stream", token: "Hello"))
@@ -568,28 +475,20 @@ final class StreamingEndToEndTests: XCTestCase {
             .first()
             .sink { message in
                 XCTAssertEqual(message.id, "ws-msg-1")
-                XCTAssertEqual(message.from, "agent-1")
+                XCTAssertEqual(message.agentId, "agent-1")
                 XCTAssertEqual(message.body, "Test body")
                 expectation.fulfill()
             }
             .store(in: &cancellables)
 
-        let msg = Message(
+        service.incomingMessage.send(PersistentMessage(
             id: "ws-msg-1",
-            from: "agent-1",
-            to: "user",
-            subject: "Test",
+            agentId: "agent-1",
+            role: .agent,
             body: "Test body",
-            timestamp: "2026-02-14T00:00:00Z",
-            read: false,
-            priority: .normal,
-            type: .notification,
-            threadId: "t1",
-            replyTo: nil,
-            pinned: false,
-            isInfrastructure: false
-        )
-        service.incomingMessage.send(msg)
+            createdAt: "2026-02-14T00:00:00Z",
+            updatedAt: "2026-02-14T00:00:00Z"
+        ))
 
         wait(for: [expectation], timeout: 1.0)
     }

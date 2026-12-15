@@ -10,9 +10,6 @@ import Foundation
 /// Types of push notifications sent by the backend.
 public enum PushNotificationType: String, Codable, Sendable {
     case mail
-    case beadUpdate = "bead_update"
-    case beadHooked = "bead_hooked"
-    case beadCompleted = "bead_completed"
 }
 
 /// Parsed push notification payload from APNs userInfo dictionary.
@@ -21,7 +18,7 @@ public enum PushNotificationType: String, Codable, Sendable {
 /// ```json
 /// {
 ///   "aps": { "alert": { "title": "...", "body": "..." }, "sound": "default" },
-///   "type": "mail" | "bead_update" | "bead_hooked" | "bead_completed",
+///   "type": "mail",
 ///   "data": { ... type-specific payload ... }
 /// }
 /// ```
@@ -82,37 +79,6 @@ public struct MailNotificationData: Sendable {
     }
 }
 
-// MARK: - Bead Notification Payload
-
-/// Payload data for bead update push notifications.
-public struct BeadNotificationData: Sendable {
-    /// Bead ID
-    public let beadId: String
-    /// Bead title
-    public let title: String
-    /// Previous status (if status changed)
-    public let previousStatus: String?
-    /// Current status
-    public let currentStatus: String
-    /// Assignee (if applicable)
-    public let assignee: String?
-
-    /// Parse from push notification data dictionary.
-    public init?(data: [String: Any]) {
-        guard let beadId = data["beadId"] as? String,
-              let title = data["title"] as? String,
-              let currentStatus = data["status"] as? String else {
-            return nil
-        }
-
-        self.beadId = beadId
-        self.title = title
-        self.previousStatus = data["previousStatus"] as? String
-        self.currentStatus = currentStatus
-        self.assignee = data["assignee"] as? String
-    }
-}
-
 // MARK: - Convenience Extensions
 
 extension PushNotificationPayload {
@@ -120,11 +86,5 @@ extension PushNotificationPayload {
     public var mailData: MailNotificationData? {
         guard type == .mail else { return nil }
         return MailNotificationData(data: data)
-    }
-
-    /// Parse bead notification data if this is a bead notification.
-    public var beadData: BeadNotificationData? {
-        guard type == .beadUpdate || type == .beadHooked || type == .beadCompleted else { return nil }
-        return BeadNotificationData(data: data)
     }
 }

@@ -40,14 +40,21 @@ final class MissionControlViewModelTests: XCTestCase {
             [
                 "projectId": "p\(idx)",
                 "name": name,
-                "activeEpic": [
-                    "id": "e\(idx)", "title": "Epic \(name)",
-                    "completionPercent": 40, "closedChildren": 2, "totalChildren": 5
-                ] as [String: Any],
-                "epicsRemaining": 1,
-                "openBeadsRemaining": 3,
+                "completionPercent": 40,
+                "tasksTodo": 3,
+                "tasksInProgress": 1,
                 "agents": [["id": "a\(idx)", "status": "working"] as [String: Any]],
-                "status": "on_track"
+                "agentCount": 1,
+                "status": "on_track",
+                "activeTasks": [
+                    [
+                        "id": "T-\(idx + 1)", "title": "Task \(name)",
+                        "completionPercent": 40, "subtasksDone": 2, "subtasksTotal": 5,
+                        "agents": [["id": "a\(idx)", "status": "working"] as [String: Any]],
+                        "activityLevel": 0.5, "status": "on_track"
+                    ] as [String: Any]
+                ],
+                "activityLevel": 0.4
             ]
         }
         return [
@@ -56,8 +63,8 @@ final class MissionControlViewModelTests: XCTestCase {
                 "projects": projects,
                 "totals": [
                     "projects": projectNames.count, "agentsActive": projectNames.count,
-                    "epicsRemaining": projectNames.count, "openBeadsRemaining": projectNames.count * 3,
-                    "blocked": 0, "needsInput": 0, "portfolioCompletionPercent": 40
+                    "tasksTodo": projectNames.count * 3, "tasksInProgress": projectNames.count,
+                    "blocked": 0, "needsInput": 0, "completionPercent": 40
                 ] as [String: Any]
             ] as [String: Any],
             "timestamp": "2026-07-01T00:00:00.000Z"

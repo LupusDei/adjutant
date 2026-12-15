@@ -15,10 +15,10 @@ import ActivityKit
 import WidgetKit
 #endif
 
-/// Manages background task scheduling and execution for app refresh and mail checking.
+/// Manages background task scheduling and execution.
 ///
 /// Uses iOS BGTaskScheduler to register and handle:
-/// - App refresh tasks (periodic mail and status checks)
+/// - App refresh tasks (keeping the Live Activity and the widget current)
 /// - Background processing tasks (heavier sync operations)
 ///
 /// Call `scheduleAppRefresh()` when the app enters background to ensure
@@ -60,7 +60,8 @@ public final class BackgroundTaskService: ObservableObject {
 
     // MARK: - Initialization
 
-    private init() {
+    /// The app uses `shared`; tests make their own.
+    init() {
         loadLastRefreshDate()
     }
 
@@ -186,8 +187,7 @@ public final class BackgroundTaskService: ObservableObject {
 
     // MARK: - Refresh Operations
 
-    /// Performs a quick refresh: checks mail, beads, and updates unread count.
-    /// Also triggers voice announcements for any status changes.
+    /// Brings the Live Activity and the widget up to date.
     /// - Returns: True if refresh completed successfully
     private func performRefresh() async -> Bool {
         guard NetworkMonitor.shared.isConnected else {
@@ -196,17 +196,9 @@ public final class BackgroundTaskService: ObservableObject {
         }
 
         do {
-            // Check mail and update unread count
-            let unreadCount = try await checkMail()
-            AppState.shared.updateUnreadMailCount(unreadCount)
-
-            // Poll beads for status changes (triggers voice announcements)
-            await BeadStatusMonitor.shared.pollNow()
-
-            // Update Live Activity with latest data
-            if #available(iOS 16.1, *) {
-                await updateLiveActivityFromBackground()
-            }
+            #if os(iOS)
+            try await LiveActivityService.shared.refresh()
+            #endif
 
             // Record successful refresh
             lastRefreshDate = Date()
@@ -218,7 +210,7 @@ public final class BackgroundTaskService: ObservableObject {
             WidgetCenter.shared.reloadTimelines(ofKind: "AdjutantWidget")
             #endif
 
-            print("[BackgroundTaskService] Refresh complete - \(unreadCount) unread messages")
+            print("[BackgroundTaskService] Refresh complete")
             return true
         } catch {
             print("[BackgroundTaskService] Refresh failed: \(error.localizedDescription)")
@@ -227,7 +219,7 @@ public final class BackgroundTaskService: ObservableObject {
         }
     }
 
-    /// Performs a full sync: mail check, status refresh, and voice availability.
+    /// Checks voice availability and reloads the widget.
     /// - Returns: True if sync completed successfully
     private func performFullSync() async -> Bool {
         guard NetworkMonitor.shared.isConnected else {
@@ -235,91 +227,20 @@ public final class BackgroundTaskService: ObservableObject {
             return false
         }
 
-        var allSuccess = true
-
-        // Check mail
-        do {
-            let unreadCount = try await checkMail()
-            AppState.shared.updateUnreadMailCount(unreadCount)
-        } catch {
-            print("[BackgroundTaskService] Mail check failed: \(error.localizedDescription)")
-            lastError = error
-            allSuccess = false
-        }
-
-        // Check voice availability
         await AppState.shared.checkVoiceAvailability()
 
-        if allSuccess {
-            lastRefreshDate = Date()
-            successfulRefreshCount += 1
-            saveLastRefreshDate()
-        }
+        lastRefreshDate = Date()
+        successfulRefreshCount += 1
+        saveLastRefreshDate()
 
         // Reload widget timelines
         #if os(iOS)
         WidgetCenter.shared.reloadTimelines(ofKind: "AdjutantWidget")
         #endif
 
-        print("[BackgroundTaskService] Full sync complete (success: \(allSuccess))")
-        return allSuccess
+        print("[BackgroundTaskService] Full sync complete")
+        return true
     }
-
-    /// Returns the current unread message count.
-    /// Mail endpoint removed — uses cached count.
-    private func checkMail() async throws -> Int {
-        return AppState.shared.unreadMailCount
-    }
-
-    // MARK: - Live Activity Update
-
-    #if os(iOS)
-    /// Updates the Live Activity with the latest data from cached sources.
-    @available(iOS 16.1, *)
-    private func updateLiveActivityFromBackground() async {
-        let dataSync = DataSyncService.shared
-        let appState = AppState.shared
-
-        // Build agent summaries from cached crew
-        let activeAgents: [AgentSummary] = dataSync.crew
-            .filter { $0.status != .offline }
-            .prefix(4)
-            .map { member in
-                let statusStr: String
-                switch member.status {
-                case .working: statusStr = "working"
-                case .blocked: statusStr = "blocked"
-                case .stuck: statusStr = "blocked"
-                case .idle: statusStr = "idle"
-                case .offline: statusStr = "idle"
-                }
-                return AgentSummary(name: member.name, status: statusStr)
-            }
-
-        // Build bead summaries from cached beads
-        let inProgressBeads = dataSync.beads
-            .filter { $0.status == "in_progress" }
-            .prefix(5)
-            .map { bead in
-                BeadSummary(
-                    id: bead.id,
-                    title: bead.title,
-                    assignee: bead.assignee?.components(separatedBy: "/").last
-                )
-            }
-
-        let state = LiveActivityService.createState(
-            unreadMessageCount: appState.unreadMailCount,
-            activeAgents: Array(activeAgents),
-            beadsInProgress: Array(inProgressBeads)
-        )
-
-        await LiveActivityService.shared.syncActivity(
-            townName: "Adjutant",
-            state: state
-        )
-    }
-    #endif
 
     // MARK: - Persistence
 

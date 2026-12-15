@@ -18,11 +18,11 @@ struct TimelineAction {
 
 /// Maps timeline events to navigation destinations for deep linking.
 /// Used by context menus and tap actions on timeline rows to navigate
-/// to the relevant detail view (agent, bead, proposal, etc.).
+/// to the relevant detail view (agent, task, proposal, etc.).
 struct TimelineNavigationResolver {
 
     /// Returns all available navigation actions for a timeline event.
-    /// Multiple actions are possible — e.g., "View Agent" + "Open Chat" + "View Bead".
+    /// Multiple actions are possible — e.g., "View Agent" + "Open Chat" + "View Task".
     static func actions(for event: TimelineEvent) -> [TimelineAction] {
         var result: [TimelineAction] = []
 
@@ -58,13 +58,9 @@ struct TimelineNavigationResolver {
                 ))
             }
 
-        case "bead_updated", "bead_closed":
-            if let beadId = event.beadId, !beadId.isEmpty {
-                result.append(TimelineAction(
-                    label: "View Bead \(beadId)",
-                    icon: "circle.grid.3x3",
-                    route: .beadDetail(id: beadId)
-                ))
+        case "task_created", "task_updated", "task_completed", "task_deleted":
+            if let taskId = event.openableTaskId {
+                result.append(viewTask(taskId))
             }
             if !event.agentId.isEmpty {
                 result.append(TimelineAction(
@@ -102,32 +98,17 @@ struct TimelineNavigationResolver {
             break
         }
 
-        // Secondary: any event with a beadId gets a "View Bead" option (if not already added)
-        if let beadId = event.beadId, !beadId.isEmpty,
-           !result.contains(where: { if case .beadDetail = $0.route { return true }; return false }) {
-            result.append(TimelineAction(
-                label: "View Bead \(beadId)",
-                icon: "circle.grid.3x3",
-                route: .beadDetail(id: beadId)
-            ))
+        // Secondary: any event about a task gets a "View Task" option (if not already added)
+        if let taskId = event.openableTaskId,
+           !result.contains(where: { if case .taskDetail = $0.route { return true }; return false }) {
+            result.append(viewTask(taskId))
         }
 
         return result
     }
 
-    /// Legacy single-route resolution (used by bead link tap).
-    static func resolve(_ event: TimelineEvent) -> AppRoute? {
-        actions(for: event).first?.route
-    }
-
-    /// Legacy label (used by older callsites).
-    static func actionLabel(_ event: TimelineEvent) -> String? {
-        actions(for: event).first?.label
-    }
-
-    /// Legacy icon (used by older callsites).
-    static func actionIcon(_ event: TimelineEvent) -> String? {
-        actions(for: event).first?.icon
+    private static func viewTask(_ id: String) -> TimelineAction {
+        TimelineAction(label: "View Task \(id)", icon: "checklist", route: .taskDetail(id: id))
     }
 
     private static func formatName(_ agentId: String) -> String {

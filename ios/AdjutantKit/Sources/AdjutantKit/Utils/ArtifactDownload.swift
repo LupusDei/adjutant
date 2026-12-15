@@ -1,6 +1,6 @@
 import Foundation
 
-/// Download/save helpers for Artifacts (epic adj-j7az6, Phase 4 / US4 — .4.4).
+/// Download/save helpers for Artifacts (adj-j7az6).
 ///
 /// This is the CRITICAL mobile download requirement: produce a filesystem-safe
 /// `<title>.html` filename and write the composed, self-contained document to a file the

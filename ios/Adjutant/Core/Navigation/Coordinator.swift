@@ -32,10 +32,9 @@ enum AppRoute: Hashable {
     // Tab routes
     case overview
     case chat
-    case epics
     case crew
     case projects
-    case beads
+    case tasks
     case proposals
     case timeline
     case settings
@@ -43,8 +42,7 @@ enum AppRoute: Hashable {
     // Detail routes
     case agentDetail(member: CrewMember)
     case agentDetailById(id: String)
-    case beadDetail(id: String)
-    case epicDetail(id: String)
+    case taskDetail(id: String)
     case proposalDetail(id: String)
     // Read-as-page in-app browser for a proposal's HTML (adj-200, Path D / US4)
     case proposalWebView(id: String)
@@ -68,7 +66,7 @@ enum AppRoute: Hashable {
 enum AppTab: Int, CaseIterable, Identifiable {
     case overview
     case chat
-    case beads
+    case tasks
     case timeline
     case crew
     case projects
@@ -83,7 +81,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .chat: return "CHAT"
         case .crew: return "AGENTS"
         case .projects: return "PROJECTS"
-        case .beads: return "BEADS"
+        case .tasks: return "TASKS"
         case .timeline: return "TIMELINE"
         case .proposals: return "PROPOSE"
         case .settings: return "SETTINGS"
@@ -96,7 +94,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .chat: return "message"
         case .crew: return "person.3"
         case .projects: return "folder"
-        case .beads: return "circle.grid.3x3"
+        case .tasks: return "checklist"
         case .timeline: return "clock.arrow.circlepath"
         case .proposals: return "lightbulb"
         case .settings: return "gearshape"

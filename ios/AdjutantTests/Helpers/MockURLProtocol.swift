@@ -17,8 +17,15 @@ final class MockURLProtocol: URLProtocol {
     }
 
     override func startLoading() {
+        // A view model that polls can send a request after its test has ended and cleared the
+        // handler. Only that request may fail: ending the process takes the next tests with it.
         guard let handler = MockURLProtocol.mockHandler else {
-            fatalError("MockURLProtocol.mockHandler not set")
+            client?.urlProtocol(self, didFailWithError: NSError(
+                domain: "MockURLProtocol",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "MockURLProtocol.mockHandler is not set"]
+            ))
+            return
         }
 
         do {

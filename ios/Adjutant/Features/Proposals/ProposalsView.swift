@@ -34,9 +34,6 @@ struct ProposalsView: View {
             }
         }
         .background(theme.background.screen)
-        #if os(iOS)
-        .navigationBarHidden(true)
-        #endif
         .onAppear {
             viewModel.onAppear()
         }

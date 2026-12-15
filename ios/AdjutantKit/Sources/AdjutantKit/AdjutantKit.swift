@@ -30,7 +30,7 @@
 /// - ``Message``: Mail message
 /// - ``CrewMember``: Agent/crew member
 /// - ``SystemStatus``: System status
-/// - ``BeadInfo``: Issue/task
+/// - ``TaskItem``: Task
 ///
 /// ## Error Handling
 ///

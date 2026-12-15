@@ -32,7 +32,7 @@ final class SwarmOverviewViewModel: ObservableObject {
     /// Brief confirmation text shown after a successful broadcast
     @Published var broadcastResult: String?
 
-    /// Recent timeline events for the overview (replaces epics — adj-156)
+    /// Recent timeline events for the overview
     @Published var timelineEvents: [TimelineEvent] = []
 
     /// Open questions scoped to the current project (adj-181.20).

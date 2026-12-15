@@ -43,14 +43,6 @@ final class SwarmOverviewViewModelTests: XCTestCase {
             "data": [
                 "projects": [],
                 "agents": [],
-                "beads": [
-                    "inProgress": [],
-                    "recentlyClosed": []
-                ],
-                "epics": [
-                    "inProgress": [],
-                    "recentlyCompleted": []
-                ],
                 "unreadMessages": []
             ] as [String: Any],
             "timestamp": "2026-06-01T00:00:00.000Z"
@@ -74,7 +66,7 @@ final class SwarmOverviewViewModelTests: XCTestCase {
     private func questionsEnvelope(_ items: [[String: Any]]) -> Any {
         [
             "success": true,
-            "data": items,
+            "data": ["questions": items, "total": items.count] as [String: Any],
             "timestamp": "2026-06-01T00:00:00.000Z"
         ] as [String: Any]
     }

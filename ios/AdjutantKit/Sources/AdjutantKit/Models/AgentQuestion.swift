@@ -95,8 +95,8 @@ public struct AgentQuestion: Codable, Identifiable, Hashable, Sendable {
     /// The member id of whoever answered (typically `"user"`).
     public let answeredBy: String?
 
-    /// Optional link to a bead this question relates to.
-    public let beadId: String?
+    /// The task this question is about, if any.
+    public let taskId: String?
 
     /// The DM conversation the question was mirrored into.
     public let conversationId: String?
@@ -121,7 +121,7 @@ public struct AgentQuestion: Codable, Identifiable, Hashable, Sendable {
         answerBody: String? = nil,
         chosenOption: String? = nil,
         answeredBy: String? = nil,
-        beadId: String? = nil,
+        taskId: String? = nil,
         conversationId: String? = nil,
         answeredAt: String? = nil
     ) {
@@ -139,7 +139,7 @@ public struct AgentQuestion: Codable, Identifiable, Hashable, Sendable {
         self.answerBody = answerBody
         self.chosenOption = chosenOption
         self.answeredBy = answeredBy
-        self.beadId = beadId
+        self.taskId = taskId
         self.conversationId = conversationId
         self.answeredAt = answeredAt
     }

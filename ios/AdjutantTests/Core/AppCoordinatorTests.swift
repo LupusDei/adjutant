@@ -1,11 +1,11 @@
 import XCTest
-import SwiftUI
 import AdjutantKit
 @testable import AdjutantUI
 
 @MainActor
 final class AppCoordinatorTests: XCTestCase {
-    var coordinator: AppCoordinator!
+
+    private var coordinator: AppCoordinator!
 
     override func setUp() async throws {
         coordinator = AppCoordinator()
@@ -15,228 +15,178 @@ final class AppCoordinatorTests: XCTestCase {
         coordinator = nil
     }
 
-    // MARK: - Initial State Tests
-
-    func testInitialState() {
-        XCTAssertEqual(coordinator.selectedTab, .dashboard)
+    func testStartsOnTheOverview() {
+        XCTAssertEqual(coordinator.selectedTab, .overview)
         XCTAssertTrue(coordinator.path.isEmpty)
         XCTAssertNil(coordinator.presentedSheet)
         XCTAssertNil(coordinator.presentedAlert)
     }
 
-    // MARK: - Tab Navigation Tests
+    // MARK: - Tabs
 
-    func testSelectTab() {
-        coordinator.selectTab(.mail)
-
-        XCTAssertEqual(coordinator.selectedTab, .mail)
+    func testATabRouteSelectsItsTab() {
+        let routes: [(AppRoute, AppTab)] = [
+            (.chat, .chat), (.crew, .crew), (.projects, .projects), (.tasks, .tasks),
+            (.timeline, .timeline), (.proposals, .proposals), (.settings, .settings), (.overview, .overview),
+        ]
+        for (route, tab) in routes {
+            coordinator.navigate(to: route)
+            XCTAssertEqual(coordinator.selectedTab, tab)
+            XCTAssertTrue(coordinator.path.isEmpty)
+        }
     }
 
-    func testNavigateToTabRoute() {
-        coordinator.navigate(to: .mail)
+    func testEachTabKeepsItsPath() {
+        coordinator.selectTab(.tasks)
+        coordinator.navigate(to: .taskDetail(id: "T-1"))
 
-        XCTAssertEqual(coordinator.selectedTab, .mail)
-    }
-
-    func testTabPathsArePreserved() {
-        // Navigate to mail and push a detail
-        coordinator.selectTab(.mail)
-        coordinator.navigate(to: .mailDetail(id: "test-1"))
-
-        XCTAssertFalse(coordinator.path.isEmpty)
-
-        // Switch to another tab
         coordinator.selectTab(.crew)
-
         XCTAssertTrue(coordinator.path.isEmpty)
 
-        // Switch back to mail
-        coordinator.selectTab(.mail)
-
-        XCTAssertFalse(coordinator.path.isEmpty)
+        coordinator.selectTab(.tasks)
+        XCTAssertEqual(coordinator.path.count, 1)
     }
 
-    // MARK: - Detail Navigation Tests
+    /// The server is changed in Settings. What is open elsewhere came from the old one.
+    func testClosingPagesLeavesTheGivenTabAlone() {
+        coordinator.navigate(to: .openQuestions)
+        coordinator.selectTab(.tasks)
+        coordinator.navigate(to: .taskDetail(id: "T-1"))
+        coordinator.selectTab(.settings)
+        coordinator.navigate(to: .themeSettings)
 
-    func testNavigateToMailDetail() {
-        let initialCount = coordinator.path.count
-        coordinator.navigate(to: .mailDetail(id: "test-123"))
+        coordinator.closePages(exceptIn: .settings)
 
-        XCTAssertEqual(coordinator.path.count, initialCount + 1)
-    }
-
-    func testNavigateToBeadDetail() {
-        let initialCount = coordinator.path.count
-        coordinator.navigate(to: .beadDetail(id: "bead-456"))
-
-        XCTAssertEqual(coordinator.path.count, initialCount + 1)
-    }
-
-    func testNavigateToAgentDetail() {
-        let initialCount = coordinator.path.count
-        let member = CrewMember(id: "agent-1", name: "Agent 1", type: .agent, status: .idle)
-        coordinator.navigate(to: .agentDetail(member: member))
-
-        XCTAssertEqual(coordinator.path.count, initialCount + 1)
-    }
-
-    // MARK: - Pop Navigation Tests
-
-    func testPopToRoot() {
-        coordinator.navigate(to: .mailDetail(id: "test-1"))
-        coordinator.navigate(to: .mailDetail(id: "test-2"))
-
-        XCTAssertFalse(coordinator.path.isEmpty)
-
-        coordinator.popToRoot()
-
+        XCTAssertEqual(coordinator.selectedTab, .settings)
+        XCTAssertEqual(coordinator.path.count, 1)
+        coordinator.selectTab(.tasks)
         XCTAssertTrue(coordinator.path.isEmpty)
+        coordinator.selectTab(.overview)
+        XCTAssertTrue(coordinator.path.isEmpty)
+    }
+
+    // MARK: - Pushing and popping
+
+    func testDetailsOpenInTheCurrentTab() {
+        let raynor = CrewMember(id: "raynor", name: "raynor", type: .agent, status: .idle)
+        coordinator.navigate(to: .taskDetail(id: "T-1"))
+        coordinator.navigate(to: .agentDetail(member: raynor))
+
+        XCTAssertEqual(coordinator.selectedTab, .overview)
+        XCTAssertEqual(coordinator.path.count, 2)
     }
 
     func testPop() {
-        coordinator.navigate(to: .mailDetail(id: "test-1"))
-        coordinator.navigate(to: .mailDetail(id: "test-2"))
+        coordinator.navigate(to: .taskDetail(id: "T-1"))
+        coordinator.navigate(to: .taskDetail(id: "T-2"))
 
-        let countBefore = coordinator.path.count
         coordinator.pop()
+        XCTAssertEqual(coordinator.path.count, 1)
 
-        XCTAssertEqual(coordinator.path.count, countBefore - 1)
-    }
-
-    func testPopOnEmptyPathDoesNothing() {
+        coordinator.popToRoot()
         XCTAssertTrue(coordinator.path.isEmpty)
 
         coordinator.pop()
-
         XCTAssertTrue(coordinator.path.isEmpty)
     }
 
-    // MARK: - Navigate Replacing Path Tests
+    func testReplacingThePathLeavesOnlyTheNewScreen() {
+        coordinator.navigate(to: .taskDetail(id: "T-1"))
+        coordinator.navigate(to: .taskDetail(id: "T-2"))
 
-    func testNavigateReplacingPathClearsStaleEntries() {
-        // Simulate stale path accumulation (dismiss() not syncing)
-        coordinator.selectTab(.beads)
-        coordinator.navigate(to: .beadDetail(id: "bead-1"))
-        coordinator.navigate(to: .beadDetail(id: "bead-2"))
-
-        XCTAssertEqual(coordinator.path.count, 2)
-
-        // navigateReplacingPath should replace entire path with single entry
-        coordinator.navigateReplacingPath(to: .beadDetail(id: "bead-3"))
+        coordinator.navigateReplacingPath(to: .taskDetail(id: "T-3"))
 
         XCTAssertEqual(coordinator.path.count, 1)
     }
 
-    func testNavigateReplacingPathFromEmptyPath() {
-        coordinator.selectTab(.beads)
-        XCTAssertTrue(coordinator.path.isEmpty)
+    // MARK: - Sheets and alerts
 
-        coordinator.navigateReplacingPath(to: .beadDetail(id: "bead-1"))
+    func testSheetComesAndGoes() {
+        coordinator.presentSheet(.qrCode(url: "http://example.test"))
+        XCTAssertEqual(coordinator.presentedSheet?.id, "qrCode-http://example.test")
 
-        XCTAssertEqual(coordinator.path.count, 1)
-    }
-
-    // MARK: - Sheet Presentation Tests
-
-    func testPresentSheet() {
-        coordinator.presentSheet(.mailCompose(replyTo: nil))
-
-        XCTAssertNotNil(coordinator.presentedSheet)
-    }
-
-    func testDismissSheet() {
-        coordinator.presentSheet(.mailCompose(replyTo: nil))
         coordinator.dismissSheet()
-
         XCTAssertNil(coordinator.presentedSheet)
     }
 
-    func testNavigateToMailComposePresentsSheet() {
-        coordinator.navigate(to: .mailCompose(replyTo: "test-id"))
-
-        XCTAssertNotNil(coordinator.presentedSheet)
-    }
-
-    // MARK: - Alert Presentation Tests
-
-    func testPresentAlert() {
-        coordinator.presentAlert(.error(title: "Error", message: "Something went wrong"))
-
+    func testAlertComesAndGoes() {
+        coordinator.presentAlert(.error(title: "Not sent", message: "The server is unreachable."))
         XCTAssertNotNil(coordinator.presentedAlert)
-    }
 
-    func testDismissAlert() {
-        coordinator.presentAlert(.error(title: "Error", message: "Something went wrong"))
         coordinator.dismissAlert()
-
         XCTAssertNil(coordinator.presentedAlert)
     }
 
-    // MARK: - Deep Link Tests
+    // MARK: - Links
 
-    func testHandleMailDeepLink() {
-        let url = URL(string: "adjutant://mail?id=msg-123")!
-
-        let handled = coordinator.handleDeepLink(url)
-
-        XCTAssertTrue(handled)
-        XCTAssertEqual(coordinator.selectedTab, .mail)
+    private func open(_ link: String) -> Bool {
+        coordinator.handleDeepLink(URL(string: link)!)
     }
 
-    func testHandleBeadsDeepLink() {
-        let url = URL(string: "adjutant://beads?id=bead-456")!
+    func testALinkToATaskOpensIt() {
+        XCTAssertTrue(open("adjutant://tasks?id=T-7"))
 
-        let handled = coordinator.handleDeepLink(url)
-
-        XCTAssertTrue(handled)
-        XCTAssertEqual(coordinator.selectedTab, .beads)
+        XCTAssertEqual(coordinator.selectedTab, .tasks)
+        XCTAssertEqual(coordinator.path.count, 1)
     }
 
-    func testHandleSettingsDeepLink() {
-        let url = URL(string: "adjutant://settings")!
+    func testALinkToTasksOpensTheList() {
+        XCTAssertTrue(open("adjutant://tasks"))
 
-        let handled = coordinator.handleDeepLink(url)
-
-        XCTAssertTrue(handled)
-        XCTAssertEqual(coordinator.selectedTab, .settings)
+        XCTAssertEqual(coordinator.selectedTab, .tasks)
+        XCTAssertTrue(coordinator.path.isEmpty)
     }
 
-    func testInvalidDeepLinkReturnsfalse() {
-        let url = URL(string: "other://invalid")!
+    func testALinkToAnAgentOpensTheirChat() {
+        XCTAssertTrue(open("adjutant://chat?agent=raynor"))
 
-        let handled = coordinator.handleDeepLink(url)
-
-        XCTAssertFalse(handled)
+        XCTAssertEqual(coordinator.selectedTab, .chat)
+        XCTAssertEqual(coordinator.pendingChatAgentId, "raynor")
     }
 
-    func testUnknownHostReturnsfalse() {
-        let url = URL(string: "adjutant://unknown")!
+    func testALinkToQuestionsOpensThemOnTheOverview() {
+        XCTAssertTrue(open("adjutant://questions"))
 
-        let handled = coordinator.handleDeepLink(url)
+        XCTAssertEqual(coordinator.selectedTab, .overview)
+        XCTAssertEqual(coordinator.path.count, 1)
+    }
 
-        XCTAssertFalse(handled)
+    func testOtherLinksAreRefused() {
+        XCTAssertFalse(open("other://tasks"))
+        XCTAssertFalse(open("adjutant://unknown"))
+
+        XCTAssertEqual(coordinator.selectedTab, .overview)
+    }
+
+    // MARK: - Notifications
+
+    func testATappedTaskNotificationOpensTheTask() async {
+        coordinator.start()
+        coordinator.selectTab(.tasks)
+        coordinator.navigate(to: .taskDetail(id: "T-1"))
+        coordinator.selectTab(.settings)
+
+        NotificationCenter.default.post(name: .navigateToTask, object: nil, userInfo: ["taskId": "T-2"])
+        await waitUntil { self.coordinator.selectedTab == .tasks }
+
+        XCTAssertEqual(coordinator.selectedTab, .tasks)
+        XCTAssertEqual(coordinator.path.count, 1, "The task replaces what the tab showed")
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<100 where !condition() {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 }
 
-// MARK: - AppTab Tests
+// MARK: - Tabs
 
 final class AppTabTests: XCTestCase {
-    func testAllTabsHaveTitles() {
-        for tab in AppTab.allCases {
-            XCTAssertFalse(tab.title.isEmpty, "\(tab) should have a title")
-        }
-    }
 
-    func testAllTabsHaveSystemImages() {
-        for tab in AppTab.allCases {
-            XCTAssertFalse(tab.systemImage.isEmpty, "\(tab) should have a system image")
-        }
-    }
-
-    func testTabIdentifiable() {
-        let tabs = AppTab.allCases
-        let uniqueIds = Set(tabs.map(\.id))
-
-        XCTAssertEqual(uniqueIds.count, tabs.count, "All tabs should have unique IDs")
+    func testEveryTabHasItsOwnTitleAndImage() {
+        XCTAssertEqual(Set(AppTab.allCases.map(\.title)).count, AppTab.allCases.count)
+        XCTAssertEqual(Set(AppTab.allCases.map(\.systemImage)).count, AppTab.allCases.count)
+        XCTAssertEqual(Set(AppTab.allCases.map(\.id)).count, AppTab.allCases.count)
     }
 }

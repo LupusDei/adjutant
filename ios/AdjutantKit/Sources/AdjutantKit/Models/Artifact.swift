@@ -1,7 +1,7 @@
 import Foundation
 
 /// A global/personal **Artifact** — a self-contained, standalone HTML page decoupled
-/// from proposals and beads (epic adj-j7az6). One fleet-wide library owned by the
+/// from proposals and tasks (adj-j7az6). One fleet-wide library owned by the
 /// Commander; there is NO project scoping.
 ///
 /// Field shapes mirror the backend `Artifact` type (`backend/src/types/artifacts.ts`,

@@ -30,17 +30,8 @@ final class AgentListViewModel: BaseViewModel {
     /// Count of agents per status (computed from allCrewMembers, ignoring filters)
     @Published private(set) var statusCounts: [CrewMemberStatus: Int] = [:]
 
-    /// Beads in progress grouped by assignee name
-    @Published private(set) var beadsInProgressByAgent: [String: Int] = [:]
-
-    /// Current in-progress bead ID per agent name
-    @Published private(set) var currentBeadByAgent: [String: String] = [:]
-
-    /// Total bead count (all statuses) per agent name
-    @Published private(set) var totalBeadsByAgent: [String: Int] = [:]
-
-    /// Total beads in progress across all agents
-    @Published private(set) var totalBeadsInProgress: Int = 0
+    /// Who is working on what
+    @Published private(set) var workload = TaskWorkload()
 
     /// All personas from the API
     @Published private(set) var personas: [Persona] = []
@@ -81,32 +72,22 @@ final class AgentListViewModel: BaseViewModel {
         self.apiClient = apiClient ?? AppState.shared.apiClient
         super.init()
         setupDataSyncObserver()
-        loadFromCache()
     }
 
-    /// Loads cached crew for immediate display
-    private func loadFromCache() {
-        let cached = ResponseCache.shared.crewMembers
-        if !cached.isEmpty {
-            allCrewMembers = cached
-            applyFilters()
-        }
-    }
-
-    /// Sets up observation of DataSyncService crew updates
+    /// Follows the agents and tasks as they change
     private func setupDataSyncObserver() {
         dataSync.$crew
             .receive(on: DispatchQueue.main)
             .sink { [weak self] newCrew in
-                guard let self = self, !newCrew.isEmpty else { return }
+                guard let self else { return }
                 self.allCrewMembers = newCrew
                 self.applyFilters()
             }
             .store(in: &cancellables)
-    }
 
-    deinit {
-        // Cleanup handled by cancellables
+        dataSync.tasksChanged
+            .sink { [weak self] in Task { await self?.loadWorkload() } }
+            .store(in: &cancellables)
     }
 
     // MARK: - Lifecycle
@@ -115,7 +96,7 @@ final class AgentListViewModel: BaseViewModel {
         super.onAppear()
         dataSync.subscribeCrew()
         Task {
-            await fetchBeadCounts()
+            await loadWorkload()
             await fetchPersonas()
         }
     }
@@ -131,7 +112,7 @@ final class AgentListViewModel: BaseViewModel {
         await performAsync(showLoading: allCrewMembers.isEmpty) {
             await self.dataSync.refreshCrew()
         }
-        await fetchBeadCounts()
+        await loadWorkload()
         await fetchPersonas()
     }
 
@@ -146,49 +127,10 @@ final class AgentListViewModel: BaseViewModel {
         }
     }
 
-    /// Fetches bead data for agent context display
-    private func fetchBeadCounts() async {
-        do {
-            // Fetch in-progress beads for workload summary
-            let inProgressBeads = try await apiClient.getBeads(status: .inProgress)
-            var ipCounts: [String: Int] = [:]
-            var currentBead: [String: String] = [:]
-            for bead in inProgressBeads {
-                if let assignee = bead.assignee, !assignee.isEmpty {
-                    let name = assignee.components(separatedBy: "/").last ?? assignee
-                    ipCounts[name, default: 0] += 1
-                    // Use the first in-progress bead as the "current" bead
-                    if currentBead[name] == nil {
-                        currentBead[name] = bead.id
-                    }
-                }
-            }
-            beadsInProgressByAgent = ipCounts
-            currentBeadByAgent = currentBead
-            totalBeadsInProgress = inProgressBeads.count
-
-            // Fetch all open beads for total counts per agent
-            let allBeads = try await apiClient.getBeads()
-            var totals: [String: Int] = [:]
-            for bead in allBeads {
-                if let assignee = bead.assignee, !assignee.isEmpty {
-                    let name = assignee.components(separatedBy: "/").last ?? assignee
-                    totals[name, default: 0] += 1
-                }
-            }
-            totalBeadsByAgent = totals
-        } catch {
-            // Non-critical: silently fail, leave counts at zero
-            print("[AgentListViewModel] Bead fetch failed: \(error.localizedDescription)")
-        }
-    }
-
-    /// Gets bead context for a specific agent
-    func beadContext(for member: CrewMember) -> AgentBeadContext {
-        AgentBeadContext(
-            assignedCount: totalBeadsByAgent[member.name] ?? 0,
-            currentBeadId: currentBeadByAgent[member.name]
-        )
+    /// Loads who is working on what. The list is useful without it, so a failure is silent.
+    private func loadWorkload() async {
+        guard let openTasks = try? await apiClient.listTasks() else { return }
+        workload = TaskWorkload(openTasks: openTasks)
     }
 
     // MARK: - Filtering

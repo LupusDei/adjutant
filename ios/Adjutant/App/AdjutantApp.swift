@@ -19,7 +19,6 @@ struct AdjutantApp: App {
         }
         .onChange(of: scenePhase) { _, newPhase in
             BackgroundTaskService.shared.handleScenePhaseChange(to: newPhase)
-            BeadStatusMonitor.shared.handleScenePhaseChange(to: newPhase)
 
             // Manage SSE connection based on app lifecycle.
             // start() is deferred to here (post first render) to avoid blocking launch.

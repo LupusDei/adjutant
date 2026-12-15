@@ -70,6 +70,7 @@ public final class LiveActivityService: ObservableObject {
         guard !isConfigured else { return }
         isConfigured = true
         checkSupport()
+        resumeExistingActivity()
         observeActivityState()
     }
 
@@ -81,6 +82,18 @@ public final class LiveActivityService: ObservableObject {
     }
 
     // MARK: - Activity Lifecycle
+
+    /// Shows how things stand now. Starts the activity if there is none, which iOS only
+    /// allows while the app is open.
+    public func refresh() async throws {
+        configure()
+        guard isSupported else { return }
+        let glance = try await AppState.shared.apiClient.getStatusGlance()
+        await syncActivity(
+            townName: "Adjutant",
+            state: .init(glance, unreadMessageCount: AppState.shared.unreadMailCount)
+        )
+    }
 
     /// Starts a new Live Activity for the specified town.
     ///
@@ -142,7 +155,7 @@ public final class LiveActivityService: ObservableObject {
         )
 
         await activity.update(activityContent)
-        print("[LiveActivityService] Updated activity with state: agents=\(state.activeAgents.count), beads=\(state.beadsInProgress.count)")
+        print("[LiveActivityService] Updated activity: agents=\(state.agentCount), tasks=\(state.tasksInProgressCount)")
     }
 
     /// Ends the current Live Activity.
@@ -155,21 +168,7 @@ public final class LiveActivityService: ObservableObject {
             return
         }
 
-        // Create a final state to show
-        let finalState = AdjutantActivityAttributes.ContentState(
-            unreadMessageCount: 0,
-            activeAgents: [],
-            beadsInProgress: [],
-            recentlyCompleted: [],
-            lastUpdated: Date()
-        )
-
-        let finalContent = ActivityContent(
-            state: finalState,
-            staleDate: nil
-        )
-
-        await activity.end(finalContent, dismissalPolicy: dismissalPolicy)
+        await activity.end(nil, dismissalPolicy: dismissalPolicy)
 
         currentActivity = nil
         currentActivityId = nil
@@ -196,9 +195,6 @@ public final class LiveActivityService: ObservableObject {
     /// Observes the activity state for changes
     private func observeActivityState() {
         observationTask = Task { [weak self] in
-            // Check for any existing activities on startup
-            await self?.checkForExistingActivities()
-
             // Monitor authorization changes
             for await enabled in ActivityAuthorizationInfo().activityEnablementUpdates {
                 await MainActor.run {
@@ -213,41 +209,21 @@ public final class LiveActivityService: ObservableObject {
         }
     }
 
-    /// Checks for and resumes any existing activities
-    private func checkForExistingActivities() async {
+    /// Picks up the activity of an earlier launch, so that there is never a second one.
+    private func resumeExistingActivity() {
         let activities = Activity<AdjutantActivityAttributes>.activities
-        if let existingActivity = activities.first {
-            currentActivity = existingActivity
-            currentActivityId = existingActivity.id
-            hasActiveActivity = true
-            print("[LiveActivityService] Resumed existing activity: \(existingActivity.id)")
+        guard let existingActivity = activities.first else { return }
+        currentActivity = existingActivity
+        currentActivityId = existingActivity.id
+        hasActiveActivity = true
+        print("[LiveActivityService] Resumed existing activity: \(existingActivity.id)")
+
+        for extra in activities.dropFirst() {
+            Task { await extra.end(nil, dismissalPolicy: .immediate) }
         }
     }
 
     // MARK: - Convenience Methods
-
-    /// Creates a ContentState from dashboard data.
-    ///
-    /// - Parameters:
-    ///   - unreadMessageCount: Number of unread chat messages
-    ///   - activeAgents: Active agent summaries
-    ///   - beadsInProgress: In-progress bead summaries
-    ///   - recentlyCompleted: Recently completed bead summaries
-    /// - Returns: A ContentState populated with current values
-    static func createState(
-        unreadMessageCount: Int,
-        activeAgents: [AgentSummary],
-        beadsInProgress: [BeadSummary] = [],
-        recentlyCompleted: [BeadSummary] = []
-    ) -> AdjutantActivityAttributes.ContentState {
-        return AdjutantActivityAttributes.ContentState(
-            unreadMessageCount: unreadMessageCount,
-            activeAgents: activeAgents,
-            beadsInProgress: beadsInProgress,
-            recentlyCompleted: recentlyCompleted,
-            lastUpdated: Date()
-        )
-    }
 
     /// Starts or updates the activity based on current state.
     ///
