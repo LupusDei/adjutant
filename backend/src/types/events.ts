@@ -5,8 +5,10 @@ export const EventType = z.enum([
   "progress_report",
   "announcement",
   "message_sent",
-  "bead_updated",
-  "bead_closed",
+  "task_created",
+  "task_updated",
+  "task_completed",
+  "task_deleted",
   "coordinator_action",
   "auto_develop_enabled",
   "auto_develop_disabled",
@@ -24,7 +26,8 @@ export interface TimelineEvent {
   agentId: string;
   action: string;
   detail: Record<string, unknown> | null;
-  beadId: string | null;
+  /** Task this event is about, when it is about one. */
+  taskId: string | null;
   messageId: string | null;
   createdAt: string;
 }
@@ -36,7 +39,7 @@ export interface EventRow {
   agent_id: string;
   action: string;
   detail: string | null;
-  bead_id: string | null;
+  task_id: string | null;
   message_id: string | null;
   created_at: string;
 }
@@ -44,7 +47,7 @@ export interface EventRow {
 export const TimelineQuerySchema = z.object({
   agentId: z.string().optional(),
   eventType: EventType.optional(),
-  beadId: z.string().optional(),
+  taskId: z.string().optional(),
   before: z.string().optional(),
   after: z.string().optional(),
   limit: z.coerce.number().min(1).max(200).optional().default(50),

@@ -1,8 +1,6 @@
 /**
  * Tests for the memory-reviewer behavior.
  *
- * Bead: adj-053.4.1
- *
  * The memory-reviewer has two modes:
  * 1. Startup Review: On first fire (no last_review_at meta), query top learnings
  *    and recent retrospectives, then inject into heartbeat via queueRoutine.
@@ -47,11 +45,9 @@ function makeRetrospective(overrides: Partial<Retrospective> & { id: number }): 
   return {
     id: overrides.id,
     sessionDate: overrides.sessionDate ?? "2026-03-08",
-    beadsClosed: overrides.beadsClosed ?? 5,
-    beadsFailed: overrides.beadsFailed ?? 1,
+    tasksCompleted: overrides.tasksCompleted ?? 5,
     correctionsReceived: overrides.correctionsReceived ?? 2,
     agentsUsed: overrides.agentsUsed ?? 3,
-    avgBeadTimeMins: overrides.avgBeadTimeMins ?? 30,
     wentWell: overrides.wentWell ?? '["Good coverage"]',
     wentWrong: overrides.wentWrong ?? '["Build failures"]',
     actionItems: overrides.actionItems ?? '["Add tests"]',
@@ -200,7 +196,7 @@ describe("createMemoryReviewer", () => {
 
       const learnings = [
         makeLearning({ id: 1, content: "Always use worktree", confidence: 0.9, createdAt: "2026-03-07T12:00:00Z" }),
-        makeLearning({ id: 2, content: "Self-assign beads", confidence: 0.8, createdAt: "2026-03-06T12:00:00Z" }),
+        makeLearning({ id: 2, content: "Self-assign tasks", confidence: 0.8, createdAt: "2026-03-06T12:00:00Z" }),
       ];
       vi.mocked(mockStore.queryLearnings).mockReturnValue(learnings);
 
@@ -393,7 +389,7 @@ describe("createMemoryReviewer", () => {
 
       const corrections = [
         makeCorrection({ id: 1, recurrenceCount: 3, description: "Stop using any types", resolved: false }),
-        makeCorrection({ id: 2, recurrenceCount: 5, description: "Always assign beads", resolved: false }),
+        makeCorrection({ id: 2, recurrenceCount: 5, description: "Always assign tasks", resolved: false }),
       ];
       vi.mocked(mockStore.getUnresolvedCorrections).mockReturnValue(corrections);
 

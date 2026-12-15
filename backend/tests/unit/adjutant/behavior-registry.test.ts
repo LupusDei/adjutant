@@ -53,20 +53,20 @@ describe("BehaviorRegistry", () => {
       createTestBehavior({ name: "status-only", triggers: ["agent:status_changed"] }),
     );
 
-    const result = registry.getBehaviorsForEvent("bead:created");
+    const result = registry.getBehaviorsForEvent("task:created");
     expect(result).toHaveLength(0);
   });
 
   it("getBehaviorsForEvent returns multiple behaviors if multiple match", () => {
     const registry = new BehaviorRegistry();
     registry.register(
-      createTestBehavior({ name: "watcher-a", triggers: ["bead:updated"] }),
+      createTestBehavior({ name: "watcher-a", triggers: ["task:updated"] }),
     );
     registry.register(
-      createTestBehavior({ name: "watcher-b", triggers: ["bead:updated", "bead:closed"] }),
+      createTestBehavior({ name: "watcher-b", triggers: ["task:updated", "task:completed"] }),
     );
 
-    const result = registry.getBehaviorsForEvent("bead:updated");
+    const result = registry.getBehaviorsForEvent("task:updated");
     expect(result).toHaveLength(2);
   });
 
@@ -230,7 +230,7 @@ describe("BehaviorRegistry", () => {
       expect(registry.getScheduledBehaviors()).toHaveLength(1);
       expect(registry.getScheduledBehaviors()[0].name).toBe("schedule-only");
       expect(registry.getBehaviorsForEvent("agent:status_changed")).toHaveLength(0);
-      expect(registry.getBehaviorsForEvent("bead:created")).toHaveLength(0);
+      expect(registry.getBehaviorsForEvent("task:created")).toHaveLength(0);
     });
 
     it("behavior with both triggers AND schedule appears in both getBehaviorsForEvent and getScheduledBehaviors", () => {
@@ -238,12 +238,12 @@ describe("BehaviorRegistry", () => {
       registry.register(
         createTestBehavior({
           name: "dual",
-          triggers: ["bead:updated"],
+          triggers: ["task:updated"],
           schedule: "*/5 * * * *",
         }),
       );
 
-      const forEvent = registry.getBehaviorsForEvent("bead:updated");
+      const forEvent = registry.getBehaviorsForEvent("task:updated");
       expect(forEvent).toHaveLength(1);
       expect(forEvent[0].name).toBe("dual");
 
@@ -255,13 +255,13 @@ describe("BehaviorRegistry", () => {
     it("getBehaviorsForEvent returns independent array (mutating it doesn't affect the registry)", () => {
       const registry = new BehaviorRegistry();
       registry.register(
-        createTestBehavior({ name: "immutable-check", triggers: ["bead:created"] }),
+        createTestBehavior({ name: "immutable-check", triggers: ["task:created"] }),
       );
 
-      const result1 = registry.getBehaviorsForEvent("bead:created");
+      const result1 = registry.getBehaviorsForEvent("task:created");
       result1.push(createTestBehavior({ name: "injected" }));
 
-      const result2 = registry.getBehaviorsForEvent("bead:created");
+      const result2 = registry.getBehaviorsForEvent("task:created");
       expect(result2).toHaveLength(1);
       expect(result2[0].name).toBe("immutable-check");
     });

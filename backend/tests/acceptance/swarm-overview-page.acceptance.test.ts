@@ -29,30 +29,6 @@ describe("Acceptance: Swarm Overview Page", () => {
       // Then the Overview tab is the leftmost tab and shows project-scoped data.
     });
 
-    it("should bead are grouped by status: open, in progress, recently closed.", async () => {
-      // AUTO-GENERATED
-      // TODO: implement step definitions
-      // Given the active project has open and in-progress beads
-      // When viewing the Overview
-      // Then beads are grouped by status: open, in progress, recently closed.
-    });
-
-    it("should epic are ordered by closest to complete (highest % first).", async () => {
-      // AUTO-GENERATED
-      // TODO: implement step definitions
-      // Given the active project has epics with varying completion
-      // When viewing the Overview
-      // Then epics are ordered by closest to complete (highest % first).
-    });
-
-    it("should recently completed epics are shown instead.", async () => {
-      // AUTO-GENERATED
-      // TODO: implement step definitions
-      // Given no epics are in progress
-      // When viewing the Overview
-      // Then recently completed epics are shown instead.
-    });
-
     it("should overview tab is hidden or shows a prompt to activate a project.", async () => {
       // AUTO-GENERATED
       // TODO: implement step definitions
@@ -69,7 +45,7 @@ describe("Acceptance: Swarm Overview Page", () => {
       // Requires agent simulation — not API-testable
       // Given agents are working on the active project
       // When viewing the Agents section
-      // Then each agent shows: name, status (working/idle/blocked), assigned/in-progress beads, and unread message count.
+      // Then each agent shows: name, status (working/idle/blocked), current task, and unread message count.
     });
 
     it.skip("should new agent spawns and the user is taken to chat with that agent.", () => {
@@ -98,30 +74,4 @@ describe("Acceptance: Swarm Overview Page", () => {
 
   });
 
-  describe("US3 - Epic Progress Tracking (P2)", () => {
-    it("should be ordered by completion percentage (highest first).", async () => {
-      // AUTO-GENERATED
-      // TODO: implement step definitions
-      // Given multiple epics are in progress
-      // When viewing the Epics section
-      // Then they are ordered by completion percentage (highest first).
-    });
-
-    it("should show 60% completion with a visual progress indicator.", async () => {
-      // AUTO-GENERATED
-      // TODO: implement step definitions
-      // Given an epic has 5 children with 3 closed
-      // When viewing its row
-      // Then it shows 60% completion with a visual progress indicator.
-    });
-
-    it("should 2-3 most recently completed epics are shown instead.", async () => {
-      // AUTO-GENERATED
-      // TODO: implement step definitions
-      // Given no epics are in progress
-      // When viewing the Epics section
-      // Then the 2-3 most recently completed epics are shown instead.
-    });
-
-  });
 });

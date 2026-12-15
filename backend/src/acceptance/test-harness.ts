@@ -113,7 +113,7 @@ export class TestHarness {
     this.app.use("/api/proposals", createProposalsRouter(this._proposalStore));
     this.app.use("/api/events", createEventsRouter(this._eventStore));
     this.app.use("/api/overview", createOverviewRouter(this._messageStore));
-    this.app.use("/api/projects", createProjectsRouter(this._messageStore));
+    this.app.use("/api/projects", createProjectsRouter());
     this.app.use("/api/personas", createPersonasRouter(this._personaService));
 
     // Health check for smoke tests
@@ -274,28 +274,6 @@ export class TestHarness {
       role: "system",
       body: `Agent registered: ${opts.name ?? opts.agentId}${statusSuffix}`,
     });
-  }
-
-  /**
-   * Seed a bead by inserting a system message marker.
-   * Beads are managed via the `bd` CLI in production, so in tests
-   * we simulate their existence with a marker message.
-   */
-  async seedBead(opts: {
-    title: string;
-    type?: string;
-    status?: string;
-  }): Promise<{ id: string; title: string }> {
-    if (!this._messageStore) {
-      throw new Error("TestHarness.seedBead() called before setup()");
-    }
-    const beadId = `bead-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    this._messageStore.insertMessage({
-      agentId: "system",
-      role: "system",
-      body: `Bead created: ${opts.title} [id: ${beadId}, type: ${opts.type ?? "task"}, status: ${opts.status ?? "open"}]`,
-    });
-    return { id: beadId, title: opts.title };
   }
 
   /**

@@ -130,10 +130,10 @@ export function registerQuestionTools(
             "Include when you have a clear option set (e.g. ['Redis', 'SQLite']). " +
             "For action_required items, a single-entry list like ['Completed'] gives the General a quick confirm.",
         ),
-      beadId: z
+      taskId: z
         .string()
         .optional()
-        .describe("Bead linked to this question (optional, for context)."),
+        .describe("Task this question is about, e.g. T-42 (optional, for context)."),
       projectId: z
         .string()
         .optional()
@@ -143,7 +143,7 @@ export function registerQuestionTools(
         ),
     },
     async (
-      { body, context, category, urgency, suggestedOptions, beadId, projectId: explicitProjectId },
+      { body, context, category, urgency, suggestedOptions, taskId, projectId: explicitProjectId },
       extra,
     ) => {
       // ---- 1. Resolve asker identity server-side (NEVER client-supplied) ----
@@ -174,7 +174,7 @@ export function registerQuestionTools(
           category,
           urgency: urgency ?? "normal",
           suggestedOptions,
-          beadId,
+          taskId,
         });
 
         logInfo("MCP file_question", {

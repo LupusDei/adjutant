@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import Database from "better-sqlite3";
 
 // Mock logger before imports
 vi.mock("../../src/utils/index.js", () => ({
@@ -49,18 +50,6 @@ vi.mock("../../src/services/projects-service.js", () => ({
   getProject: mockGetProject,
 }));
 
-// Mock bd-client (for checkOpenCriticalBugs)
-const { mockExecBd } = vi.hoisted(() => {
-  return {
-    mockExecBd: vi.fn().mockResolvedValue({ success: true, data: [] }),
-  };
-});
-
-vi.mock("../../src/services/bd-client.js", () => ({
-  execBd: mockExecBd,
-  executeBd: vi.fn(),
-}));
-
 // Mock MCP SDK
 const { mockTool, MockMcpServer } = vi.hoisted(() => {
   const mockTool = vi.fn();
@@ -82,6 +71,8 @@ vi.mock("@modelcontextprotocol/sdk/server/mcp.js", () => ({
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ProposalStore } from "../../src/services/proposal-store.js";
 import { registerAutoDevelopTools } from "../../src/services/mcp-tools/auto-develop.js";
+import { runMigrations } from "../../src/services/database.js";
+import { createTaskStore, type TaskStore } from "../../src/services/task-store.js";
 import { logInfo } from "../../src/utils/index.js";
 
 // =============================================================================
@@ -127,7 +118,7 @@ function createMockStore(): ProposalStore {
 function getToolHandler(
   store: ProposalStore,
   toolName: string,
-  deps?: { adjutantState?: unknown; stimulusEngine?: unknown },
+  deps?: { adjutantState?: unknown; stimulusEngine?: unknown; taskService?: unknown },
 ): (...args: unknown[]) => Promise<unknown> {
   mockTool.mockClear();
   const server = createMockServer();
@@ -165,7 +156,6 @@ describe("score_proposal MCP tool", () => {
     projectId: "proj-123",
     projectName: "adjutant",
     projectPath: "/code/adjutant",
-    beadsDir: "/code/adjutant/.beads",
   };
 
   beforeEach(() => {
@@ -457,11 +447,14 @@ describe("advance_auto_develop_phase MCP tool", () => {
     projectId: "proj-123",
     projectName: "adjutant",
     projectPath: "/code/adjutant",
-    beadsDir: "/code/adjutant/.beads",
   };
+
+  let db: Database.Database;
+  let tasks: TaskStore;
 
   function createMockDeps() {
     return {
+      taskService: tasks,
       adjutantState: {
         getMeta: vi.fn().mockReturnValue("analyze"),
         setMeta: vi.fn(),
@@ -476,6 +469,9 @@ describe("advance_auto_develop_phase MCP tool", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    db = new Database(":memory:");
+    runMigrations(db);
+    tasks = createTaskStore(db);
     mockGetAgentBySession.mockReturnValue("coordinator");
     mockGetProjectContextBySession.mockReturnValue(PROJECT_CONTEXT);
     mockResolveToolProjectContext.mockReturnValue(PROJECT_CONTEXT);
@@ -484,6 +480,10 @@ describe("advance_auto_develop_phase MCP tool", () => {
       data: { id: "proj-123", name: "adjutant", autoDevelop: true },
     });
     mockEmit.mockClear();
+  });
+
+  afterEach(() => {
+    db.close();
   });
 
   it("should advance to auto-determined next phase when no targetPhase", async () => {
@@ -566,6 +566,40 @@ describe("advance_auto_develop_phase MCP tool", () => {
     const parsed = JSON.parse(response.content[0].text);
     expect(parsed.success).toBe(true);
     expect(parsed.newPhase).toBe("analyze");
+  });
+
+  it("should refuse to leave validate while the project has open high-priority tasks", async () => {
+    const deps = createMockDeps();
+    deps.adjutantState.getMeta.mockReturnValue("validate");
+    const { task: broken } = tasks.createTask({
+      projectId: "proj-123", title: "Fix: login is broken", priority: "high", createdBy: "qa",
+    });
+    tasks.createTask({ projectId: "proj-123", title: "Minor typo", createdBy: "qa" });
+    const handler = getToolHandler(createMockStore(), "advance_auto_develop_phase", deps);
+
+    const result = await handler({ targetPhase: "analyze" }, { sessionId: SESSION_ID });
+
+    const response = result as { content: { type: string; text: string }[] };
+    const parsed = JSON.parse(response.content[0].text);
+    expect(parsed.error).toContain("1 open high-priority task");
+    expect(parsed.openTasks).toEqual([{ id: broken.id, title: "Fix: login is broken", status: "todo" }]);
+    expect(deps.adjutantState.setMeta).not.toHaveBeenCalled();
+  });
+
+  it("should leave validate when only finished or other projects' high-priority tasks remain", async () => {
+    const deps = createMockDeps();
+    deps.adjutantState.getMeta.mockReturnValue("validate");
+    const { task: fixed } = tasks.createTask({
+      projectId: "proj-123", title: "Fix: login is broken", priority: "high", createdBy: "qa",
+    });
+    tasks.updateTask(fixed.id, { status: "done" });
+    tasks.createTask({ projectId: "proj-456", title: "Not ours", priority: "high", createdBy: "qa" });
+    const handler = getToolHandler(createMockStore(), "advance_auto_develop_phase", deps);
+
+    const result = await handler({ targetPhase: "analyze" }, { sessionId: SESSION_ID });
+
+    const response = result as { content: { type: string; text: string }[] };
+    expect(JSON.parse(response.content[0].text).success).toBe(true);
   });
 
   it("should error when auto-develop is not enabled", async () => {

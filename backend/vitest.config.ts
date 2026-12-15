@@ -27,6 +27,7 @@ export default defineConfig({
     env: {
       BACKEND_LOG_LEVEL: "warn",
     },
+    setupFiles: ["tests/setup/isolate-home.ts"],
     include: ["tests/**/*.test.ts"],
     exclude: ["tests/acceptance/**"],
     coverage: {

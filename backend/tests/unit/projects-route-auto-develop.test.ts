@@ -26,16 +26,6 @@ vi.mock("../../src/services/files-service.js", () => ({
   readFile: vi.fn(),
 }));
 
-vi.mock("../../src/services/beads/index.js", () => ({
-  getProjectOverview: vi.fn(),
-  computeEpicProgress: vi.fn(),
-  getRecentlyCompletedEpics: vi.fn(),
-}));
-
-vi.mock("../../src/services/agents-service.js", () => ({
-  getAgents: vi.fn(),
-}));
-
 import { createProjectsRouter } from "../../src/routes/projects.js";
 import {
   getProject,
@@ -44,15 +34,8 @@ import {
   setVisionContext,
 } from "../../src/services/projects-service.js";
 import { getEventBus } from "../../src/services/event-bus.js";
-import type { MessageStore } from "../../src/services/message-store.js";
 import type { ProposalStore } from "../../src/services/proposal-store.js";
 import type { AutoDevelopStore } from "../../src/services/auto-develop-store.js";
-
-/** Minimal mock MessageStore for the router factory. */
-const mockMessageStore = {
-  getUnreadCounts: vi.fn().mockReturnValue([]),
-  getUnreadSummaries: vi.fn().mockReturnValue([]),
-} as unknown as MessageStore;
 
 const mockProposalStore = {
   getProposals: vi.fn().mockReturnValue([]),
@@ -66,7 +49,7 @@ const mockAutoDevelopStore = {
 function createTestApp() {
   const app = express();
   app.use(express.json());
-  app.use("/api/projects", createProjectsRouter(mockMessageStore, mockProposalStore, mockAutoDevelopStore));
+  app.use("/api/projects", createProjectsRouter({ proposalStore: mockProposalStore, autoDevelopStore: mockAutoDevelopStore }));
   return app;
 }
 

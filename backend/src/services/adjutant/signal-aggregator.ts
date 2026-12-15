@@ -47,7 +47,7 @@ export type SignalSnapshot = Record<string, Signal[]>;
  *   - mcp:agent_disconnected
  *   - merge:conflict
  *   - agent:status_changed with status "blocked"
- *   - bead:created with priority 0 or 1
+ *   - task:created with high priority
  *
  * Context events (accumulate silently):
  *   - mail:received from user to a non-adjutant agent (user→agent instructions)
@@ -72,13 +72,9 @@ function classify(event: EventName, data: unknown): SignalUrgency {
       return "context";
     }
 
-    case "bead:created": {
+    case "task:created": {
       const payload = data as Record<string, unknown> | null | undefined;
-      const priority = payload?.["priority"];
-      if (typeof priority === "number" && priority <= 1) {
-        return "critical";
-      }
-      return "context";
+      return payload?.["priority"] === "high" ? "critical" : "context";
     }
 
     default:

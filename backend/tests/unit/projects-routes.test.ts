@@ -11,18 +11,6 @@ vi.mock("../../src/services/projects-service.js", () => ({
   discoverLocalProjects: vi.fn(),
 }));
 
-// Mock beads-service (used by overview endpoint)
-vi.mock("../../src/services/beads/index.js", () => ({
-  getProjectOverview: vi.fn(),
-  computeEpicProgress: vi.fn(),
-  getRecentlyCompletedEpics: vi.fn(),
-}));
-
-// Mock agents-service (used by overview endpoint)
-vi.mock("../../src/services/agents-service.js", () => ({
-  getAgents: vi.fn(),
-}));
-
 import { createProjectsRouter } from "../../src/routes/projects.js";
 import {
   listProjects,
@@ -31,17 +19,13 @@ import {
   deleteProject,
 } from "../../src/services/projects-service.js";
 import type { Project, ProjectsServiceResult } from "../../src/services/projects-service.js";
-import type { MessageStore } from "../../src/services/message-store.js";
 
-// Minimal mock MessageStore for the factory function
-const mockStore = {
-  getUnreadCounts: vi.fn().mockReturnValue([]),
-} as unknown as MessageStore;
+const deleteProjectTasks = vi.fn<(projectId: string) => number>();
 
 function createTestApp() {
   const app = express();
   app.use(express.json());
-  app.use("/api/projects", createProjectsRouter(mockStore));
+  app.use("/api/projects", createProjectsRouter({ taskService: { deleteProjectTasks } }));
   return app;
 }
 
@@ -287,17 +271,18 @@ describe("projects routes", () => {
   // ===========================================================================
 
   describe("DELETE /api/projects/:id", () => {
-    it("should delete project registration", async () => {
+    it("should delete the registration together with its tasks, and say how many went", async () => {
       vi.mocked(deleteProject).mockReturnValue({
         success: true,
         data: { id: "p1", deleted: true },
       });
+      deleteProjectTasks.mockReturnValue(3);
 
       const response = await request(app).delete("/api/projects/p1");
 
       expect(response.status).toBe(200);
-      expect(response.body.success).toBe(true);
-      expect(response.body.data.deleted).toBe(true);
+      expect(response.body.data).toEqual({ id: "p1", deleted: true, tasksDeleted: 3 });
+      expect(deleteProjectTasks).toHaveBeenCalledWith("p1");
     });
 
     it("should return 404 for unknown project", async () => {
@@ -310,6 +295,7 @@ describe("projects routes", () => {
 
       expect(response.status).toBe(404);
       expect(response.body.success).toBe(false);
+      expect(deleteProjectTasks).not.toHaveBeenCalled();
     });
   });
 });

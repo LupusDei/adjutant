@@ -265,7 +265,7 @@ describe("agentLifecycleBehavior", () => {
       const state = createMockState();
       const comm = createMockComm();
       const event: BehaviorEvent = {
-        name: "bead:created",
+        name: "task:created",
         data: {},
         seq: 5,
       };

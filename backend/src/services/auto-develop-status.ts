@@ -46,7 +46,6 @@ export function buildAutoDevelopStatus(
     activeCycleId: activeCycle?.id ?? null,
     visionContext: project.visionContext ?? null,
     proposals: { inReview, accepted, escalated, dismissed },
-    epicsInExecution: accepted,
     cycleStats: {
       totalCycles: cycleHistory.length,
       completedCycles,

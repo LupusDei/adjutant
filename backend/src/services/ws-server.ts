@@ -18,6 +18,7 @@ import { hasApiKeys, validateApiKey } from "./api-key-service.js";
 import { logInfo, logWarn } from "../utils/index.js";
 import type { MessageStore } from "./message-store.js";
 import type { PublicMessageAttachment } from "./attachment-store.js";
+import type { Task } from "../types/tasks.js";
 import { dmConversationId, type ConversationStore } from "./conversation-store.js";
 // adj-zm2fh: static import replaces 7 hot-path dynamic `import("./session-bridge.js")`
 // calls. Each dynamic import allocated a Promise + .then/.catch closures + V8 Context
@@ -69,7 +70,9 @@ export interface WsServerMessage {
     // long-lived stream per tab instead of also holding /api/agents/stream.
     | "agent_status"
     // adj-181.3.5 — agent question triage real-time events
-    | "question:new" | "question:answered" | "question:dismissed";
+    | "question:new" | "question:answered" | "question:dismissed"
+    // Task tracker: created/updated carry the full `task`, deleted carries `taskIds`.
+    | "task:created" | "task:updated" | "task:deleted";
   id?: string | undefined;
   clientId?: string | undefined;
   seq?: number | undefined;
@@ -115,7 +118,7 @@ export interface WsServerMessage {
   agentId?: string | undefined;
   action?: string | undefined;
   detail?: Record<string, unknown> | null | undefined;
-  beadId?: string | null | undefined;
+  taskId?: string | null | undefined;
   createdAt?: string | undefined;
   // adj-181.3.5 — question triage event fields
   questionId?: string | undefined;
@@ -127,6 +130,9 @@ export interface WsServerMessage {
   projectId?: string | undefined;
   category?: string | null | undefined;
   updatedAt?: string | undefined;
+  // Task tracker event fields
+  task?: Task | undefined;
+  taskIds?: string[] | undefined;
 }
 
 /**

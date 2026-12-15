@@ -11,7 +11,7 @@
  * - GET    /api/costs/budget       - Get all budgets with status
  * - DELETE /api/costs/budget/:id   - Delete a budget
  * - GET    /api/costs/burn-rate    - Get current burn rate
- * - GET    /api/costs/by-bead/:id  - Get cost for a specific bead
+ * - GET    /api/costs/by-task/:id  - Get cost for a task, including its subtasks
  * - GET    /api/costs/export       - Export cost data as CSV
  * - GET    /api/costs/projections  - Get cost projections and trend data
  * - GET    /api/costs/reconcile    - Reconcile all active sessions
@@ -29,8 +29,7 @@ import {
   getBudgets,
   deleteBudget,
   getBurnRate,
-  getBeadCost,
-  getEpicCost,
+  getTaskCost,
   getCostExportRows,
   getCostProjection,
 } from "../services/cost-tracker.js";
@@ -167,24 +166,14 @@ costsRouter.get("/burn-rate", (_req, res) => {
 });
 
 /**
- * GET /api/costs/by-bead/:id
- * Get aggregated cost for a specific bead.
- * Query param: ?children=id1,id2,id3 for epic aggregation.
+ * GET /api/costs/by-task/:id
+ * Get aggregated cost for a task, including its subtasks.
  */
-costsRouter.get("/by-bead/:id", (req, res) => {
-  const beadId = req.params.id;
-  const childrenParam = req.query["children"] as string | undefined;
-
-  let result;
-  if (childrenParam) {
-    const childIds = childrenParam.split(",").map((s) => s.trim()).filter(Boolean);
-    result = getEpicCost(beadId, childIds);
-  } else {
-    result = getBeadCost(beadId);
-  }
-
+costsRouter.get("/by-task/:id", (req, res) => {
+  const taskId = req.params.id;
+  const result = getTaskCost(taskId);
   if (!result) {
-    return res.status(404).json(notFound("Bead cost", beadId));
+    return res.status(404).json(notFound("Task cost", taskId));
   }
   return res.json(success(result));
 });
@@ -192,31 +181,31 @@ costsRouter.get("/by-bead/:id", (req, res) => {
 /**
  * GET /api/costs/export
  * Export cost data as CSV.
- * Query params: agentId, beadId, startDate, endDate
+ * Query params: agentId, taskId, startDate, endDate
  */
 costsRouter.get("/export", (req, res) => {
   const agentId = req.query["agentId"] as string | undefined;
-  const beadId = req.query["beadId"] as string | undefined;
+  const taskId = req.query["taskId"] as string | undefined;
   const startDate = req.query["startDate"] as string | undefined;
   const endDate = req.query["endDate"] as string | undefined;
 
   const filters: Parameters<typeof getCostExportRows>[0] = {};
   if (agentId) filters.agentId = agentId;
-  if (beadId) filters.beadId = beadId;
+  if (taskId) filters.taskId = taskId;
   if (startDate) filters.startDate = startDate;
   if (endDate) filters.endDate = endDate;
 
   const rows = getCostExportRows(filters);
 
   // CSV header
-  const header = "session_id,agent_id,bead_id,project_path,cost,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,recorded_at";
+  const header = "session_id,agent_id,task_id,project_path,cost,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,recorded_at";
 
   // CSV rows — escape fields that may contain commas or quotes
   const csvRows = rows.map((row) => {
     const fields = [
       row.sessionId,
       row.agentId,
-      row.beadId,
+      row.taskId,
       row.projectPath,
       row.cost.toFixed(4),
       String(row.inputTokens),

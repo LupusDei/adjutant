@@ -58,7 +58,7 @@ function createMockEventStore(): { store: EventStore; inserts: InsertEventInput[
         agentId: input.agentId,
         action: input.action,
         detail: input.detail ?? null,
-        beadId: input.beadId ?? null,
+        taskId: input.taskId ?? null,
         messageId: input.messageId ?? null,
         createdAt: "2026-05-15T00:00:00.000Z",
       };

@@ -1,77 +1,73 @@
 /**
- * Unit tests for the Mission Control coordination rollup service
- * (adj-208.1.2 / .4.1).
+ * Unit tests for the Mission Control rollup.
  *
- * Rule 1 (real data shapes): each project's bead snapshot is REAL
- * `bd list --all --json` output captured in `tests/fixtures/overview/bd-shapes.json`
- * and fed to the service via the injected `fetchProjectBeads`. Epic completion is
- * derived through the reused `computeEpicProgressFromDeps` (list-tuple branch) —
- * the exact path production now uses (adj-208.4.1 removed the `bd show` fan-out).
- * Fixtures carry real CLI fields (owner, created_by, metadata, dependency_count)
- * the TS types don't declare — grounded in the CLI, not the interfaces.
- *
- * Also covers the adj-208.4.1 resilience guarantees: a slow project degrades and
- * never blocks the others, and a warm cache serves without re-hitting bd.
+ * Tasks come from a real TaskStore on an in-memory database (real migrations, real
+ * SQL), so the counts and progress asserted here are the ones production computes.
+ * Agents, questions and progress cadence are injected.
  */
-import { describe, it, expect, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import Database from "better-sqlite3";
 
 import {
   createCoordinationOverviewService,
-  rollupFromBeads,
   computeActivityLevel,
+  computeTotals,
+  type CoordinationOverviewDeps,
 } from "../../src/services/coordination-overview-service.js";
-import type { CoordinationOverviewDeps } from "../../src/services/coordination-overview-service.js";
-import type { BeadsIssue } from "../../src/services/bd-client.js";
+import { runMigrations } from "../../src/services/database.js";
 import type { Project } from "../../src/services/projects-service.js";
-import type { CrewMember, AgentQuestion } from "../../src/types/index.js";
+import { createTaskStore, type CreateTaskParams, type TaskStore } from "../../src/services/task-store.js";
+import type { AgentQuestion, CrewMember } from "../../src/types/index.js";
+import { OverviewProjectsResponseSchema } from "../../src/types/overview-projects.js";
 import { ok, fail } from "../../src/types/service-result.js";
+import type { Task } from "../../src/types/tasks.js";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const ALPHA = "11111111-aaaa-4aaa-8aaa-111111111111";
+const BETA = "22222222-bbbb-4bbb-8bbb-222222222222";
 
-// ---------------------------------------------------------------------------
-// Fixtures — REAL `bd list --all` snapshots per project
-// ---------------------------------------------------------------------------
+let db: Database.Database;
+let store: TaskStore;
 
-interface RawScenario {
-  beads: BeadsIssue[];
-}
-const FIXTURES = JSON.parse(
-  readFileSync(resolve(__dirname, "../fixtures/overview/bd-shapes.json"), "utf-8")
-) as Record<string, RawScenario>;
+beforeEach(() => {
+  db = new Database(":memory:");
+  db.pragma("foreign_keys = ON");
+  runMigrations(db);
+  store = createTaskStore(db);
+});
 
-function beadsFor(scenario: string): BeadsIssue[] {
-  return FIXTURES[scenario]!.beads;
-}
+afterEach(() => {
+  db.close();
+});
 
 // ---------------------------------------------------------------------------
 // Factories
 // ---------------------------------------------------------------------------
 
-function project(
-  overrides: Partial<Project> & { id: string; name: string; path: string }
-): Project {
+function create(input: CreateTaskParams): Task {
+  return store.createTask(input).task;
+}
+
+function project(id: string, name: string): Project {
   return {
+    id,
+    name,
+    path: `/code/${name}`,
     mode: "swarm",
     sessions: [],
     createdAt: "2026-07-01T00:00:00.000Z",
-    hasBeads: true,
     autoDevelop: false,
-    ...overrides,
   };
 }
 
-function agent(id: string, projectName: string, status: string): CrewMember {
-  return { id, name: id, type: "crew", project: projectName, status: status as CrewMember["status"] };
+function agent(id: string, projectName: string, status: CrewMember["status"]): CrewMember {
+  return { id, name: id, type: "agent", project: projectName, status };
 }
 
 function question(projectId: string): AgentQuestion {
   return {
     id: `q-${projectId}`,
     projectId,
-    agentId: "greenplace/Nib",
+    agentId: "raynor",
     body: "Which cache backend?",
     urgency: "high",
     status: "open",
@@ -79,520 +75,328 @@ function question(projectId: string): AgentQuestion {
   };
 }
 
-/** Builds DI deps; `scenarioByPath` maps a project path to a fixture scenario. */
-function makeDeps(config: {
-  projects: Project[];
-  scenarioByPath?: Record<string, string>;
+interface Scenario {
+  projects?: Project[];
   agents?: CrewMember[];
-  questionsByProjectId?: Record<string, AgentQuestion[]>;
-  /** Recent `report_progress` count per agent id (activity cadence signal). */
-  recentProgressCounts?: Record<string, number>;
-  overrides?: Partial<CoordinationOverviewDeps>;
-}): CoordinationOverviewDeps {
-  const scenarioByPath = config.scenarioByPath ?? {};
-  return {
-    listProjects: vi.fn(() => ok(config.projects)),
-    fetchProjectBeads: vi.fn(async (path: string) => {
-      const s = scenarioByPath[path];
-      return s ? ok(beadsFor(s)) : ok([] as BeadsIssue[]);
-    }),
-    getAgents: vi.fn(async () => ok(config.agents ?? [])),
-    listOpenQuestions: vi.fn(
-      (projectId: string) => config.questionsByProjectId?.[projectId] ?? []
-    ),
-    ...(config.recentProgressCounts
-      ? {
-          getRecentProgressCounts: vi.fn(
-            () => new Map(Object.entries(config.recentProgressCounts!))
-          ),
-        }
-      : {}),
-    ...config.overrides,
-  };
+  questions?: AgentQuestion[];
+  /** Recent `report_progress` count per agent id. */
+  progress?: Record<string, number>;
+}
+
+function rollup(
+  scenario: Scenario = {},
+  overrides: Partial<CoordinationOverviewDeps> = {},
+  options?: { projectIds?: string[] },
+) {
+  return createCoordinationOverviewService({
+    listProjects: () => ok(scenario.projects ?? [project(ALPHA, "alpha"), project(BETA, "beta")]),
+    tasks: store,
+    getAgents: async () => ok(scenario.agents ?? []),
+    listOpenQuestions: (id) => (scenario.questions ?? []).filter((q) => q.projectId === id),
+    getRecentProgressCounts: () => new Map(Object.entries(scenario.progress ?? {})),
+    ...overrides,
+  }).getOverviewProjects(options);
 }
 
 // ---------------------------------------------------------------------------
-// computeActivityLevel (pure composite) — adj-209.1.2
+// computeActivityLevel
 // ---------------------------------------------------------------------------
 
 describe("computeActivityLevel", () => {
-  it("should be 0 when there is no agentic work", () => {
-    expect(
-      computeActivityLevel({
-        engagedAgents: 0,
-        inProgressBeads: 0,
-        recentProgressReports: 0,
-      })
-    ).toBe(0);
+  const level = (engagedAgents: number, tasksInProgress: number, recentProgressReports: number) =>
+    computeActivityLevel({ engagedAgents, tasksInProgress, recentProgressReports });
+
+  it("should be 0 when nothing is happening", () => {
+    expect(level(0, 0, 0)).toBe(0);
   });
 
-  it("should rise monotonically with engaged-agent count", () => {
-    const one = computeActivityLevel({ engagedAgents: 1, inProgressBeads: 0, recentProgressReports: 0 });
-    const two = computeActivityLevel({ engagedAgents: 2, inProgressBeads: 0, recentProgressReports: 0 });
-    const three = computeActivityLevel({ engagedAgents: 3, inProgressBeads: 0, recentProgressReports: 0 });
-    expect(one).toBeGreaterThan(0);
-    expect(two).toBeGreaterThan(one);
-    expect(three).toBeGreaterThan(two);
+  it("should rise with each signal on its own", () => {
+    expect(level(2, 0, 0)).toBeGreaterThan(level(1, 0, 0));
+    expect(level(0, 4, 0)).toBeGreaterThan(level(0, 1, 0));
+    expect(level(0, 0, 5)).toBeGreaterThan(level(0, 0, 1));
   });
 
-  it("should rise with in-progress bead count", () => {
-    const lo = computeActivityLevel({ engagedAgents: 0, inProgressBeads: 1, recentProgressReports: 0 });
-    const hi = computeActivityLevel({ engagedAgents: 0, inProgressBeads: 4, recentProgressReports: 0 });
-    expect(lo).toBeGreaterThan(0);
-    expect(hi).toBeGreaterThan(lo);
+  it("should add the signals up", () => {
+    expect(level(1, 1, 1)).toBeGreaterThan(Math.max(level(1, 0, 0), level(0, 1, 0), level(0, 0, 1)));
   });
 
-  it("should rise with recent report_progress cadence", () => {
-    const lo = computeActivityLevel({ engagedAgents: 0, inProgressBeads: 0, recentProgressReports: 1 });
-    const hi = computeActivityLevel({ engagedAgents: 0, inProgressBeads: 0, recentProgressReports: 6 });
-    expect(lo).toBeGreaterThan(0);
-    expect(hi).toBeGreaterThan(lo);
+  it("should never reach 1, so a busier project can always look hotter", () => {
+    expect(level(3, 4, 6)).toBeLessThan(0.97);
+    expect(level(500, 500, 500)).toBeLessThan(1);
   });
 
-  it("should treat the three signals as additive (all > any one alone)", () => {
-    const agentsOnly = computeActivityLevel({ engagedAgents: 1, inProgressBeads: 0, recentProgressReports: 0 });
-    const all = computeActivityLevel({ engagedAgents: 1, inProgressBeads: 1, recentProgressReports: 1 });
-    expect(all).toBeGreaterThan(agentsOnly);
-  });
-
-  it("should stay in [0,1] with real headroom — never pins to 1", () => {
-    const maxed = computeActivityLevel({
-      engagedAgents: 1000,
-      inProgressBeads: 1000,
-      recentProgressReports: 1000,
-    });
-    expect(maxed).toBeGreaterThan(0.9);
-    expect(maxed).toBeLessThan(1);
-  });
-
-  it("should clamp negative inputs to 0 (never below the floor)", () => {
-    expect(
-      computeActivityLevel({
-        engagedAgents: -5,
-        inProgressBeads: -2,
-        recentProgressReports: -3,
-      })
-    ).toBe(0);
+  it("should treat negative inputs as 0", () => {
+    expect(level(-5, -2, -1)).toBe(0);
   });
 });
 
 // ---------------------------------------------------------------------------
-// rollupFromBeads (pure)
+// Project rollup
 // ---------------------------------------------------------------------------
 
-describe("rollupFromBeads", () => {
-  it("should derive active epic + completion from bd list dependency edges", () => {
-    const r = rollupFromBeads(beadsFor("alpha"));
-    expect(r.activeEpic).toEqual({
-      id: "alpha-1",
-      title: "Active epic — auth revamp",
-      completionPercent: 67, // 2 of 3 children closed
-      closedChildren: 2,
-      totalChildren: 3,
+describe("getOverviewProjects", () => {
+  it("should roll up a project's active work, queue and agents", async () => {
+    const login = create({ projectId: ALPHA, title: "Login", status: "in_progress" });
+    create({ projectId: ALPHA, title: "form", parentId: login.id, status: "done" });
+    create({ projectId: ALPHA, title: "api", parentId: login.id, status: "in_progress", assignee: "raynor" });
+    create({ projectId: ALPHA, title: "tests", parentId: login.id });
+    create({ projectId: ALPHA, title: "Docs" });
+
+    const result = await rollup({ agents: [agent("raynor", "alpha", "working")] });
+
+    expect(OverviewProjectsResponseSchema.safeParse(result).success).toBe(true);
+    const alpha = result.projects[0];
+    expect(alpha).toMatchObject({
+      projectId: ALPHA,
+      name: "alpha",
+      completionPercent: 33,
+      // "tests" and "Docs" are queued, "api" is under way. "Login" is the sum of its parts.
+      tasksTodo: 2,
+      tasksInProgress: 1,
+      agents: [{ id: "raynor", status: "working" }],
+      agentCount: 1,
+      status: "on_track",
     });
-    expect(r.epicsRemaining).toBe(1); // alpha-2 open
-    expect(r.openBeadsRemaining).toBe(3); // alpha-2.1, alpha-2.2, alpha-3
-    expect(r.hasBlocked).toBe(false);
-  });
-
-  it("should expose in-progress epics as features with child-derived activity inputs", () => {
-    const r = rollupFromBeads(beadsFor("alpha"));
-    // Only alpha-1 is in_progress (alpha-2 is an open backlog epic).
-    expect(r.features).toHaveLength(1);
-    const f = r.features[0]!;
-    expect(f.id).toBe("alpha-1");
-    expect(f.title).toBe("Active epic — auth revamp");
-    expect(f.completionPercent).toBe(67);
-    expect(f.closedChildren).toBe(2);
-    expect(f.totalChildren).toBe(3);
-    expect(f.status).toBe("in_progress");
-    // alpha-1.3 (oauth callback) is the one in-progress child, assigned to Toast.
-    expect(f.inProgressChildren).toBe(1);
-    expect(f.assignees).toContain("greenplace/Toast");
-    // Project-level in-progress bead count (non-epic): only alpha-1.3.
-    expect(r.inProgressBeadCount).toBe(1);
-  });
-
-  it("should yield no features and zero in-progress beads when no epic is active", () => {
-    const r = rollupFromBeads(beadsFor("delta"));
-    expect(r.features).toEqual([]);
-    expect(r.inProgressBeadCount).toBe(0);
-  });
-
-  it("should flag blocked and compute a partially-complete active epic", () => {
-    const r = rollupFromBeads(beadsFor("beta"));
-    expect(r.hasBlocked).toBe(true);
-    expect(r.activeEpic?.id).toBe("beta-1");
-    expect(r.activeEpic?.completionPercent).toBe(50); // 1 of 2
-  });
-
-  it("should return a null active epic when no epic is in progress", () => {
-    const r = rollupFromBeads(beadsFor("delta"));
-    expect(r.activeEpic).toBeNull();
-    expect(r.epicsRemaining).toBe(2);
-    expect(r.openBeadsRemaining).toBe(1);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// getOverviewProjects
-// ---------------------------------------------------------------------------
-
-describe("CoordinationOverviewService.getOverviewProjects", () => {
-  it("should roll up a healthy project (active epic, agents, on_track, not degraded)", async () => {
-    const deps = makeDeps({
-      projects: [project({ id: "alpha-id", name: "alpha", path: "/alpha" })],
-      scenarioByPath: { "/alpha": "alpha" },
-      agents: [agent("A1", "alpha", "working"), agent("A2", "alpha", "idle")],
+    expect(alpha?.activeTasks).toHaveLength(1);
+    expect(alpha?.activeTasks[0]).toMatchObject({
+      id: login.id,
+      title: "Login",
+      completionPercent: 33,
+      subtasksDone: 1,
+      subtasksTotal: 3,
+      agents: [{ id: "raynor", status: "working" }],
+      status: "on_track",
     });
-    const p = (await createCoordinationOverviewService(deps).getOverviewProjects()).projects[0]!;
+  });
 
-    expect(p.projectId).toBe("alpha-id");
-    expect(p.activeEpic?.id).toBe("alpha-1");
-    expect(p.activeEpic?.completionPercent).toBe(67);
-    expect(p.epicsRemaining).toBe(1);
-    expect(p.openBeadsRemaining).toBe(3);
-    expect(p.agents).toEqual([
-      { id: "A1", status: "working" },
-      { id: "A2", status: "idle" },
+  it("should report a project with no tasks and no agents as empty and on track", async () => {
+    const result = await rollup({ projects: [project(ALPHA, "alpha")] });
+
+    expect(result.projects).toEqual([
+      {
+        projectId: ALPHA,
+        name: "alpha",
+        completionPercent: 0,
+        tasksTodo: 0,
+        tasksInProgress: 0,
+        agents: [],
+        agentCount: 0,
+        status: "on_track",
+        activeTasks: [],
+        activityLevel: 0,
+      },
     ]);
-    expect(p.status).toBe("on_track");
-    expect(p.degraded).toBe(false);
   });
 
-  it("should derive 'blocked' (precedence over an open question)", async () => {
-    const deps = makeDeps({
-      projects: [project({ id: "beta-id", name: "beta", path: "/beta" })],
-      scenarioByPath: { "/beta": "beta" },
-      questionsByProjectId: { "beta-id": [question("beta-id")] },
+  it("should weight project completion by subtasks, counting a plain task as one", async () => {
+    const big = create({ projectId: ALPHA, title: "big", status: "in_progress" });
+    for (const title of ["a", "b", "c"]) {
+      create({ projectId: ALPHA, title, parentId: big.id, status: "done" });
+    }
+    create({ projectId: ALPHA, title: "small", status: "in_progress" });
+
+    const result = await rollup();
+
+    // 3 of 3 subtasks, plus one unfinished plain task: 3 / 4.
+    expect(result.projects[0]?.completionPercent).toBe(75);
+  });
+
+  it("should list active tasks furthest along first and leave out queued and finished ones", async () => {
+    const early = create({ projectId: ALPHA, title: "early", status: "in_progress" });
+    create({ projectId: ALPHA, title: "e1", parentId: early.id });
+    const late = create({ projectId: ALPHA, title: "late", status: "in_progress" });
+    create({ projectId: ALPHA, title: "l1", parentId: late.id, status: "done" });
+    create({ projectId: ALPHA, title: "queued" });
+    create({ projectId: ALPHA, title: "finished", status: "done" });
+
+    const result = await rollup();
+
+    expect(result.projects[0]?.activeTasks.map((t) => t.title)).toEqual(["late", "early"]);
+  });
+
+  it("should keep projects' tasks and agents apart", async () => {
+    create({ projectId: ALPHA, title: "a", status: "in_progress" });
+    create({ projectId: BETA, title: "b" });
+
+    const result = await rollup({ agents: [agent("raynor", "alpha", "working")] });
+
+    expect(result.projects.map((p) => [p.name, p.tasksTodo, p.tasksInProgress, p.agentCount])).toEqual([
+      ["alpha", 0, 1, 1],
+      ["beta", 1, 0, 0],
+    ]);
+  });
+
+  it("should attribute agents to a task through the task itself or an open subtask, not a finished one", async () => {
+    const task = create({ projectId: ALPHA, title: "t", status: "in_progress", assignee: "raynor" });
+    create({ projectId: ALPHA, title: "open", parentId: task.id, assignee: "kerrigan" });
+    create({ projectId: ALPHA, title: "finished", parentId: task.id, assignee: "zeratul", status: "done" });
+
+    const result = await rollup({
+      agents: ["raynor", "kerrigan", "zeratul", "artanis"].map((id) => agent(id, "alpha", "working")),
     });
-    const p = (await createCoordinationOverviewService(deps).getOverviewProjects()).projects[0]!;
-    expect(p.status).toBe("blocked");
+
+    expect(result.projects[0]?.activeTasks[0]?.agents.map((a) => a.id)).toEqual(["raynor", "kerrigan"]);
+    expect(result.projects[0]?.agentCount).toBe(4);
   });
 
-  it("should derive 'needs_input' when a question is open and nothing is blocked", async () => {
-    const deps = makeDeps({
-      projects: [project({ id: "gamma-id", name: "gamma", path: "/gamma" })],
-      scenarioByPath: { "/gamma": "gamma" },
-      questionsByProjectId: { "gamma-id": [question("gamma-id")] },
+  // -- status beacon ---------------------------------------------------------
+
+  it("should be blocked when an agent is blocked or stuck, even with a question open", async () => {
+    const result = await rollup({
+      agents: [agent("raynor", "alpha", "blocked"), agent("kerrigan", "beta", "stuck")],
+      questions: [question(ALPHA)],
     });
-    const p = (await createCoordinationOverviewService(deps).getOverviewProjects()).projects[0]!;
-    expect(p.status).toBe("needs_input");
+
+    expect(result.projects.map((p) => p.status)).toEqual(["blocked", "blocked"]);
   });
 
-  it("should zero out a project with no beads and NOT fetch bd", async () => {
-    const deps = makeDeps({
-      projects: [project({ id: "eps-id", name: "epsilon", path: "/epsilon", hasBeads: false })],
+  it("should need input when a question is open and no one is blocked", async () => {
+    const result = await rollup({ questions: [question(ALPHA)] });
+
+    expect(result.projects.map((p) => p.status)).toEqual(["needs_input", "on_track"]);
+  });
+
+  it("should mark only the task whose agent is blocked", async () => {
+    create({ projectId: ALPHA, title: "held up", status: "in_progress", assignee: "raynor" });
+    create({ projectId: ALPHA, title: "moving", status: "in_progress", assignee: "kerrigan" });
+
+    const result = await rollup({
+      agents: [agent("raynor", "alpha", "blocked"), agent("kerrigan", "alpha", "working")],
     });
-    const p = (await createCoordinationOverviewService(deps).getOverviewProjects()).projects[0]!;
-    expect(p.activeEpic).toBeNull();
-    expect(p.openBeadsRemaining).toBe(0);
-    expect(p.status).toBe("on_track");
-    expect(p.degraded).toBe(false);
-    expect(deps.fetchProjectBeads).not.toHaveBeenCalled();
+
+    expect(result.projects[0]?.activeTasks.map((t) => [t.title, t.status])).toEqual([
+      ["held up", "blocked"],
+      ["moving", "on_track"],
+    ]);
   });
 
-  it("should aggregate portfolio totals across projects", async () => {
-    const deps = makeDeps({
-      projects: [
-        project({ id: "alpha-id", name: "alpha", path: "/alpha" }),
-        project({ id: "beta-id", name: "beta", path: "/beta" }),
-        project({ id: "gamma-id", name: "gamma", path: "/gamma" }),
-        project({ id: "delta-id", name: "delta", path: "/delta" }),
-        project({ id: "eps-id", name: "epsilon", path: "/epsilon", hasBeads: false }),
-      ],
-      scenarioByPath: { "/alpha": "alpha", "/beta": "beta", "/gamma": "gamma", "/delta": "delta" },
+  // -- activity --------------------------------------------------------------
+
+  it("should count engaged agents towards activity, but not idle or offline ones", async () => {
+    const busy = await rollup({ agents: [agent("raynor", "alpha", "working")] });
+    const quiet = await rollup({
+      agents: [agent("raynor", "alpha", "idle"), agent("kerrigan", "alpha", "offline")],
+    });
+
+    expect(busy.projects[0]?.activityLevel).toBeGreaterThan(0);
+    expect(quiet.projects[0]?.activityLevel).toBe(0);
+  });
+
+  it("should heat up with work in progress and with how often agents report", async () => {
+    const raynor = [agent("raynor", "alpha", "working")];
+    const baseline = await rollup({ agents: raynor });
+    create({ projectId: ALPHA, title: "t", status: "in_progress", assignee: "raynor" });
+    const working = await rollup({ agents: raynor });
+    const reporting = await rollup({ agents: raynor, progress: { raynor: 4 } });
+
+    const [idle, started, chatty] = [baseline, working, reporting].map((r) => r.projects[0]?.activityLevel ?? -1);
+    expect(started).toBeGreaterThan(idle ?? 1);
+    expect(chatty).toBeGreaterThan(started ?? 1);
+    expect(reporting.projects[0]?.activeTasks[0]?.activityLevel).toBeGreaterThan(
+      working.projects[0]?.activeTasks[0]?.activityLevel ?? 1,
+    );
+  });
+
+  it("should give a busier task a higher level than a quieter one in the same project", async () => {
+    const busy = create({ projectId: ALPHA, title: "busy", status: "in_progress" });
+    create({ projectId: ALPHA, title: "b1", parentId: busy.id, status: "in_progress", assignee: "raynor" });
+    create({ projectId: ALPHA, title: "b2", parentId: busy.id, status: "in_progress", assignee: "kerrigan" });
+    create({ projectId: ALPHA, title: "quiet", status: "in_progress" });
+
+    const result = await rollup({
+      agents: [agent("raynor", "alpha", "working"), agent("kerrigan", "alpha", "working")],
+    });
+
+    const level = new Map(result.projects[0]?.activeTasks.map((t) => [t.title, t.activityLevel]));
+    expect(level.get("busy")).toBeGreaterThan(level.get("quiet") ?? 1);
+    expect(level.get("quiet")).toBeGreaterThan(0);
+  });
+
+  // -- projectIds filter -----------------------------------------------------
+
+  it("should roll up only the requested projects, totals included", async () => {
+    create({ projectId: ALPHA, title: "a" });
+    create({ projectId: BETA, title: "b" });
+
+    const result = await rollup({}, {}, { projectIds: [BETA, "unknown-id"] });
+
+    expect(result.projects.map((p) => p.projectId)).toEqual([BETA]);
+    expect(result.totals).toMatchObject({ projects: 1, tasksTodo: 1 });
+  });
+
+  it("should roll up every project when the filter is empty", async () => {
+    const result = await rollup({}, {}, { projectIds: [] });
+
+    expect(result.projects).toHaveLength(2);
+  });
+
+  // -- failures --------------------------------------------------------------
+
+  it("should throw when the projects cannot be listed", async () => {
+    await expect(
+      rollup({}, { listProjects: () => fail("INTERNAL_ERROR", "disk read failed") }),
+    ).rejects.toThrow("disk read failed");
+  });
+
+  it("should still return the tasks when the agents cannot be read", async () => {
+    create({ projectId: ALPHA, title: "a", status: "in_progress" });
+
+    const result = await rollup({}, { getAgents: async () => fail("INTERNAL_ERROR", "no agents") });
+
+    expect(result.projects[0]).toMatchObject({ tasksInProgress: 1, agents: [], agentCount: 0 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Totals
+// ---------------------------------------------------------------------------
+
+describe("computeTotals", () => {
+  it("should sum work and beacons, and count agents that are not offline", async () => {
+    create({ projectId: ALPHA, title: "a1", status: "in_progress" });
+    create({ projectId: ALPHA, title: "a2" });
+    create({ projectId: BETA, title: "b1" });
+
+    const { totals } = await rollup({
       agents: [
-        agent("A1", "alpha", "working"),
-        agent("A2", "alpha", "idle"),
-        agent("B1", "beta", "working"),
-        agent("G1", "gamma", "working"),
-        agent("Z1", "alpha", "offline"),
+        agent("raynor", "alpha", "blocked"),
+        agent("kerrigan", "beta", "idle"),
+        agent("zeratul", "beta", "offline"),
       ],
-      questionsByProjectId: { "gamma-id": [question("gamma-id")] },
-    });
-    const { projects, totals } = await createCoordinationOverviewService(deps).getOverviewProjects();
-
-    expect(projects).toHaveLength(5);
-    expect(totals.projects).toBe(5);
-    expect(totals.agentsActive).toBe(4); // Z1 offline excluded
-    expect(totals.epicsRemaining).toBe(3); // alpha 1 + delta 2
-    expect(totals.openBeadsRemaining).toBe(5); // alpha 3 + gamma 1 + delta 1
-    expect(totals.blocked).toBe(1);
-    expect(totals.needsInput).toBe(1);
-    expect(totals.portfolioCompletionPercent).toBe(39); // mean(67,50,0)
-  });
-
-  describe("features + activity (adj-209.1.2)", () => {
-    it("should build features[] with assignee-attributed agents + per-feature and per-project activityLevel", async () => {
-      const deps = makeDeps({
-        projects: [
-          project({ id: "alpha-id", name: "alpha", path: "/alpha" }),
-          project({ id: "delta-id", name: "delta", path: "/delta" }),
-        ],
-        scenarioByPath: { "/alpha": "alpha", "/delta": "delta" },
-        agents: [
-          agent("greenplace/Toast", "alpha", "working"), // assignee of alpha-1.3
-          agent("greenplace/Idle", "alpha", "idle"), // on project, not on the feature
-          agent("greenplace/Doc", "delta", "idle"),
-        ],
-        recentProgressCounts: { "greenplace/Toast": 4 },
-      });
-      const { projects } = await createCoordinationOverviewService(deps).getOverviewProjects();
-      const alpha = projects.find((p) => p.projectId === "alpha-id")!;
-      const delta = projects.find((p) => p.projectId === "delta-id")!;
-
-      // Uncapped agent count = ALL agents on the project.
-      expect(alpha.agentCount).toBe(2);
-
-      // Features = the project's in-progress epics.
-      expect(alpha.features).toHaveLength(1);
-      const f = alpha.features[0]!;
-      expect(f.id).toBe("alpha-1");
-      expect(f.completionPercent).toBe(67);
-      expect(f.status).toBe("in_progress");
-      // Only Toast is attributed to the feature (assignee of a child bead); Idle isn't.
-      expect(f.agents).toEqual([{ id: "greenplace/Toast", status: "working" }]);
-      expect(f.activityLevel).toBeGreaterThan(0);
-      expect(f.activityLevel).toBeLessThanOrEqual(1);
-
-      // Project-level activity is populated and the busy project is hotter than the quiet one.
-      expect(alpha.activityLevel).toBeGreaterThan(0);
-      expect(delta.features).toEqual([]);
-      expect(delta.activityLevel).toBe(0);
-      expect(alpha.activityLevel).toBeGreaterThan(delta.activityLevel);
+      questions: [question(BETA)],
     });
 
-    it("should count engaged agents (working) but not idle in the project activity signal", async () => {
-      const base = (status: string) =>
-        makeDeps({
-          projects: [project({ id: "delta-id", name: "delta", path: "/delta" })],
-          scenarioByPath: { "/delta": "delta" }, // delta has no in-progress beads
-          agents: [agent("greenplace/Doc", "delta", status)],
-        });
-      const working = (
-        await createCoordinationOverviewService(base("working")).getOverviewProjects()
-      ).projects[0]!;
-      const idle = (
-        await createCoordinationOverviewService(base("idle")).getOverviewProjects()
-      ).projects[0]!;
-
-      expect(working.activityLevel).toBeGreaterThan(0);
-      expect(idle.activityLevel).toBe(0);
-      expect(working.activityLevel).toBeGreaterThan(idle.activityLevel);
-    });
-
-    it("should raise a feature's activity with recent report_progress cadence", async () => {
-      const build = (counts?: Record<string, number>) =>
-        makeDeps({
-          projects: [project({ id: "gamma-id", name: "gamma", path: "/gamma" })],
-          scenarioByPath: { "/gamma": "gamma" },
-          agents: [agent("greenplace/Nib", "gamma", "working")], // assignee of gamma-1.1
-          ...(counts ? { recentProgressCounts: counts } : {}),
-        });
-      const quiet = (
-        await createCoordinationOverviewService(build()).getOverviewProjects()
-      ).projects[0]!.features[0]!;
-      const chatty = (
-        await createCoordinationOverviewService(
-          build({ "greenplace/Nib": 8 })
-        ).getOverviewProjects()
-      ).projects[0]!.features[0]!;
-
-      expect(chatty.id).toBe("gamma-1");
-      expect(chatty.activityLevel).toBeGreaterThan(quiet.activityLevel);
-    });
-
-    it("should degrade to empty features + zero activity without throwing", async () => {
-      const deps = makeDeps({
-        projects: [project({ id: "alpha-id", name: "alpha", path: "/alpha" })],
-        scenarioByPath: { "/alpha": "alpha" },
-      });
-      deps.fetchProjectBeads = vi.fn(async () => fail("CLI_ERROR", "bd exploded"));
-      const p = (await createCoordinationOverviewService(deps).getOverviewProjects()).projects[0]!;
-      expect(p.degraded).toBe(true);
-      expect(p.features).toEqual([]);
-      expect(p.activityLevel).toBe(0);
+    expect(totals).toEqual({
+      projects: 2,
+      agentsActive: 2,
+      tasksTodo: 2,
+      tasksInProgress: 1,
+      blocked: 1,
+      needsInput: 1,
+      completionPercent: 0,
     });
   });
 
-  describe("projectIds filter (adj-209.1.3)", () => {
-    it("should roll up ONLY the requested projects and never fetch the rest", async () => {
-      const deps = makeDeps({
-        projects: [
-          project({ id: "alpha-id", name: "alpha", path: "/alpha" }),
-          project({ id: "beta-id", name: "beta", path: "/beta" }),
-          project({ id: "gamma-id", name: "gamma", path: "/gamma" }),
-        ],
-        scenarioByPath: { "/alpha": "alpha", "/beta": "beta", "/gamma": "gamma" },
-      });
-      const start = Date.now();
-      const { projects, totals } = await createCoordinationOverviewService(
-        deps
-      ).getOverviewProjects({ projectIds: ["alpha-id", "gamma-id"] });
+  it("should average completion over the projects with work in progress only", async () => {
+    const a = create({ projectId: ALPHA, title: "a", status: "in_progress" });
+    create({ projectId: ALPHA, title: "a1", parentId: a.id, status: "done" });
+    create({ projectId: ALPHA, title: "a2", parentId: a.id });
+    create({ projectId: BETA, title: "queued only" });
 
-      expect(projects.map((p) => p.projectId).sort()).toEqual(["alpha-id", "gamma-id"]);
-      expect(totals.projects).toBe(2);
-      // A small selection is the fast path: unrequested projects are never fetched.
-      expect(deps.fetchProjectBeads).toHaveBeenCalledWith("/alpha");
-      expect(deps.fetchProjectBeads).toHaveBeenCalledWith("/gamma");
-      expect(deps.fetchProjectBeads).not.toHaveBeenCalledWith("/beta");
-      expect(Date.now() - start).toBeLessThan(1000);
-    });
+    const { totals } = await rollup();
 
-    it("should ignore unknown project ids (no error, no existence leak)", async () => {
-      const deps = makeDeps({
-        projects: [project({ id: "alpha-id", name: "alpha", path: "/alpha" })],
-        scenarioByPath: { "/alpha": "alpha" },
-      });
-      const { projects } = await createCoordinationOverviewService(
-        deps
-      ).getOverviewProjects({ projectIds: ["alpha-id", "does-not-exist"] });
-      expect(projects.map((p) => p.projectId)).toEqual(["alpha-id"]);
-    });
-
-    it("should return no projects when every requested id is unknown", async () => {
-      const deps = makeDeps({
-        projects: [project({ id: "alpha-id", name: "alpha", path: "/alpha" })],
-        scenarioByPath: { "/alpha": "alpha" },
-      });
-      const { projects, totals } = await createCoordinationOverviewService(
-        deps
-      ).getOverviewProjects({ projectIds: ["ghost"] });
-      expect(projects).toEqual([]);
-      expect(totals.projects).toBe(0);
-      expect(deps.fetchProjectBeads).not.toHaveBeenCalled();
-    });
-
-    it("should roll up ALL projects when projectIds is omitted or empty", async () => {
-      const deps = makeDeps({
-        projects: [
-          project({ id: "alpha-id", name: "alpha", path: "/alpha" }),
-          project({ id: "beta-id", name: "beta", path: "/beta" }),
-        ],
-        scenarioByPath: { "/alpha": "alpha", "/beta": "beta" },
-      });
-      const svc = createCoordinationOverviewService(deps);
-      expect((await svc.getOverviewProjects()).projects).toHaveLength(2);
-      expect((await svc.getOverviewProjects({ projectIds: [] })).projects).toHaveLength(2);
-    });
+    expect(totals.completionPercent).toBe(50);
   });
 
-  describe("resilience", () => {
-    it("should throw when listProjects fails (route surfaces a 500)", async () => {
-      const deps = makeDeps({ projects: [] });
-      deps.listProjects = vi.fn(() => fail("DB_ERROR", "projects unavailable"));
-      await expect(
-        createCoordinationOverviewService(deps).getOverviewProjects()
-      ).rejects.toThrow();
-    });
-
-    it("should degrade a project whose bd fetch fails, keeping it in the response", async () => {
-      const deps = makeDeps({
-        projects: [project({ id: "alpha-id", name: "alpha", path: "/alpha" })],
-        scenarioByPath: { "/alpha": "alpha" },
-      });
-      deps.fetchProjectBeads = vi.fn(async () => fail("CLI_ERROR", "bd exploded"));
-      const p = (await createCoordinationOverviewService(deps).getOverviewProjects()).projects[0]!;
-      expect(p.degraded).toBe(true);
-      expect(p.openBeadsRemaining).toBe(0);
-      expect(p.activeEpic).toBeNull();
-      expect(p.status).toBe("on_track");
-    });
-
-    it("should fall back to empty agents when getAgents fails", async () => {
-      const deps = makeDeps({
-        projects: [project({ id: "alpha-id", name: "alpha", path: "/alpha" })],
-        scenarioByPath: { "/alpha": "alpha" },
-      });
-      deps.getAgents = vi.fn(async () => fail("TMUX_ERROR", "no tmux"));
-      const { projects, totals } = await createCoordinationOverviewService(deps).getOverviewProjects();
-      expect(projects[0]!.agents).toEqual([]);
-      expect(totals.agentsActive).toBe(0);
-    });
-  });
-
-  describe("performance guarantees (adj-208.4.1)", () => {
-    it("should return promptly with the slow project degraded and the others intact", async () => {
-      const deps = makeDeps({
-        projects: [
-          project({ id: "alpha-id", name: "alpha", path: "/alpha" }),
-          project({ id: "slow-id", name: "slow", path: "/slow" }),
-        ],
-        scenarioByPath: { "/alpha": "alpha" },
-      });
-      // /slow's bead fetch takes far longer than the per-project timeout.
-      deps.fetchProjectBeads = vi.fn(async (path: string) => {
-        if (path === "/slow") {
-          await new Promise<void>((r) => {
-            setTimeout(r, 500);
-          });
-          return ok(beadsFor("alpha"));
-        }
-        return ok(beadsFor("alpha"));
-      });
-
-      const svc = createCoordinationOverviewService(deps, {
-        perProjectTimeoutMs: 40,
-        hardTimeoutMs: 200,
-      });
-
-      const start = Date.now();
-      const { projects } = await svc.getOverviewProjects();
-      const elapsed = Date.now() - start;
-
-      // Must NOT wait for the 500ms slow project.
-      expect(elapsed).toBeLessThan(300);
-
-      const fast = projects.find((p) => p.projectId === "alpha-id")!;
-      const slow = projects.find((p) => p.projectId === "slow-id")!;
-      expect(fast.degraded).toBe(false);
-      expect(fast.activeEpic?.id).toBe("alpha-1");
-      expect(slow.degraded).toBe(true);
-      expect(slow.activeEpic).toBeNull();
-    });
-
-    it("should serve a warm cache without re-fetching bd within the TTL", async () => {
-      const fetchSpy = vi.fn(async () => ok(beadsFor("alpha")));
-      const deps = makeDeps({
-        projects: [project({ id: "alpha-id", name: "alpha", path: "/alpha" })],
-        overrides: { fetchProjectBeads: fetchSpy },
-      });
-      const svc = createCoordinationOverviewService(deps, { cacheTtlMs: 30_000 });
-
-      await svc.getOverviewProjects(); // cold — 1 fetch
-      const second = await svc.getOverviewProjects(); // warm — cache hit, 0 fetch
-
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-      expect(second.projects[0]!.activeEpic?.id).toBe("alpha-1");
-      expect(second.projects[0]!.degraded).toBe(false);
-    });
-
-    it("should serve stale instantly and refresh in the background once the TTL expires", async () => {
-      let clock = 1_000;
-      const fetchSpy = vi.fn(async () => ok(beadsFor("alpha")));
-      const deps = makeDeps({
-        projects: [project({ id: "alpha-id", name: "alpha", path: "/alpha" })],
-        overrides: { fetchProjectBeads: fetchSpy },
-      });
-      const svc = createCoordinationOverviewService(deps, {
-        cacheTtlMs: 100,
-        now: () => clock,
-      });
-
-      await svc.getOverviewProjects(); // cold — fetch #1
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-
-      clock = 1_250; // age 250 > TTL 100 → stale
-      const stale = await svc.getOverviewProjects();
-      // Stale-while-revalidate: instant, real (not degraded) data served from cache.
-      expect(stale.projects[0]!.activeEpic?.id).toBe("alpha-1");
-      expect(stale.projects[0]!.degraded).toBe(false);
-
-      // ...and a background refresh was kicked off.
-      await vi.waitFor(() => {
-        expect(fetchSpy).toHaveBeenCalledTimes(2);
-      });
+  it("should be all zeros when there are no projects", () => {
+    expect(computeTotals([])).toEqual({
+      projects: 0,
+      agentsActive: 0,
+      tasksTodo: 0,
+      tasksInProgress: 0,
+      blocked: 0,
+      needsInput: 0,
+      completionPercent: 0,
     });
   });
 });

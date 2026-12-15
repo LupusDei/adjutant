@@ -289,8 +289,8 @@ describe("AdjutantCore", () => {
 
     it("should not dispatch to behaviors that don't match the event", async () => {
       const behavior = createTestBehavior({
-        name: "bead-only",
-        triggers: ["bead:created"],
+        name: "task-only",
+        triggers: ["task:created"],
       });
       registry.register(behavior);
 
@@ -465,11 +465,9 @@ describe("AdjutantCore", () => {
         lastStatusAt: "2026-01-01",
         lastActivity: null,
         currentTask: null,
-        currentBeadId: null,
         connectedAt: null,
         disconnectedAt: null,
         assignmentCount: 0,
-        lastEpicId: null,
       });
 
       initAdjutantCore({ registry, state, comm });
@@ -505,11 +503,9 @@ describe("AdjutantCore", () => {
         lastStatusAt: "2026-01-01",
         lastActivity: null,
         currentTask: null,
-        currentBeadId: null,
         connectedAt: null,
         disconnectedAt: null,
         assignmentCount: 0,
-        lastEpicId: null,
       });
 
       initAdjutantCore({ registry, state, comm });
@@ -555,7 +551,7 @@ describe("AdjutantCore", () => {
     it("should not filter events without agent ID in data", async () => {
       const behavior = createTestBehavior({
         name: "worker-only",
-        triggers: ["bead:created"],
+        triggers: ["task:created"],
         excludeRoles: ["coordinator"],
       });
       registry.register(behavior);
@@ -569,7 +565,7 @@ describe("AdjutantCore", () => {
       ) => void;
 
       // Event data has no agent/agentId field
-      handler("bead:created", { id: "adj-100", title: "test", status: "open", type: "task" }, 1);
+      handler("task:created", { id: "T-100", title: "test", status: "todo" }, 1);
 
       await vi.waitFor(() => {
         expect(behavior.shouldAct).toHaveBeenCalledOnce();
@@ -593,11 +589,9 @@ describe("AdjutantCore", () => {
         lastStatusAt: "2026-01-01",
         lastActivity: null,
         currentTask: null,
-        currentBeadId: null,
         connectedAt: null,
         disconnectedAt: null,
         assignmentCount: 0,
-        lastEpicId: null,
       });
 
       initAdjutantCore({ registry, state, comm });

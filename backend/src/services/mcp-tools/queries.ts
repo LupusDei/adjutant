@@ -3,17 +3,17 @@
  *
  * Read-only tools that let agents understand system state:
  * - list_agents: List connected/known agents with status
- * - get_project_state: Aggregate dashboard of beads, agents, messages
+ * - get_project_state: Open tasks, connected agents, and recent messages
  * - search_messages: Full-text search across the message store
  */
 
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getConnectedAgents } from "../mcp-server.js";
+import { getConnectedAgents, getProjectContextBySession } from "../mcp-server.js";
 import { getFleetRoster } from "../agent-roster.js";
-import { execBd } from "../bd-client.js";
 import type { MessageStore } from "../message-store.js";
-import type { BeadsIssue } from "../bd-client.js";
+import type { TaskService } from "../task-service.js";
+import type { OpenTaskCounts } from "../../types/tasks.js";
 
 // ============================================================================
 // Types
@@ -40,9 +40,13 @@ interface AgentInfo {
 // Tool registration
 // ============================================================================
 
-export function registerQueryTools(server: McpServer, store: MessageStore): void {
+export function registerQueryTools(
+  server: McpServer,
+  store: MessageStore,
+  taskService: Pick<TaskService, "countOpenByProject">,
+): void {
   registerListAgents(server);
-  registerGetProjectState(server, store);
+  registerGetProjectState(server, store, taskService);
   registerSearchMessages(server, store);
 }
 
@@ -108,23 +112,37 @@ function registerListAgents(server: McpServer): void {
 // get_project_state
 // ============================================================================
 
-function registerGetProjectState(server: McpServer, store: MessageStore): void {
+/** Open tasks in one project, or across every project when no project is given. */
+function openTaskCounts(
+  taskService: Pick<TaskService, "countOpenByProject">,
+  projectId: string | undefined,
+): OpenTaskCounts {
+  const byProject = taskService.countOpenByProject();
+  if (projectId !== undefined) return byProject.get(projectId) ?? { todo: 0, inProgress: 0 };
+
+  const total: OpenTaskCounts = { todo: 0, inProgress: 0 };
+  for (const counts of byProject.values()) {
+    total.todo += counts.todo;
+    total.inProgress += counts.inProgress;
+  }
+  return total;
+}
+
+function registerGetProjectState(
+  server: McpServer,
+  store: MessageStore,
+  taskService: Pick<TaskService, "countOpenByProject">,
+): void {
   server.tool(
     "get_project_state",
+    "Open tasks in your project (every project when your session has none), plus connected agents and recent messages fleet-wide",
     {},
-    async () => {
+    async (_args, extra) => {
       // Connected agents count
       const connected = getConnectedAgents();
       const connectedAgents = connected.length;
 
-      // Open beads count
-      let openBeads = 0;
-      const bdResult = await execBd<BeadsIssue[]>(["list", "--json"]);
-      if (bdResult.success && Array.isArray(bdResult.data)) {
-        openBeads = bdResult.data.filter(
-          (b) => b.status !== "closed",
-        ).length;
-      }
+      const projectId = extra.sessionId ? getProjectContextBySession(extra.sessionId)?.projectId : undefined;
 
       // Recent messages (last 24h)
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -139,8 +157,9 @@ function registerGetProjectState(server: McpServer, store: MessageStore): void {
           {
             type: "text" as const,
             text: JSON.stringify({
+              projectId: projectId ?? null,
+              openTasks: openTaskCounts(taskService, projectId),
               connectedAgents,
-              openBeads,
               recentMessages,
               unreadCounts,
             }),

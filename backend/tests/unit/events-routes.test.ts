@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import express from "express";
 import request from "supertest";
 import { createServer, type Server } from "http";
-import { getEventBus, resetEventBus } from "../../src/services/event-bus.js";
+import { getEventBus, resetEventBus, type TaskEvent } from "../../src/services/event-bus.js";
 
 // Suppress logs in tests
 vi.mock("../../src/utils/index.js", () => ({
@@ -13,6 +13,21 @@ vi.mock("../../src/utils/index.js", () => ({
 }));
 
 import { eventsRouter, getSseClientCount } from "../../src/routes/events.js";
+
+function taskEvent(overrides: Partial<TaskEvent> = {}): TaskEvent {
+  return {
+    id: "T-1",
+    projectId: "proj-1",
+    parentId: null,
+    title: "New task",
+    status: "todo",
+    priority: "normal",
+    assignee: null,
+    actor: "user",
+    at: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
 
 function createTestApp() {
   const app = express();
@@ -166,61 +181,47 @@ describe("events routes (SSE)", () => {
       expect(allText).toContain('"agent":"test-agent"');
     });
 
-    it("should map bead events to bead_update SSE type", async () => {
+    it("should map task events to the task_update SSE type", async () => {
       await new Promise<void>((resolve) => server.listen(0, resolve));
 
       const client = connectSse(server);
       await client.waitForEvents(1);
 
-      getEventBus().emit("bead:created", {
-        id: "bead-1",
-        title: "New Issue",
-        status: "open",
-        type: "task",
-      });
+      getEventBus().emit("task:created", taskEvent());
 
       const received = await client.waitForEvents(2);
       client.close();
 
       const allText = received.join("");
-      expect(allText).toContain("event: bead_update");
+      expect(allText).toContain("event: task_update");
       expect(allText).toContain('"action":"created"');
+      expect(allText).toContain('"id":"T-1"');
     });
 
-    it("should map multiple bead event types to same SSE type", async () => {
+    it("should map every task event to the same SSE type with its own action", async () => {
       await new Promise<void>((resolve) => server.listen(0, resolve));
 
       const client = connectSse(server);
       await client.waitForEvents(1);
 
-      getEventBus().emit("bead:created", {
-        id: "bead-1",
-        title: "Issue",
-        status: "open",
-        type: "task",
-      });
-      getEventBus().emit("bead:updated", {
-        id: "bead-1",
-        status: "in_progress",
-        title: "Issue",
-        updatedAt: "2026-01-01T00:00:00Z",
-      });
-      getEventBus().emit("bead:closed", {
-        id: "bead-1",
-        title: "Issue",
-        closedAt: "2026-01-01T00:00:00Z",
-      });
+      const bus = getEventBus();
+      const { id, projectId, title, actor, at } = taskEvent();
+      bus.emit("task:created", taskEvent());
+      bus.emit("task:updated", { ...taskEvent({ status: "done" }), previousStatus: "todo", previousAssignee: null });
+      bus.emit("task:completed", taskEvent({ status: "done" }));
+      bus.emit("task:assigned", { ...taskEvent(), assignee: "onyx" });
+      bus.emit("task:deleted", { id, projectId, title, actor, at, deletedIds: [id] });
+      // Emitted last, so once it arrives every task event has arrived too.
+      bus.emit("agent:status_changed", { agent: "onyx", status: "idle" });
 
-      const received = await client.waitForEvents(4);
+      await vi.waitFor(() => { expect(client.events.join("")).toContain("event: agent_status"); });
       client.close();
 
-      const allText = received.join("");
-      // All three should be bead_update but with different actions
-      const beadMatches = allText.match(/event: bead_update/g);
-      expect(beadMatches).toHaveLength(3);
-      expect(allText).toContain('"action":"created"');
-      expect(allText).toContain('"action":"updated"');
-      expect(allText).toContain('"action":"closed"');
+      const allText = client.events.join("");
+      expect(allText.match(/event: task_update/g)).toHaveLength(5);
+      for (const action of ["created", "updated", "completed", "assigned", "deleted"]) {
+        expect(allText).toContain(`"action":"${action}"`);
+      }
     });
 
     it("should include sequence IDs in SSE messages", async () => {
@@ -247,9 +248,9 @@ describe("events routes (SSE)", () => {
 
       // Pre-emit some events to advance the sequence
       const bus = getEventBus();
-      bus.emit("bead:created", { id: "b-1", title: "t1", status: "open", type: "task" });
-      bus.emit("bead:created", { id: "b-2", title: "t2", status: "open", type: "task" });
-      bus.emit("bead:created", { id: "b-3", title: "t3", status: "open", type: "task" });
+      bus.emit("task:created", taskEvent({ id: "T-1" }));
+      bus.emit("task:created", taskEvent({ id: "T-2" }));
+      bus.emit("task:created", taskEvent({ id: "T-3" }));
       const currentSeq = bus.getSeq(); // should be 3
 
       // Connect with Last-Event-ID = 3
@@ -285,12 +286,7 @@ describe("events routes (SSE)", () => {
       const bus = getEventBus();
 
       // Emit one of each required type
-      bus.emit("bead:updated", {
-        id: "b-1",
-        status: "open",
-        title: "T",
-        updatedAt: "2026-01-01T00:00:00Z",
-      });
+      bus.emit("task:updated", { ...taskEvent(), previousStatus: "in_progress", previousAssignee: null });
       bus.emit("agent:status_changed", {
         agent: "onyx",
         status: "idle",
@@ -305,7 +301,7 @@ describe("events routes (SSE)", () => {
       client.close();
 
       const allText = received.join("");
-      expect(allText).toContain("event: bead_update");
+      expect(allText).toContain("event: task_update");
       expect(allText).toContain("event: agent_status");
       expect(allText).toContain("event: stream_status");
     });

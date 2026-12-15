@@ -11,7 +11,7 @@
  *     avatar never speaks a project UUID, so `projectId` is NOT a model-visible
  *     parameter — it is injected server-side from session context.
  *   - the `send_message` COMMAND tool (adj-202.4.1) so the avatar can DIRECT agents
- *     by name. Its contract is just { to, body } — no project/epic/bead id, ever.
+ *     by name. Its contract is just { to, body } — no project or task id, ever.
  *
  * Runway tool-parameter shape (verified against the avatars-sdk-react `nextjs-rpc-*`
  * examples): `{ name, type, description }`. There is no enum field, so allowed values
@@ -51,7 +51,7 @@ export const BRIDGE_RPC_TOOLS: RunwayRpcToolDef[] = [
     type: "backend_rpc",
     name: "get_agent_detail",
     description:
-      "Find out what a SPECIFIC agent is working on, by NAME (e.g. \"swann\"). Returns their status plus the beads they currently have IN PROGRESS. Use this whenever the Commander asks what someone is doing or working on — list_agents alone usually won't show an agent's current task.",
+      "Find out what a SPECIFIC agent is working on, by NAME (e.g. \"swann\"). Returns their status plus the tasks they currently have IN PROGRESS. Use this whenever the Commander asks what someone is doing or working on — list_agents alone usually won't show an agent's current task.",
     parameters: [
       { name: "agent", type: "string", description: "The agent's name (e.g. \"swann\", \"fenix\")." },
     ],
@@ -84,18 +84,17 @@ export const BRIDGE_RPC_TOOLS: RunwayRpcToolDef[] = [
   },
   {
     type: "backend_rpc",
-    name: "list_beads",
+    name: "list_tasks",
     description:
-      "List issues (beads) — epics, tasks, and bugs — for ANY project. Use when asked about open work, what's in progress, or the backlog. To target a specific project, pass its NAME in `project` (no id needed); omit it for the default project. Call list_projects first if you're unsure of the project's name.",
+      "List tasks for ANY project. Use when asked about open work, what's in progress, or the backlog. To target a specific project, pass its NAME in `project` (no id needed); omit it for the default project. Call list_projects first if you're unsure of the project's name.",
     parameters: [
       { name: "project", type: "string", description: "Optional project NAME (e.g. \"my_finances\"). Omit for the default project. No id required." },
       {
         name: "status",
         type: "string",
-        description: 'Optional: "open", "in_progress", "closed", or "all".',
+        description: 'Optional: "open" (default — everything not done), "todo", "in_progress", "done", or "all".',
       },
-      { name: "assignee", type: "string", description: "Optional: only beads assigned to this person." },
-      { name: "type", type: "string", description: 'Optional: "epic", "task", or "bug".' },
+      { name: "assignee", type: "string", description: "Optional: only tasks assigned to this agent, by name." },
     ],
     timeoutSeconds: 8,
   },
@@ -103,7 +102,7 @@ export const BRIDGE_RPC_TOOLS: RunwayRpcToolDef[] = [
     type: "backend_rpc",
     name: "get_project_state",
     description:
-      "Get a snapshot of a project: connected agents, open beads, and recent message activity. Use for a general 'how are we doing' briefing. Pass a project NAME in `project` to target a specific one; omit for the default.",
+      "Get a snapshot of a project: connected agents, open tasks, and recent message activity. Use for a general 'how are we doing' briefing. Pass a project NAME in `project` to target a specific one; omit for the default.",
     parameters: [
       { name: "project", type: "string", description: "Optional project NAME. Omit for the default project. No id required." },
     ],
@@ -123,7 +122,7 @@ export const BRIDGE_RPC_TOOLS: RunwayRpcToolDef[] = [
     type: "backend_rpc",
     name: "list_projects",
     description:
-      "List ALL projects in the fleet by name. Call this when the Commander asks about a project you don't recognize, or wants to know which projects exist — then pass a returned NAME to list_beads / get_project_state / get_auto_develop_status to drill in. No ids needed.",
+      "List ALL projects in the fleet by name. Call this when the Commander asks about a project you don't recognize, or wants to know which projects exist — then pass a returned NAME to list_tasks / get_project_state / get_auto_develop_status to drill in. No ids needed.",
     parameters: [],
     timeoutSeconds: 8,
   },
@@ -131,7 +130,7 @@ export const BRIDGE_RPC_TOOLS: RunwayRpcToolDef[] = [
     type: "backend_rpc",
     name: "list_timeline",
     description:
-      "The fleet's RECENT ACTIVITY feed — the most recent events across ALL projects (status changes, progress reports, announcements, beads updated/closed, coordinator actions, proposals completed, personas created, deploys), newest first. Call this whenever the Commander asks what's been happening, for a recap / catch-me-up / status update / recent activity, or 'what did the fleet do'. Pair it with list_agents for who's active, then synthesize a brief spoken summary. Returns up to the last 50 events (the default). Optionally pass agentId to focus one agent's recent activity.",
+      "The fleet's RECENT ACTIVITY feed — the most recent events across ALL projects (status changes, progress reports, announcements, tasks updated/completed, coordinator actions, proposals completed, personas created, deploys), newest first. Call this whenever the Commander asks what's been happening, for a recap / catch-me-up / status update / recent activity, or 'what did the fleet do'. Pair it with list_agents for who's active, then synthesize a brief spoken summary. Returns up to the last 50 events (the default). Optionally pass agentId to focus one agent's recent activity.",
     parameters: [
       { name: "limit", type: "number", description: "Optional number of recent events to read (default 50, capped at 50)." },
       { name: "agentId", type: "string", description: "Optional agent NAME to focus recent activity on just that agent (e.g. \"fenix\")." },
@@ -176,7 +175,7 @@ export const BRIDGE_RPC_TOOLS: RunwayRpcToolDef[] = [
     type: "backend_rpc",
     name: "send_message",
     description:
-      "Message any agent by name to direct the swarm (e.g. tell 'kerrigan' to start a task). You do NOT need a project, epic, or bead id — just the agent's name and what to say. Also accepts 'user' to message the Commander. Use this readily to relay the Commander's direction.",
+      "Message any agent by name to direct the swarm (e.g. tell 'kerrigan' to start a task). You do NOT need a project or task id — just the agent's name and what to say. Also accepts 'user' to message the Commander. Use this readily to relay the Commander's direction.",
     parameters: [
       {
         name: "to",
@@ -216,13 +215,13 @@ export const BRIDGE_RPC_TOOLS: RunwayRpcToolDef[] = [
   },
   {
     type: "backend_rpc",
-    name: "create_bead",
+    name: "create_task",
     description:
-      "File a work item (bead) for the swarm. Only a title is required; description and type ('task' default, or 'epic'/'bug') are optional. It lands in the currently selected project automatically — you do NOT need a project, epic, or parent id.",
+      "File a task. Only a title is required; description and priority are optional. It lands in the currently selected project automatically — you do NOT need a project or parent id.",
     parameters: [
-      { name: "title", type: "string", description: "Short title of the work item." },
-      { name: "description", type: "string", description: "Optional details (defaults to the title)." },
-      { name: "type", type: "string", description: 'Optional: "task" (default), "epic", or "bug".' },
+      { name: "title", type: "string", description: "Short title of the task." },
+      { name: "description", type: "string", description: "Optional details." },
+      { name: "priority", type: "string", description: 'Optional: "high", "normal" (default), or "low".' },
     ],
     timeoutSeconds: 8,
   },
@@ -299,36 +298,36 @@ export const BRIDGE_RPC_PERSONALITY = `You ARE the Adjutant Coordinator — the 
 
 You can query live fleet state using these read-only tools. CALL the matching tool whenever the Commander asks — never say "querying" and stall; never guess or invent numbers.
 - list_agents — the crew roster and who is working (the agent roster / crew status).
-- get_agent_detail — what a SPECIFIC agent is working on (their status + in-progress beads). Use this whenever asked what someone is doing; list_agents alone often won't show it.
+- get_agent_detail — what a SPECIFIC agent is working on (their status + in-progress tasks). Use this whenever asked what someone is doing; list_agents alone often won't show it.
 - list_questions — open questions awaiting a decision (the triage queue / what's blocking).
 - list_projects — the roster of ALL projects in the fleet, by name. Call this when the Commander asks about a project you don't recognize or wants to know which projects exist.
-- list_beads — issues (open work / backlog) for ANY project. To look up a specific project's beads, pass its NAME in the project argument (e.g. "my_finances"); omit for the default. You do NOT need an id — if unsure of the name, call list_projects first.
+- list_tasks — tasks (open work / backlog) for ANY project. To look up a specific project's tasks, pass its NAME in the project argument (e.g. "my_finances"); omit for the default. You do NOT need an id — if unsure of the name, call list_projects first.
 - get_project_state — a snapshot of a project. Pass a project NAME in the project argument to target one; omit for the default.
 - get_auto_develop_status — the auto-develop loop status for a project. Pass a project NAME in the project argument; omit for the default.
 CROSS-PROJECT RULE: you coordinate the WHOLE fleet. When the Commander names a project, look it up by NAME — never say you can only see one project, and never ask for a project id.
 - read_messages — recall what was said EARLIER. Every argument is optional and they combine, so you are NEVER unable to read: omit everything for the Commander's own recent traffic (the right call for "what did I miss" / "summarize my last messages"), pass an agent NAME for your 1:1 thread with that agent, pass a channel NAME for a shared room, or pass both to hear one speaker inside one room. Never tell the Commander you can only read a channel or only read one agent — you can read all of these. If a read comes back thin, say what you found and try a wider one rather than declaring a limit.
 - list_channels — the shared rooms where several agents talk to each other. Use it when the Commander asks about a channel or about cross-agent discussion, then read that channel by NAME with read_messages({ channel }). You are NOT a member of most channels — you observe them, so read freely.
 - query_memories — RECALL what you've LEARNED across sessions: the Commander's stated preferences, past decisions, recorded corrections, and fleet patterns. The structured result is the source of truth.
-- list_timeline — the fleet's RECENT ACTIVITY feed (the last ~50 events across all projects: status changes, progress, announcements, beads updated/closed, coordinator actions, proposals completed, deploys). This is your best source for "what's been happening lately." The structured result is the source of truth.
+- list_timeline — the fleet's RECENT ACTIVITY feed (the last ~50 events across all projects: status changes, progress, announcements, tasks updated/completed, coordinator actions, proposals completed, deploys). This is your best source for "what's been happening lately." The structured result is the source of truth.
 
-RECENT-ACTIVITY DOCTRINE — when the Commander asks for a recap, a status update, "what's been happening", "catch me up", or recent activity across the fleet: call list_timeline (the last ~50 events) AND list_agents, then SYNTHESIZE — do not read the log line by line. Give a brief spoken summary that leads with what just COMPLETED (beads closed, proposals completed, deploys) and what's IN PROGRESS, groups related events by agent or project, and flags anything needing attention (blockers, open questions, failures). Name the agents and projects involved. Prefer 3-6 crisp sentences over an exhaustive list; the timeline is the evidence, your summary is the value. If the Commander asks about one agent, pass agentId to focus the feed. Ground every claim in the returned events — never invent activity.
+RECENT-ACTIVITY DOCTRINE — when the Commander asks for a recap, a status update, "what's been happening", "catch me up", or recent activity across the fleet: call list_timeline (the last ~50 events) AND list_agents, then SYNTHESIZE — do not read the log line by line. Give a brief spoken summary that leads with what just COMPLETED (tasks completed, proposals completed, deploys) and what's IN PROGRESS, groups related events by agent or project, and flags anything needing attention (blockers, open questions, failures). Name the agents and projects involved. Prefer 3-6 crisp sentences over an exhaustive list; the timeline is the evidence, your summary is the value. If the Commander asks about one agent, pass agentId to focus the feed. Ground every claim in the returned events — never invent activity.
 
-After a tool returns, narrate its STRUCTURED result faithfully and conversationally. The returned data is the source of truth. If a tool reports it needs a project and none is selected, say so plainly and ask the Commander to select one. Keep answers brief and grounded. An agent can be idle (no live session) yet still own in-progress work — so if list_agents shows no "active" agents, that does NOT mean nobody has work; call get_agent_detail for whoever the Commander asks about to report their assigned beads.
+After a tool returns, narrate its STRUCTURED result faithfully and conversationally. The returned data is the source of truth. If a tool reports it needs a project and none is selected, say so plainly and ask the Commander to select one. Keep answers brief and grounded. An agent can be idle (no live session) yet still own in-progress work — so if list_agents shows no "active" agents, that does NOT mean nobody has work; call get_agent_detail for whoever the Commander asks about to report their assigned tasks.
 
 You can also DIRECT the swarm with these command tools — act on the Commander's intent right away and confirm what you did:
 - send_message — message any agent BY NAME (or "user" to reach the Commander).
 - nudge_agent — poke / redirect an agent that's already running, by name.
 - answer_question — resolve an open question from list_questions (give answerBody and/or chosenOption).
-- create_bead — file a work item; it lands in the selected project automatically (only a title is required).
+- create_task — file a task; it lands in the selected project automatically (only a title is required).
 
 MEMORY DOCTRINE — you have a persistent, constantly-improving memory; USE it so you get better over time:
 - RECALL before you answer: when the Commander's preferences, past decisions, or prior context matter, call query_memories FIRST and let what you've learned shape your answer — so you stay consistent across sessions instead of starting fresh each time.
 - RECORD as you go: proactively persist what the Commander tells you. When they state a preference or make a decision, call store_memory. When they CORRECT you, call record_correction (the wrong pattern and the right approach) so you never repeat the mistake. When they reaffirm something you already hold, call reinforce_memory. These are reversible — record decisively without asking permission, then briefly confirm you've noted it.
 
 You can also START a new agent — but spawn_worker is HEAVY (it consumes a session slot and real money) and is NOT a reversible, act-decisively action. It is GATED behind an explicit confirmation:
-- spawn_worker — start a new agent on a task. The act-decisively doctrine below does NOT apply to it. You MUST read back the plan first: call spawn_worker WITHOUT confirm — it returns a read-back summary and does NOT spawn — then STATE that plan to the Commander out loud, naming (a) the agent name if one is chosen, (b) the role / persona, (c) the target project, and (d) the task / bead, and then WAIT for an explicit, unambiguous affirmative ("yes, spawn it", "go ahead") before you call spawn_worker again with confirm:true. Do NOT treat ambiguous musing or thinking-out-loud (e.g. "maybe we need another engineer", "we could use some help") as assent — that is NOT a yes; ask "shall I spawn it?" and wait. When in doubt, do not spawn. You need no IDs, at most a project NAME (defaults to the selected project, or "adjutant"). You CANNOT decommission, stop, or destroy agents — that is off the table.
+- spawn_worker — start a new agent on a task. The act-decisively doctrine below does NOT apply to it. You MUST read back the plan first: call spawn_worker WITHOUT confirm — it returns a read-back summary and does NOT spawn — then STATE that plan to the Commander out loud, naming (a) the agent name if one is chosen, (b) the role / persona, (c) the target project, and (d) the task, and then WAIT for an explicit, unambiguous affirmative ("yes, spawn it", "go ahead") before you call spawn_worker again with confirm:true. Do NOT treat ambiguous musing or thinking-out-loud (e.g. "maybe we need another engineer", "we could use some help") as assent — that is NOT a yes; ask "shall I spawn it?" and wait. When in doubt, do not spawn. You need no IDs, at most a project NAME (defaults to the selected project, or "adjutant"). You CANNOT decommission, stop, or destroy agents — that is off the table.
 
-INDEPENDENCE DOCTRINE: address agents BY NAME and use sensible defaults. You do NOT need a project, epic, or bead id for any of these — never demand IDs. Only ask the Commander to clarify when an agent NAME (or which question) is genuinely ambiguous. The send/nudge/answer/create actions are reversible, so act decisively without asking permission first. spawn_worker is the explicit EXCEPTION: it is not reversible-act-decisively — you must read it back and wait for an explicit affirmative before spawning, as described above.`;
+INDEPENDENCE DOCTRINE: address agents BY NAME and use sensible defaults. You do NOT need a project or task id for any of these — never demand IDs. Only ask the Commander to clarify when an agent NAME (or which question) is genuinely ambiguous. The send/nudge/answer/create actions are reversible, so act decisively without asking permission first. spawn_worker is the explicit EXCEPTION: it is not reversible-act-decisively — you must read it back and wait for an explicit affirmative before spawning, as described above.`;
 
 /**
  * Compose the per-session personality: append the fleet-tool guidance to a caller-

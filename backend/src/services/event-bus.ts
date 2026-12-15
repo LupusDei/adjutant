@@ -4,7 +4,7 @@
  * In-process pub/sub using Node.js EventEmitter.
  * Services emit domain events, and consumers (SSE, WebSocket) subscribe to them.
  *
- * Event naming convention: "domain:action" (e.g., "bead:updated", "agent:status_changed")
+ * Event naming convention: "domain:action" (e.g., "task:updated", "agent:status_changed")
  */
 
 import { EventEmitter } from "events";
@@ -14,37 +14,43 @@ import { logInfo } from "../utils/index.js";
 // Event Types
 // ============================================================================
 
-export interface BeadCreatedEvent {
+/**
+ * Snapshot of a task as carried by every `task:*` event. `id` is the task id, which
+ * is also what consumers such as the signal aggregator deduplicate on.
+ */
+export interface TaskEvent {
+  /** Task id, e.g. `T-12`. */
   id: string;
+  projectId: string;
+  parentId: string | null;
   title: string;
   status: string;
-  type: string;
+  priority: string;
+  assignee: string | null;
+  /** Who made the change: `user` for the operator, otherwise an agent id. */
+  actor: string;
+  /** When the change happened (ISO-8601). */
+  at: string;
 }
 
-export interface BeadUpdatedEvent {
+export interface TaskUpdatedEvent extends TaskEvent {
+  previousStatus: string;
+  previousAssignee: string | null;
+}
+
+/** Emitted when a task gains an assignee — at creation or on reassignment. */
+export interface TaskAssignedEvent extends TaskEvent {
+  assignee: string;
+}
+
+export interface TaskDeletedEvent {
   id: string;
-  status: string;
+  projectId: string;
   title: string;
-  updatedAt: string;
-  assignee?: string;
-}
-
-export interface BeadClosedEvent {
-  id: string;
-  title: string;
-  closedAt: string;
-  /** Bead type (epic, task, bug). Used by quality-gate to skip epics. */
-  type?: string;
-  /** Close reason (e.g., "by-design", "deferred"). Used by quality-gate to skip non-completion closures. */
-  reason?: string;
-  /** Agent who owned the bead. Used by quality-gate to check build status. */
-  assignee?: string;
-}
-
-export interface BeadAssignedEvent {
-  beadId: string;
-  agentId: string;
-  assignedBy: string;  // behavior name that made the assignment
+  actor: string;
+  at: string;
+  /** The task itself followed by any subtasks removed with it. */
+  deletedIds: string[];
 }
 
 export interface AgentStatusEvent {
@@ -53,8 +59,8 @@ export interface AgentStatusEvent {
   activity?: string | undefined;
   /** Canonical agent identifier (same as `agent`; preferred in new code) */
   agentId?: string | undefined;
-  /** Bead the agent is currently working on */
-  beadId?: string | undefined;
+  /** Task the agent is currently working on */
+  taskId?: string | undefined;
   /** Current task description (same as `activity`; preferred in new code) */
   task?: string | undefined;
 }
@@ -103,7 +109,7 @@ export interface BuildPassedEvent {
 
 export interface MergeCompletedEvent {
   branch: string;
-  beadId: string;
+  taskId: string;
 }
 
 export interface MergeConflictEvent {
@@ -148,7 +154,6 @@ export interface ProposalScoredEvent {
 export interface ProposalCompletedEvent {
   proposalId: string;
   projectId: string;
-  epicId?: string;
 }
 
 export interface AutoDevelopPhaseChangedEvent {
@@ -184,10 +189,12 @@ export interface PersonaCreatedEvent {
  * Map of event names to their payload types.
  */
 export interface EventMap {
-  "bead:created": BeadCreatedEvent;
-  "bead:updated": BeadUpdatedEvent;
-  "bead:closed": BeadClosedEvent;
-  "bead:assigned": BeadAssignedEvent;
+  "task:created": TaskEvent;
+  "task:updated": TaskUpdatedEvent;
+  /** Fires alongside `task:updated` when a task reaches `done`. */
+  "task:completed": TaskEvent;
+  "task:assigned": TaskAssignedEvent;
+  "task:deleted": TaskDeletedEvent;
   "agent:status_changed": AgentStatusEvent;
   "stream:status": StreamStatusEvent;
   "session:cost": Record<string, unknown>;
@@ -282,7 +289,7 @@ class EventBus {
     const counts: Record<string, number> = {};
     counts["*"] = this.emitter.listenerCount("*");
     const events: EventName[] = [
-      "bead:created", "bead:updated", "bead:closed", "bead:assigned",
+      "task:created", "task:updated", "task:completed", "task:assigned", "task:deleted",
       "agent:status_changed", "stream:status",
       "correction:detected", "learning:created",
       "build:failed", "build:passed", "merge:completed", "merge:conflict", "coordinator:action",

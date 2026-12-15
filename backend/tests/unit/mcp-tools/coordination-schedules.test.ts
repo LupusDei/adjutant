@@ -33,20 +33,12 @@ vi.mock("../../../src/services/agent-spawner-service.js", () => ({
   spawnAgent: vi.fn(),
 }));
 
-vi.mock("../../../src/services/beads/beads-mutations.js", () => ({
-  updateBead: vi.fn(),
-}));
-
 vi.mock("../../../src/services/session-bridge.js", () => ({
   getSessionBridge: () => ({
     sendInput: vi.fn(),
     registry: { findByName: vi.fn() },
     listSessions: vi.fn(),
   }),
-}));
-
-vi.mock("../../../src/services/bd-client.js", () => ({
-  execBd: vi.fn(),
 }));
 
 const { mockTool, MockMcpServer } = vi.hoisted(() => {
@@ -144,7 +136,7 @@ function createMockEventStore(): EventStore {
       agentId: "adjutant",
       action: "test",
       detail: null,
-      beadId: null,
+      taskId: null,
       messageId: null,
       createdAt: "2026-03-09T00:00:00Z",
     }),
@@ -202,6 +194,7 @@ function getToolHandler(
     server,
     opts?.state ?? createMockState(),
     opts?.messageStore ?? createMockMessageStore(),
+    { listTasks: vi.fn().mockReturnValue([]), updateTask: vi.fn() },
     opts?.stimulusEngine === NONE ? undefined : (opts?.stimulusEngine ?? createMockStimulusEngine()),
     opts?.eventStore ?? createMockEventStore(),
     opts?.cronScheduleStore === NONE ? undefined : (opts?.cronScheduleStore ?? createMockCronScheduleStore()),

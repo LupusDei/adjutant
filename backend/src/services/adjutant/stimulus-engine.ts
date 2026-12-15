@@ -523,8 +523,8 @@ export interface StateSnapshot {
   workingAgents: number;
   blockedAgents: number;
   idleAgents: number;
-  inProgressBeads: number;
-  readyBeads: number;
+  tasksInProgress: number;
+  tasksTodo: number;
 }
 
 // ============================================================================
@@ -533,7 +533,7 @@ export interface StateSnapshot {
 
 /** A change that happened since the last nudge */
 export interface DeltaItem {
-  /** Short category: "agent", "message", "proposal", "bead", "phase" */
+  /** Short category: "agent", "message", "proposal", "task", "phase" */
   category: string;
   /** Human-readable summary, e.g. "duke: working → done" */
   summary: string;
@@ -584,8 +584,7 @@ export function buildSituationPrompt(input: SituationPromptInput): string {
   const st = input.stateSnapshot;
   lines.push("## Current State");
   lines.push(`Active agents: ${st.activeAgents} (${st.workingAgents} working, ${st.blockedAgents} blocked, ${st.idleAgents} idle)`);
-  lines.push(`In-progress beads: ${st.inProgressBeads}`);
-  lines.push(`Ready beads: ${st.readyBeads}`);
+  lines.push(`Tasks: ${st.tasksInProgress} in progress, ${st.tasksTodo} to do`);
   lines.push("");
 
   // Pending Schedule
@@ -665,9 +664,9 @@ export function buildBootstrapPrompt(): string {
 
   lines.push("BOOTSTRAP -- Adjutant system starting up.");
   lines.push("");
-  lines.push("Gather the current state (list_agents, list_beads) and assess:");
+  lines.push("Gather the current state (list_agents, list_tasks) and assess:");
   lines.push("- Are any agents active? What are they working on?");
-  lines.push("- Are there ready beads that need assignment?");
+  lines.push("- Are there open tasks that need assignment?");
   lines.push("- Any anomalies?");
   lines.push("");
   lines.push("Take any immediate actions needed, then schedule your first check-ins using schedule_check.");

@@ -91,7 +91,7 @@ describe("database", () => {
         const migrations = db
           .prepare("SELECT * FROM migrations")
           .all() as { name: string }[];
-        expect(migrations).toHaveLength(39); // adj-j7az6: migration 039-artifacts added (was 38 at 038-agent-status)
+        expect(migrations).toHaveLength(41);
         expect(migrations[0]?.name).toBe("001-initial.sql");
       } finally {
         db.close();
@@ -156,7 +156,7 @@ describe("database", () => {
         // Verify agent_costs columns
         const costCols = db.prepare("PRAGMA table_info(agent_costs)").all() as { name: string }[];
         const costColNames = costCols.map((c) => c.name);
-        for (const col of ["id", "session_id", "agent_id", "bead_id", "project_path", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "total_cost", "recorded_at"]) {
+        for (const col of ["id", "session_id", "agent_id", "task_id", "project_path", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "total_cost", "recorded_at"]) {
           expect(costColNames).toContain(col);
         }
 
@@ -166,7 +166,7 @@ describe("database", () => {
           .all() as { name: string }[];
         const costIndexNames = costIndexes.map((i) => i.name);
         expect(costIndexNames).toContain("idx_agent_costs_session");
-        expect(costIndexNames).toContain("idx_agent_costs_bead");
+        expect(costIndexNames).toContain("idx_agent_costs_task");
         expect(costIndexNames).toContain("idx_agent_costs_recorded");
 
         // Verify cost_budgets columns
@@ -178,7 +178,7 @@ describe("database", () => {
 
         // Verify insert works for both tables
         db.prepare(
-          `INSERT INTO agent_costs (session_id, agent_id, bead_id, project_path, input_tokens, output_tokens, total_cost)
+          `INSERT INTO agent_costs (session_id, agent_id, task_id, project_path, input_tokens, output_tokens, total_cost)
            VALUES ('sess-1', 'agent-1', 'adj-001', '/project', 1000, 500, 0.05)`
         ).run();
         const costRow = db.prepare("SELECT * FROM agent_costs WHERE session_id = 'sess-1'").get() as Record<string, unknown>;

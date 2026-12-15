@@ -32,10 +32,6 @@ vi.mock("../../src/services/mcp-tools/status.js", () => ({
   clearAgentStatus: vi.fn(),
 }));
 
-vi.mock("../../src/services/bd-client.js", () => ({
-  resolveBeadsDir: vi.fn(),
-}));
-
 vi.mock("../../src/services/projects-service.js", () => ({
   getProject: vi.fn(),
   listProjects: vi.fn(),

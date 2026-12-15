@@ -74,7 +74,6 @@ const mockProjectContext = {
   projectId: "proj-1",
   projectName: "test-project",
   projectPath: "/tmp/test-project",
-  beadsDir: "/tmp/test-project/.beads",
 };
 
 const mockProject = {

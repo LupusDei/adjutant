@@ -147,7 +147,7 @@ describe("MCP Status Tools", () => {
     it("should store status and return acknowledged", async () => {
       const tool = server.getTool("set_status")!;
       const result = await tool.handler(
-        { status: "working", task: "Implementing feature X", beadId: "adj-42" },
+        { status: "working", task: "Implementing feature X", taskId: "T-42" },
         fakeExtra(),
       );
       expect(result).toEqual({
@@ -159,7 +159,7 @@ describe("MCP Status Tools", () => {
         agentId: "agent-1",
         status: "working",
         task: "Implementing feature X",
-        beadId: "adj-42",
+        taskId: "T-42",
       });
     });
 
@@ -269,7 +269,7 @@ describe("MCP Status Tools", () => {
           type: "completion",
           title: "Feature X done",
           body: "All tests passing",
-          beadId: "adj-42",
+          taskId: "T-42",
         },
         fakeExtra(),
       )) as { content: { text: string }[] };
@@ -289,7 +289,7 @@ describe("MCP Status Tools", () => {
       expect(messages[0]!.eventType).toBe("announcement");
       expect(messages[0]!.metadata).toMatchObject({
         announcementType: "completion",
-        beadId: "adj-42",
+        taskId: "T-42",
       });
     });
 
@@ -306,7 +306,7 @@ describe("MCP Status Tools", () => {
           type: "completion",
           title: "Deploy done",
           body: "All services running",
-          beadId: "adj-99",
+          taskId: "T-99",
         },
         fakeExtra(),
       )) as { content: { text: string }[] };
@@ -322,7 +322,7 @@ describe("MCP Status Tools", () => {
       expect(notification.data.body).toBe("All services running");
       expect(notification.data.messageId).toBe(parsed.messageId);
       expect(notification.data.announcementType).toBe("completion");
-      expect(notification.data.beadId).toBe("adj-99");
+      expect(notification.data.taskId).toBe("T-99");
       // Must NOT have old "from" field
       expect(notification.data.from).toBeUndefined();
 

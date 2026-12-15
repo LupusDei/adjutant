@@ -168,7 +168,7 @@ describe("Event-driven cost extraction", () => {
       tokens: { input: 50000 },
     });
     mockGetAgentStatuses.mockReturnValue(
-      new Map([["engineer-1", { beadId: "adj-066.5" }]])
+      new Map([["engineer-1", { taskId: "T-66" }]])
     );
 
     emitStatusChanged("engineer-1", "working");
@@ -188,7 +188,7 @@ describe("Event-driven cost extraction", () => {
         contextPercent: 42,
         tokens: { input: 50000 },
         agentId: "engineer-1",
-        beadId: "adj-066.5",
+        taskId: "T-66",
       })
     );
   });

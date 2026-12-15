@@ -89,7 +89,7 @@ describe("agent_questions migration", () => {
         "answer_body",
         "chosen_option",
         "answered_by",
-        "bead_id",
+        "task_id",
         "conversation_id",
         "created_at",
         "answered_at",

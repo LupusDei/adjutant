@@ -3,7 +3,6 @@
  */
 
 export { agentsRouter } from "./agents.js";
-export { beadsRouter } from "./beads.js";
 export { devicesRouter } from "./devices.js";
 export { eventsRouter, createEventsRouter } from "./events.js";
 export { mcpRouter } from "./mcp.js";
@@ -25,11 +24,11 @@ export { createArtifactsRouter } from "./artifacts.js";
 export { createPublicArtifactsRouter } from "./public-artifacts.js";
 export { createAvatarRouter } from "./avatar.js";
 export { createBridgeRouter } from "./bridge.js";
-export { createDashboardRouter } from "./dashboard.js";
 export { createOverviewRouter } from "./overview.js";
 export { createPersonasRouter } from "./personas.js";
 export { createCallsignsRouter } from "./callsigns.js";
 export { createMemoryRouter } from "./memory.js";
 export { createSchedulesRouter } from "./schedules.js";
+export { createTasksRouter } from "./tasks.js";
 export { createWebhooksRouter } from "./webhooks.js";
 export { createQuestionsRouter } from "./questions.js";

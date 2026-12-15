@@ -1,8 +1,8 @@
 /**
  * MCP Coordination Tools for Adjutant.
  *
- * LLM-controlled action tools: spawn_worker, assign_bead, nudge_agent,
- * decommission_agent, rebalance_work, schedule_check, watch_for.
+ * LLM-controlled action tools: spawn_worker, nudge_agent, decommission_agent,
+ * rebalance_work, schedule_check, watch_for.
  * These are restricted to the adjutant agent only (adj-054.3.6 access guard).
  */
 
@@ -10,11 +10,9 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { getAgentBySession } from "../mcp-server.js";
 import { spawnAgent } from "../agent-spawner-service.js";
-import { updateBead } from "../beads/beads-mutations.js";
 import { getSessionBridge } from "../session-bridge.js";
 import { getEventBus } from "../event-bus.js";
 import type { EventName } from "../event-bus.js";
-import { execBd } from "../bd-client.js";
 import { dmConversationId } from "../conversation-store.js";
 import { logInfo, logWarn } from "../../utils/index.js";
 import { getPersonaService } from "../persona-service.js";
@@ -22,6 +20,7 @@ import { generatePrompt } from "../prompt-generator.js";
 import { writeAgentFile } from "../agent-file-writer.js";
 import type { AdjutantState } from "../adjutant/state-store.js";
 import type { MessageStore } from "../message-store.js";
+import type { TaskService } from "../task-service.js";
 import type { StimulusEngine } from "../adjutant/stimulus-engine.js";
 import type { EventStore } from "../event-store.js";
 import type { CronScheduleStore } from "../adjutant/cron-schedule-store.js";
@@ -147,7 +146,7 @@ function emitCoordinatorAction(
   eventStore: EventStore | undefined,
   callerAgent: string | undefined,
   decision: { behavior: string; action: string; target?: string; reason?: string },
-  extraDetail?: Record<string, unknown>,
+  taskId?: string,
 ): void {
   if (!eventStore) return;
   const target = decision.target ?? null;
@@ -155,11 +154,9 @@ function emitCoordinatorAction(
     eventType: "coordinator_action",
     agentId: callerAgent ?? "adjutant-coordinator",
     action: `${decision.action}: ${target ?? "system"}`,
-    detail: { behavior: decision.behavior, action: decision.action, target, reason: decision.reason ?? null, ...extraDetail },
+    detail: { behavior: decision.behavior, action: decision.action, target, reason: decision.reason ?? null },
   };
-  if (target?.startsWith("adj-")) {
-    input.beadId = target;
-  }
+  if (taskId !== undefined) input.taskId = taskId;
   eventStore.insertEvent(input);
   getEventBus().emit("coordinator:action", {
     behavior: decision.behavior,
@@ -180,6 +177,7 @@ export function registerCoordinationTools(
   server: McpServer,
   state: AdjutantState,
   messageStore: MessageStore,
+  taskService: Pick<TaskService, "listTasks" | "updateTask">,
   stimulusEngine?: StimulusEngine,
   eventStore?: EventStore,
   cronScheduleStore?: CronScheduleStore,
@@ -192,11 +190,11 @@ export function registerCoordinationTools(
     "Spawn a new agent worker with a specific task prompt",
     {
       prompt: z.string().describe("The task prompt for the new agent"),
-      beadId: z.string().optional().describe("Optional bead to associate with the spawn"),
+      taskId: z.string().optional().describe("Optional task to associate with the spawn"),
       agentName: z.string().optional().describe("Optional name (auto-generated if omitted)"),
       projectPath: z.string().optional().describe("Project directory for the agent to work in (e.g., /Users/user/code/project). Defaults to server CWD if omitted."),
     },
-    async ({ prompt, beadId, agentName, projectPath }, extra) => {
+    async ({ prompt, taskId, agentName, projectPath }, extra) => {
       const callerAgentId = checkAccess(extra.sessionId);
       if (!callerAgentId) {
         const resolved = resolveCallerOrError(extra.sessionId);
@@ -254,9 +252,9 @@ export function registerCoordinationTools(
         reason: `Spawned with prompt: ${prompt.slice(0, 100)}`,
       };
       state.logDecision(spawnDecision);
-      emitCoordinatorAction(eventStore, callerAgentId, spawnDecision);
+      emitCoordinatorAction(eventStore, callerAgentId, spawnDecision, taskId);
 
-      state.logSpawn(name, `Spawned via spawn_worker tool`, beadId);
+      state.logSpawn(name, `Spawned via spawn_worker tool`, taskId);
 
       logInfo("spawn_worker: agent spawned", { name, sessionId: result.sessionId });
 
@@ -265,65 +263,6 @@ export function registerCoordinationTools(
         agentName: name,
         sessionId: result.sessionId,
       });
-    },
-  );
-
-  // --------------------------------------------------------------------------
-  // assign_bead
-  // --------------------------------------------------------------------------
-  server.tool(
-    "assign_bead",
-    "Assign a bead to a specific agent with reasoning",
-    {
-      beadId: z.string().describe("The bead to assign"),
-      agentId: z.string().describe("The agent to assign it to"),
-      reason: z.string().describe("Why this assignment makes sense"),
-    },
-    async ({ beadId, agentId, reason }, extra) => {
-      const callerAgentId = checkAccess(extra.sessionId);
-      if (!callerAgentId) {
-        const resolved = resolveCallerOrError(extra.sessionId);
-        return resolved.error!;
-      }
-
-      const result = await updateBead(beadId, {
-        assignee: agentId,
-        status: "in_progress",
-      });
-
-      if (!result.success) {
-        logWarn("assign_bead failed", { beadId, agentId, error: result.error });
-        return jsonResult({
-          success: false,
-          error: result.error?.message ?? "Failed to assign bead",
-        });
-      }
-
-      // Update agent profile in state store
-      state.upsertAgentProfile({
-        agentId,
-        currentBeadId: beadId,
-      });
-
-      // Emit bead:assigned event
-      getEventBus().emit("bead:assigned", {
-        beadId,
-        agentId,
-        assignedBy: callerAgentId,
-      });
-
-      const assignDecision = {
-        behavior: "adjutant",
-        action: "assign_bead",
-        target: beadId,
-        reason,
-      };
-      state.logDecision(assignDecision);
-      emitCoordinatorAction(eventStore, callerAgentId, assignDecision, { agentId });
-
-      logInfo("assign_bead: bead assigned", { beadId, agentId });
-
-      return jsonResult({ success: true, beadId, agentId });
     },
   );
 
@@ -469,7 +408,7 @@ export function registerCoordinationTools(
   // --------------------------------------------------------------------------
   server.tool(
     "rebalance_work",
-    "Return an agent's in-progress beads to the open pool",
+    "Return an agent's in-progress tasks to the to-do pool, unassigned",
     {
       agentId: z.string().describe("The agent whose work to rebalance"),
       reason: z.string().optional().describe("Why rebalancing"),
@@ -481,54 +420,24 @@ export function registerCoordinationTools(
         return resolved.error!;
       }
 
-      // Find all in-progress beads assigned to the agent
-      const listResult = await execBd(
-        ["list", "--status", "in_progress", "--assignee", agentId, "--json"],
-      );
-
-      if (!listResult.success || !listResult.data) {
-        logWarn("rebalance_work: failed to list beads", { agentId, error: listResult.error });
-        return jsonResult({
-          success: true,
-          rebalancedBeads: [],
-          error: "Failed to list beads",
-        });
-      }
-
-      const beads = listResult.data as { id: string; title?: string }[];
       const rebalancedIds: string[] = [];
+      for (const { id } of taskService.listTasks({ assignee: agentId, status: "in_progress" })) {
+        taskService.updateTask(id, { status: "todo", assignee: null }, callerAgentId);
+        rebalancedIds.push(id);
 
-      for (const bead of beads) {
-        const result = await updateBead(bead.id, {
-          status: "open",
-          assignee: "",
-        });
-
-        if (result.success) {
-          rebalancedIds.push(bead.id);
-
-          const rebalanceDecision = {
-            behavior: "adjutant",
-            action: "rebalance_work",
-            target: bead.id,
-            reason: reason ?? `Rebalanced from ${agentId}`,
-          };
-          state.logDecision(rebalanceDecision);
-          emitCoordinatorAction(eventStore, callerAgentId, rebalanceDecision);
-        } else {
-          logWarn("rebalance_work: failed to unassign bead", {
-            beadId: bead.id,
-            error: result.error,
-          });
-        }
+        const rebalanceDecision = {
+          behavior: "adjutant",
+          action: "rebalance_work",
+          target: id,
+          reason: reason ?? `Rebalanced from ${agentId}`,
+        };
+        state.logDecision(rebalanceDecision);
+        emitCoordinatorAction(eventStore, callerAgentId, rebalanceDecision, id);
       }
 
-      logInfo("rebalance_work: beads rebalanced", { agentId, count: rebalancedIds.length });
+      logInfo("rebalance_work: tasks rebalanced", { agentId, count: rebalancedIds.length });
 
-      return jsonResult({
-        success: true,
-        rebalancedBeads: rebalancedIds,
-      });
+      return jsonResult({ success: true, rebalancedTasks: rebalancedIds });
     },
   );
 

@@ -80,14 +80,6 @@ describe("Acceptance: Adjutant Bootstrap & Developer Setup", () => {
       // Then health check shows FAIL with "Backend not reachable on port 4201"
     });
 
-    it("should show warn \"beads cli not found\"", async () => {
-      // AUTO-GENERATED
-      // TODO: implement step definitions
-      // Given `bd` CLI not installed
-      // When `adjutant doctor` runs
-      // Then shows WARN "beads CLI not found"
-    });
-
     it("should show fail with \"run adjutant init\"", async () => {
       // AUTO-GENERATED
       // TODO: implement step definitions

@@ -2,11 +2,8 @@
  * Integration test: Full memory pipeline
  *
  * Verifies the end-to-end flow:
- *   1. Bead closure → memory-collector → learning created (failure patterns)
- *   2. Trigger retro → session-retrospective → retrospective with metrics
- *   3. 5+ topic learnings → self-improver → proposal created
- *
- * Bead: adj-053.5.3
+ *   1. Trigger retro → session-retrospective → retrospective with metrics
+ *   2. 5+ topic learnings → self-improver → proposal created
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdirSync, rmSync } from "node:fs";
@@ -17,12 +14,14 @@ import type { MemoryStore } from "../../../src/services/adjutant/memory-store.js
 import type { AdjutantState } from "../../../src/services/adjutant/state-store.js";
 import type { CommunicationManager } from "../../../src/services/adjutant/communication.js";
 import type { ProposalStore } from "../../../src/services/proposal-store.js";
+import type { TaskStore } from "../../../src/services/task-store.js";
 import type { BehaviorEvent } from "../../../src/services/adjutant/behavior-registry.js";
 
 let testDir: string;
 let db: Database.Database;
 let memoryStore: MemoryStore;
 let proposalStore: ProposalStore;
+let taskStore: TaskStore;
 let state: AdjutantState;
 let comm: CommunicationManager;
 
@@ -57,8 +56,10 @@ describe("Memory System Integration (adj-053.5.3)", () => {
     const { createMemoryStore } = await import("../../../src/services/adjutant/memory-store.js");
     const { createAdjutantState } = await import("../../../src/services/adjutant/state-store.js");
     const { createProposalStore } = await import("../../../src/services/proposal-store.js");
+    const { createTaskStore } = await import("../../../src/services/task-store.js");
     memoryStore = createMemoryStore(db);
     proposalStore = createProposalStore(db);
+    taskStore = createTaskStore(db);
     state = createAdjutantState(db);
     comm = createMockComm();
   });
@@ -68,23 +69,12 @@ describe("Memory System Integration (adj-053.5.3)", () => {
     rmSync(testDir, { recursive: true, force: true });
   });
 
-  it("should create retrospective from bead closure events", async () => {
+  it("should create retrospective from completed tasks", async () => {
     const { createSessionRetrospective } = await import("../../../src/services/adjutant/behaviors/session-retrospective.js");
-    const retro = createSessionRetrospective(memoryStore);
+    const retro = createSessionRetrospective(memoryStore, taskStore);
 
-    // Simulate some bead closures to build history
-    state.logDecision({
-      behavior: "memory-collector",
-      action: "bead_outcome_noted",
-      target: "bead-1",
-      reason: "Bead closed",
-    });
-    state.logDecision({
-      behavior: "memory-collector",
-      action: "bead_outcome_noted",
-      target: "bead-2",
-      reason: "Bead closed",
-    });
+    taskStore.createTask({ projectId: "proj-1", title: "First", status: "done" });
+    taskStore.createTask({ projectId: "proj-1", title: "Second", status: "done" });
 
     // Trigger the retrospective via cron tick
     const event: BehaviorEvent = {
@@ -97,7 +87,8 @@ describe("Memory System Integration (adj-053.5.3)", () => {
 
     // Verify a retrospective was created
     const retros = memoryStore.getRecentRetrospectives(5);
-    expect(retros.length).toBeGreaterThanOrEqual(1);
+    expect(retros).toHaveLength(1);
+    expect(retros[0]!.tasksCompleted).toBe(2);
   });
 
   it("should create proposal when topic accumulates 5+ high-confidence learnings", async () => {
@@ -135,68 +126,30 @@ describe("Memory System Integration (adj-053.5.3)", () => {
     expect(proposals[0]!.title).toContain("testing-workflow");
   });
 
-  it("should capture bead outcome patterns in learning", async () => {
-    const { createMemoryCollector } = await import("../../../src/services/adjutant/behaviors/memory-collector.js");
-    const collector = createMemoryCollector(memoryStore);
-
-    // Create decision log entries simulating a bead that was reopened
-    state.logDecision({
-      behavior: "work-assigner",
-      action: "bead_reopened",
-      target: "bead-test-1",
-      reason: "Failed quality check",
-    });
-
-    // Simulate bead:closed event
-    const event: BehaviorEvent = {
-      name: "bead:closed",
-      data: {
-        id: "bead-test-1",
-        title: "Test bead for reopened pattern",
-        closedAt: new Date().toISOString(),
-      },
-      seq: 10,
-    };
-
-    await collector.act(event, state, comm);
-
-    // Should have created a learning about the reopened pattern
-    const learnings = memoryStore.queryLearnings({ topic: "bead-quality" });
-    expect(learnings.length).toBeGreaterThanOrEqual(1);
-    expect(learnings[0]!.content).toContain("reopened");
-  });
-
   it("should have all new behaviors registered correctly (structure check)", async () => {
-    const { createMemoryCollector } = await import("../../../src/services/adjutant/behaviors/memory-collector.js");
     const { createSessionRetrospective } = await import("../../../src/services/adjutant/behaviors/session-retrospective.js");
     const { createMemoryReviewer } = await import("../../../src/services/adjutant/behaviors/memory-reviewer.js");
     const { createSelfImprover } = await import("../../../src/services/adjutant/behaviors/self-improver.js");
 
-    const collector = createMemoryCollector(memoryStore);
-    const retro = createSessionRetrospective(memoryStore);
+    const retro = createSessionRetrospective(memoryStore, taskStore);
     const reviewer = createMemoryReviewer(memoryStore);
     const improver = createSelfImprover(memoryStore, proposalStore);
 
     // Verify names
-    expect(collector.name).toBe("memory-collector");
     expect(retro.name).toBe("session-retrospective");
     expect(reviewer.name).toBe("memory-reviewer");
     expect(improver.name).toBe("self-improver");
 
     // Verify triggers
-    expect(collector.triggers).toContain("bead:closed");
-    expect(collector.triggers).toContain("agent:status_changed");
     expect(improver.triggers).toContain("learning:created");
 
     // Verify shouldAct returns true for generic events
     const genericEvent: BehaviorEvent = { name: "test", data: {}, seq: 0 };
-    expect(collector.shouldAct(genericEvent, state)).toBe(true);
     expect(improver.shouldAct(genericEvent, state)).toBe(true);
   });
 
   it("should register all behaviors in BehaviorRegistry without conflicts", async () => {
     const { BehaviorRegistry } = await import("../../../src/services/adjutant/behavior-registry.js");
-    const { createMemoryCollector } = await import("../../../src/services/adjutant/behaviors/memory-collector.js");
     const { createSessionRetrospective } = await import("../../../src/services/adjutant/behaviors/session-retrospective.js");
     const { createMemoryReviewer } = await import("../../../src/services/adjutant/behaviors/memory-reviewer.js");
     const { createSelfImprover } = await import("../../../src/services/adjutant/behaviors/self-improver.js");
@@ -204,20 +157,13 @@ describe("Memory System Integration (adj-053.5.3)", () => {
     const registry = new BehaviorRegistry();
 
     // Register all new behaviors
-    registry.register(createMemoryCollector(memoryStore));
-    registry.register(createSessionRetrospective(memoryStore));
+    registry.register(createSessionRetrospective(memoryStore, taskStore));
     registry.register(createMemoryReviewer(memoryStore));
     registry.register(createSelfImprover(memoryStore, proposalStore));
 
     // Should be able to get behaviors for relevant events
-    const beadClosedBehaviors = registry.getBehaviorsForEvent("bead:closed");
-    expect(beadClosedBehaviors.some((b) => b.name === "memory-collector")).toBe(true);
-
     const learningBehaviors = registry.getBehaviorsForEvent("learning:created");
     expect(learningBehaviors.some((b) => b.name === "self-improver")).toBe(true);
-
-    const beadBehaviors = registry.getBehaviorsForEvent("bead:closed");
-    expect(beadBehaviors.some((b) => b.name === "memory-collector")).toBe(true);
   });
 
   it("should track confidence decay and reinforcement across the pipeline", async () => {

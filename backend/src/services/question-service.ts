@@ -358,8 +358,8 @@ function buildDmBody(q: AgentQuestion): string {
   if (q.suggestedOptions && q.suggestedOptions.length > 0) {
     lines.push(`\nOptions: ${q.suggestedOptions.map((o, i) => `(${i + 1}) ${o}`).join(", ")}`);
   }
-  if (q.beadId) {
-    lines.push(`\nBead: ${q.beadId}`);
+  if (q.taskId) {
+    lines.push(`\nTask: ${q.taskId}`);
   }
   return lines.join("");
 }

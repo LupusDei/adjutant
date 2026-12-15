@@ -71,20 +71,20 @@ describe("Memory File Sync (adj-053.5.2)", () => {
     it("should export high-confidence learnings to topic files", async () => {
       const { syncMemoryFiles } = await import("../../../src/services/adjutant/memory-file-sync.js");
 
-      insertHighConfidenceLearning("bead-workflow", "Always assign yourself to a bead before starting", 0.8, 3);
-      insertHighConfidenceLearning("bead-workflow", "Run bd vc commit before shutting down", 0.75, 4);
+      insertHighConfidenceLearning("task-workflow", "Always assign yourself to a task before starting", 0.8, 3);
+      insertHighConfidenceLearning("task-workflow", "Push the branch before shutting down", 0.75, 4);
 
       const result = await syncMemoryFiles(store, memoryDir, memoryMdPath);
 
       expect(result.topicsWritten).toBe(1);
       expect(result.learningsExported).toBe(2);
 
-      const topicFile = join(memoryDir, "bead-workflow.md");
+      const topicFile = join(memoryDir, "task-workflow.md");
       expect(existsSync(topicFile)).toBe(true);
 
       const content = readFileSync(topicFile, "utf-8");
       expect(content).toContain("Always assign yourself");
-      expect(content).toContain("Run bd vc commit before shutting down");
+      expect(content).toContain("Push the branch before shutting down");
     });
 
     it("should NOT export learnings below confidence threshold", async () => {
@@ -114,13 +114,13 @@ describe("Memory File Sync (adj-053.5.2)", () => {
     it("should group learnings by topic into separate files", async () => {
       const { syncMemoryFiles } = await import("../../../src/services/adjutant/memory-file-sync.js");
 
-      insertHighConfidenceLearning("bead-workflow", "Learning about beads", 0.8, 3);
+      insertHighConfidenceLearning("task-workflow", "Learning about tasks", 0.8, 3);
       insertHighConfidenceLearning("code-review", "Learning about code review", 0.85, 4);
 
       const result = await syncMemoryFiles(store, memoryDir, memoryMdPath);
 
       expect(result.topicsWritten).toBe(2);
-      expect(existsSync(join(memoryDir, "bead-workflow.md"))).toBe(true);
+      expect(existsSync(join(memoryDir, "task-workflow.md"))).toBe(true);
       expect(existsSync(join(memoryDir, "code-review.md"))).toBe(true);
     });
 
@@ -131,7 +131,7 @@ describe("Memory File Sync (adj-053.5.2)", () => {
       const { writeFileSync } = await import("node:fs");
       writeFileSync(memoryMdPath, "# Project Memory\n\n## Manual Section\n- Important rule\n");
 
-      insertHighConfidenceLearning("bead-workflow", "Learning about beads", 0.8, 3);
+      insertHighConfidenceLearning("task-workflow", "Learning about tasks", 0.8, 3);
 
       await syncMemoryFiles(store, memoryDir, memoryMdPath);
 
@@ -141,7 +141,7 @@ describe("Memory File Sync (adj-053.5.2)", () => {
       expect(content).toContain("- Important rule");
       // Should add auto-generated section
       expect(content).toContain("## Auto-Generated Learnings");
-      expect(content).toContain("bead-workflow");
+      expect(content).toContain("task-workflow");
     });
 
     it("should replace existing auto-generated section on re-sync", async () => {

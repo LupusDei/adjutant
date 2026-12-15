@@ -32,11 +32,9 @@ export interface NewLearning {
 export interface Retrospective {
   id: number;
   sessionDate: string;
-  beadsClosed: number;
-  beadsFailed: number;
+  tasksCompleted: number;
   correctionsReceived: number;
   agentsUsed: number;
-  avgBeadTimeMins: number | null;
   wentWell: string | null;
   wentWrong: string | null;
   actionItems: string | null;
@@ -46,11 +44,9 @@ export interface Retrospective {
 
 export interface NewRetrospective {
   sessionDate: string;
-  beadsClosed?: number;
-  beadsFailed?: number;
+  tasksCompleted?: number;
   correctionsReceived?: number;
   agentsUsed?: number;
-  avgBeadTimeMins?: number;
   wentWell?: string;
   wentWrong?: string;
   actionItems?: string;
@@ -114,11 +110,9 @@ interface LearningRow {
 interface RetrospectiveRow {
   id: number;
   session_date: string;
-  beads_closed: number;
-  beads_failed: number;
+  tasks_completed: number;
   corrections_received: number;
   agents_used: number;
-  avg_bead_time_mins: number | null;
   went_well: string | null;
   went_wrong: string | null;
   action_items: string | null;
@@ -170,11 +164,9 @@ function rowToRetrospective(row: RetrospectiveRow): Retrospective {
   return {
     id: row.id,
     sessionDate: row.session_date,
-    beadsClosed: row.beads_closed,
-    beadsFailed: row.beads_failed,
+    tasksCompleted: row.tasks_completed,
     correctionsReceived: row.corrections_received,
     agentsUsed: row.agents_used,
-    avgBeadTimeMins: row.avg_bead_time_mins,
     wentWell: row.went_well,
     wentWrong: row.went_wrong,
     actionItems: row.action_items,
@@ -282,8 +274,8 @@ export function createMemoryStore(db: Database.Database): MemoryStore {
 
   // ---- Retrospectives prepared statements ----
   const insertRetroStmt = db.prepare(`
-    INSERT INTO adjutant_retrospectives (session_date, beads_closed, beads_failed, corrections_received, agents_used, avg_bead_time_mins, went_well, went_wrong, action_items, metrics)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO adjutant_retrospectives (session_date, tasks_completed, corrections_received, agents_used, went_well, went_wrong, action_items, metrics)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const getRecentRetrosStmt = db.prepare(
@@ -508,11 +500,9 @@ export function createMemoryStore(db: Database.Database): MemoryStore {
     insertRetrospective(retro: NewRetrospective): Retrospective {
       const result = insertRetroStmt.run(
         retro.sessionDate,
-        retro.beadsClosed ?? 0,
-        retro.beadsFailed ?? 0,
+        retro.tasksCompleted ?? 0,
         retro.correctionsReceived ?? 0,
         retro.agentsUsed ?? 0,
-        retro.avgBeadTimeMins ?? null,
         retro.wentWell ?? null,
         retro.wentWrong ?? null,
         retro.actionItems ?? null,

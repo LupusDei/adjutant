@@ -2,7 +2,7 @@
  * adj-j7az6.1.2 — Global/personal Artifacts store.
  *
  * Backs the Adjutant Artifacts library: self-contained standalone HTML pages that are
- * decoupled from proposals and beads. There is NO project scoping — one fleet-wide
+ * decoupled from proposals and tasks. There is NO project scoping — one fleet-wide
  * library owned by the Commander.
  *
  * Reuses the adj-200 proposal sharing primitives:

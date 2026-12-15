@@ -200,7 +200,6 @@ describe("create_proposal UUID enforcement (adj-141.3)", () => {
       projectId: VALID_UUID,
       projectName: "adjutant",
       projectPath: "/code/adjutant",
-      beadsDir: "/code/adjutant/.beads",
     });
 
     const store = createMockStore();
@@ -224,7 +223,6 @@ describe("create_proposal UUID enforcement (adj-141.3)", () => {
       projectId: VALID_SHORT_ID,
       projectName: "adjutant",
       projectPath: "/code/adjutant",
-      beadsDir: "/code/adjutant/.beads",
     });
 
     const store = createMockStore();
@@ -248,7 +246,6 @@ describe("create_proposal UUID enforcement (adj-141.3)", () => {
       projectId: "adjutant",  // name, not UUID
       projectName: "adjutant",
       projectPath: "/code/adjutant",
-      beadsDir: "/code/adjutant/.beads",
     });
 
     const store = createMockStore();
@@ -269,7 +266,6 @@ describe("create_proposal UUID enforcement (adj-141.3)", () => {
       projectId: VALID_UUID,
       projectName: "adjutant",
       projectPath: "/code/adjutant",
-      beadsDir: "/code/adjutant/.beads",
     });
 
     const store = createMockStore();
@@ -297,7 +293,6 @@ describe("event bus emissions use UUID projectId (adj-141.4)", () => {
     projectId: VALID_UUID,
     projectName: "adjutant",
     projectPath: "/code/adjutant",
-    beadsDir: "/code/adjutant/.beads",
   };
 
   beforeEach(() => {

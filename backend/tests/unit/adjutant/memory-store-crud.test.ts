@@ -43,13 +43,13 @@ describe("MemoryStore", () => {
     it("should insert a learning and return it with id", () => {
       const learning = store.insertLearning({
         category: "operational",
-        topic: "bead-workflow",
+        topic: "task-workflow",
         content: "Always assign yourself before starting work",
         sourceType: "user_correction",
       });
       expect(learning.id).toBe(1);
       expect(learning.category).toBe("operational");
-      expect(learning.topic).toBe("bead-workflow");
+      expect(learning.topic).toBe("task-workflow");
       expect(learning.content).toBe("Always assign yourself before starting work");
       expect(learning.sourceType).toBe("user_correction");
       expect(learning.confidence).toBe(0.5);
@@ -168,7 +168,7 @@ describe("MemoryStore", () => {
   describe("searchLearnings", () => {
     it("should find learnings by FTS5 match", () => {
       store.insertLearning({ category: "technical", topic: "typescript", content: "Always use strict mode in TypeScript projects", sourceType: "user_correction" });
-      store.insertLearning({ category: "operational", topic: "workflow", content: "Assign beads before starting work", sourceType: "user_correction" });
+      store.insertLearning({ category: "operational", topic: "workflow", content: "Assign tasks before starting work", sourceType: "user_correction" });
 
       const results = store.searchLearnings("strict mode");
       expect(results.length).toBeGreaterThan(0);
@@ -280,8 +280,7 @@ describe("MemoryStore", () => {
     it("should insert a retrospective and return it with id", () => {
       const retro = store.insertRetrospective({
         sessionDate: "2026-03-08",
-        beadsClosed: 5,
-        beadsFailed: 1,
+        tasksCompleted: 5,
         correctionsReceived: 2,
         agentsUsed: 3,
         wentWell: "Good collaboration",
@@ -290,8 +289,7 @@ describe("MemoryStore", () => {
       });
       expect(retro.id).toBe(1);
       expect(retro.sessionDate).toBe("2026-03-08");
-      expect(retro.beadsClosed).toBe(5);
-      expect(retro.beadsFailed).toBe(1);
+      expect(retro.tasksCompleted).toBe(5);
       expect(retro.correctionsReceived).toBe(2);
       expect(retro.agentsUsed).toBe(3);
     });
@@ -449,21 +447,21 @@ describe("MemoryStore", () => {
     it("should find learnings matching topic and FTS content", () => {
       store.insertLearning({
         category: "operational",
-        topic: "bead-workflow",
-        content: "Always assign yourself to a bead before starting work",
+        topic: "task-workflow",
+        content: "Always assign yourself to a task before starting work",
         sourceType: "user_correction",
       });
 
       // Use a phrase that appears contiguously in the content (FTS5 phrase match)
-      const similar = store.findSimilarLearnings("bead-workflow", "assign yourself");
+      const similar = store.findSimilarLearnings("task-workflow", "assign yourself");
       expect(similar.length).toBeGreaterThan(0);
     });
 
     it("should return empty array when no similar learnings exist", () => {
       store.insertLearning({
         category: "operational",
-        topic: "bead-workflow",
-        content: "Always assign yourself to a bead before starting work",
+        topic: "task-workflow",
+        content: "Always assign yourself to a task before starting work",
         sourceType: "user_correction",
       });
 
@@ -474,14 +472,14 @@ describe("MemoryStore", () => {
     it("should sanitize FTS5 special characters in contentQuery (adj-adqi)", () => {
       store.insertLearning({
         category: "operational",
-        topic: "bead-workflow",
-        content: "Always assign yourself to a bead before starting work",
+        topic: "task-workflow",
+        content: "Always assign yourself to a task before starting work",
         sourceType: "user_correction",
       });
 
       // These FTS5 special characters should not cause errors
       const malicious = 'test OR DROP TABLE --';
-      const result = store.findSimilarLearnings("bead-workflow", malicious);
+      const result = store.findSimilarLearnings("task-workflow", malicious);
       // Should not throw, just return results (possibly empty)
       expect(Array.isArray(result)).toBe(true);
     });

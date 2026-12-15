@@ -10,8 +10,6 @@
  * - GET /api/memory/retrospectives     - List retros (query: limit)
  * - GET /api/memory/corrections        - List unresolved corrections
  * - GET /api/memory/stats              - Aggregate stats
- *
- * Bead: adj-053.4.3
  */
 
 import { Router } from "express";

@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import Database from "better-sqlite3";
 
 // ============================================================================
 // Mocks — must be declared before any imports that use them
@@ -42,16 +43,6 @@ vi.mock("../../../src/services/agent-spawner-service.js", () => ({
   spawnAgent: mockSpawnAgent,
 }));
 
-// Mock beads-mutations
-const { mockUpdateBead } = vi.hoisted(() => {
-  const mockUpdateBead = vi.fn();
-  return { mockUpdateBead };
-});
-
-vi.mock("../../../src/services/beads/beads-mutations.js", () => ({
-  updateBead: mockUpdateBead,
-}));
-
 // Mock session-bridge
 const { mockSendInput, mockFindByName, mockListSessions } = vi.hoisted(() => {
   const mockSendInput = vi.fn();
@@ -68,16 +59,6 @@ vi.mock("../../../src/services/session-bridge.js", () => ({
     },
     listSessions: mockListSessions,
   }),
-}));
-
-// Mock bd-client
-const { mockExecBd } = vi.hoisted(() => {
-  const mockExecBd = vi.fn();
-  return { mockExecBd };
-});
-
-vi.mock("../../../src/services/bd-client.js", () => ({
-  execBd: mockExecBd,
 }));
 
 // Mock MCP SDK
@@ -114,10 +95,16 @@ import type { AdjutantState } from "../../../src/services/adjutant/state-store.j
 import type { MessageStore } from "../../../src/services/message-store.js";
 import type { StimulusEngine } from "../../../src/services/adjutant/stimulus-engine.js";
 import type { EventStore } from "../../../src/services/event-store.js";
+import { runMigrations } from "../../../src/services/database.js";
+import { createTaskService, type TaskService } from "../../../src/services/task-service.js";
+import { createTaskStore } from "../../../src/services/task-store.js";
 
 // ============================================================================
 // Helpers
 // ============================================================================
+
+let db: Database.Database;
+let tasks: TaskService;
 
 function createMockServer(): McpServer {
   return new MockMcpServer() as unknown as McpServer;
@@ -178,7 +165,7 @@ function createMockEventStore(): EventStore {
       agentId: "adjutant",
       action: "test",
       detail: null,
-      beadId: null,
+      taskId: null,
       messageId: null,
       createdAt: "2026-03-09T00:00:00Z",
     }),
@@ -203,6 +190,7 @@ function getToolHandler(
     server,
     state ?? createMockState(),
     messageStore ?? createMockMessageStore(),
+    tasks,
     stimulusEngine ?? createMockStimulusEngine(),
     eventStore,
   );
@@ -232,6 +220,13 @@ describe("MCP Coordination Tools", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     _resetAutoNameCounter();
+    db = new Database(":memory:");
+    runMigrations(db);
+    tasks = createTaskService({ taskStore: createTaskStore(db), wsBroadcast: vi.fn() });
+  });
+
+  afterEach(() => {
+    db.close();
   });
 
   // ==========================================================================
@@ -241,11 +236,10 @@ describe("MCP Coordination Tools", () => {
   describe("registerCoordinationTools", () => {
     it("should register all coordination tools", () => {
       const server = createMockServer();
-      registerCoordinationTools(server, createMockState(), createMockMessageStore(), createMockStimulusEngine());
+      registerCoordinationTools(server, createMockState(), createMockMessageStore(), tasks, createMockStimulusEngine());
 
       const toolNames = mockTool.mock.calls.map((c: unknown[]) => c[0]);
       expect(toolNames).toContain("spawn_worker");
-      expect(toolNames).toContain("assign_bead");
       expect(toolNames).toContain("nudge_agent");
       expect(toolNames).toContain("decommission_agent");
       expect(toolNames).toContain("rebalance_work");
@@ -387,112 +381,11 @@ describe("MCP Coordination Tools", () => {
       const state = createMockState();
       const handler = getToolHandler("spawn_worker", state);
       await handler(
-        { prompt: "Work on adj-054", beadId: "adj-054.3.1", agentName: "eng-1" },
+        { prompt: "Work on the API", taskId: "T-31", agentName: "eng-1" },
         { sessionId: "adj-session" },
       );
 
-      expect(state.logSpawn).toHaveBeenCalledWith("eng-1", expect.any(String), "adj-054.3.1");
-    });
-  });
-
-  // ==========================================================================
-  // assign_bead
-  // ==========================================================================
-
-  describe("assign_bead", () => {
-    it("should assign a bead to an agent", async () => {
-      mockGetAgentBySession.mockReturnValue("adjutant");
-      mockUpdateBead.mockResolvedValue({ success: true, data: { id: "adj-042", assignee: "worker-1" } });
-
-      const state = createMockState();
-      const handler = getToolHandler("assign_bead", state);
-      const result = await handler(
-        { beadId: "adj-042", agentId: "worker-1", reason: "Best fit for this task" },
-        { sessionId: "adj-session" },
-      );
-
-      const data = parseResult(result);
-      expect(data.success).toBe(true);
-
-      expect(mockUpdateBead).toHaveBeenCalledWith("adj-042", {
-        assignee: "worker-1",
-        status: "in_progress",
-      });
-    });
-
-    it("should emit bead:assigned event", async () => {
-      mockGetAgentBySession.mockReturnValue("adjutant");
-      mockUpdateBead.mockResolvedValue({ success: true, data: { id: "adj-042" } });
-
-      const handler = getToolHandler("assign_bead");
-      await handler(
-        { beadId: "adj-042", agentId: "worker-1", reason: "Test" },
-        { sessionId: "adj-session" },
-      );
-
-      expect(mockEmit).toHaveBeenCalledWith("bead:assigned", {
-        beadId: "adj-042",
-        agentId: "worker-1",
-        assignedBy: "adjutant",
-      });
-    });
-
-    it("should update agent profile in state store", async () => {
-      mockGetAgentBySession.mockReturnValue("adjutant");
-      mockUpdateBead.mockResolvedValue({ success: true, data: { id: "adj-042" } });
-
-      const state = createMockState();
-      const handler = getToolHandler("assign_bead", state);
-      await handler(
-        { beadId: "adj-042", agentId: "worker-1", reason: "Test" },
-        { sessionId: "adj-session" },
-      );
-
-      expect(state.upsertAgentProfile).toHaveBeenCalledWith(
-        expect.objectContaining({
-          agentId: "worker-1",
-          currentBeadId: "adj-042",
-        }),
-      );
-    });
-
-    it("should log decision to state store", async () => {
-      mockGetAgentBySession.mockReturnValue("adjutant");
-      mockUpdateBead.mockResolvedValue({ success: true, data: { id: "adj-042" } });
-
-      const state = createMockState();
-      const handler = getToolHandler("assign_bead", state);
-      await handler(
-        { beadId: "adj-042", agentId: "worker-1", reason: "Epic affinity match" },
-        { sessionId: "adj-session" },
-      );
-
-      expect(state.logDecision).toHaveBeenCalledWith(
-        expect.objectContaining({
-          behavior: "adjutant",
-          action: "assign_bead",
-          target: "adj-042",
-          reason: "Epic affinity match",
-        }),
-      );
-    });
-
-    it("should return error when update fails", async () => {
-      mockGetAgentBySession.mockReturnValue("adjutant");
-      mockUpdateBead.mockResolvedValue({
-        success: false,
-        error: { code: "NOT_FOUND", message: "Bead not found" },
-      });
-
-      const handler = getToolHandler("assign_bead");
-      const result = await handler(
-        { beadId: "adj-999", agentId: "worker-1", reason: "Test" },
-        { sessionId: "adj-session" },
-      );
-
-      const data = parseResult(result);
-      expect(data.success).toBe(false);
-      expect(data.error).toBe("Bead not found");
+      expect(state.logSpawn).toHaveBeenCalledWith("eng-1", expect.any(String), "T-31");
     });
   });
 
@@ -676,19 +569,18 @@ describe("MCP Coordination Tools", () => {
   // ==========================================================================
 
   describe("rebalance_work", () => {
-    it("should unassign all in-progress beads from agent", async () => {
-      mockGetAgentBySession.mockReturnValue("adjutant");
-      mockExecBd.mockResolvedValue({
-        success: true,
-        data: [
-          { id: "adj-042", title: "Task A", status: "in_progress" },
-          { id: "adj-043", title: "Task B", status: "in_progress" },
-        ],
-      });
-      mockUpdateBead.mockResolvedValue({ success: true, data: {} });
+    function assign(title: string, assignee: string, status: "todo" | "in_progress" = "in_progress"): string {
+      return tasks.createTask({ projectId: "proj-1", title, assignee, status }).id;
+    }
 
-      const state = createMockState();
-      const handler = getToolHandler("rebalance_work", state);
+    it("should return all of the agent's in-progress tasks to the pool", async () => {
+      mockGetAgentBySession.mockReturnValue("adjutant");
+      const a = assign("Task A", "worker-1");
+      const b = assign("Task B", "worker-1");
+      const queued = assign("Not started", "worker-1", "todo");
+      const other = assign("Someone else's", "worker-2");
+
+      const handler = getToolHandler("rebalance_work");
       const result = await handler(
         { agentId: "worker-1", reason: "Agent disconnected" },
         { sessionId: "adj-session" },
@@ -696,26 +588,16 @@ describe("MCP Coordination Tools", () => {
 
       const data = parseResult(result);
       expect(data.success).toBe(true);
-      expect(data.rebalancedBeads).toEqual(["adj-042", "adj-043"]);
-
-      // Should have called updateBead for each bead
-      expect(mockUpdateBead).toHaveBeenCalledTimes(2);
-      expect(mockUpdateBead).toHaveBeenCalledWith("adj-042", {
-        status: "open",
-        assignee: "",
-      });
-      expect(mockUpdateBead).toHaveBeenCalledWith("adj-043", {
-        status: "open",
-        assignee: "",
-      });
+      expect([...(data.rebalancedTasks as string[])].sort()).toEqual([a, b].sort());
+      for (const id of [a, b]) {
+        expect(tasks.getTask(id)).toMatchObject({ status: "todo", assignee: null });
+      }
+      expect(tasks.getTask(queued)).toMatchObject({ status: "todo", assignee: "worker-1" });
+      expect(tasks.getTask(other)).toMatchObject({ status: "in_progress", assignee: "worker-2" });
     });
 
-    it("should return empty list when no beads found", async () => {
+    it("should return empty list when the agent has nothing in progress", async () => {
       mockGetAgentBySession.mockReturnValue("adjutant");
-      mockExecBd.mockResolvedValue({
-        success: true,
-        data: [],
-      });
 
       const handler = getToolHandler("rebalance_work");
       const result = await handler(
@@ -725,16 +607,12 @@ describe("MCP Coordination Tools", () => {
 
       const data = parseResult(result);
       expect(data.success).toBe(true);
-      expect(data.rebalancedBeads).toEqual([]);
+      expect(data.rebalancedTasks).toEqual([]);
     });
 
-    it("should log decision for each rebalanced bead", async () => {
+    it("should log decision for each rebalanced task", async () => {
       mockGetAgentBySession.mockReturnValue("adjutant");
-      mockExecBd.mockResolvedValue({
-        success: true,
-        data: [{ id: "adj-042", title: "Task A", status: "in_progress" }],
-      });
-      mockUpdateBead.mockResolvedValue({ success: true, data: {} });
+      const id = assign("Task A", "worker-1");
 
       const state = createMockState();
       const handler = getToolHandler("rebalance_work", state);
@@ -743,13 +621,13 @@ describe("MCP Coordination Tools", () => {
         { sessionId: "adj-session" },
       );
 
-      expect(state.logDecision).toHaveBeenCalledWith(
-        expect.objectContaining({
-          behavior: "adjutant",
-          action: "rebalance_work",
-          target: "adj-042",
-        }),
-      );
+      expect(state.logDecision).toHaveBeenCalledOnce();
+      expect(state.logDecision).toHaveBeenCalledWith({
+        behavior: "adjutant",
+        action: "rebalance_work",
+        target: id,
+        reason: "Agent disconnected",
+      });
     });
   });
 
@@ -840,17 +718,17 @@ describe("MCP Coordination Tools", () => {
       const engine = createMockStimulusEngine();
       const handler = getToolHandler("watch_for", undefined, undefined, engine);
       const result = await handler(
-        { event: "bead:closed", reason: "Wait for task completion" },
+        { event: "task:completed", reason: "Wait for task completion" },
         { sessionId: "adj-session" },
       );
 
       const data = parseResult(result);
       expect(data.success).toBe(true);
       expect(data.watchId).toBe("watch-uuid-1");
-      expect(data.watching).toBe("bead:closed");
+      expect(data.watching).toBe("task:completed");
 
       expect(engine.registerWatch).toHaveBeenCalledWith(
-        "bead:closed",
+        "task:completed",
         undefined,
         undefined,
         "Wait for task completion",
@@ -864,19 +742,19 @@ describe("MCP Coordination Tools", () => {
       const handler = getToolHandler("watch_for", undefined, undefined, engine);
       await handler(
         {
-          event: "bead:closed",
-          filter: { id: "adj-042.1.2" },
+          event: "task:completed",
+          filter: { id: "T-42" },
           timeout: "30m",
-          reason: "Track bead outcome",
+          reason: "Track task outcome",
         },
         { sessionId: "adj-session" },
       );
 
       expect(engine.registerWatch).toHaveBeenCalledWith(
-        "bead:closed",
-        { id: "adj-042.1.2" },
+        "task:completed",
+        { id: "T-42" },
         1_800_000, // 30m
-        "Track bead outcome",
+        "Track task outcome",
       );
     });
 
@@ -885,7 +763,7 @@ describe("MCP Coordination Tools", () => {
 
       const handler = getToolHandler("watch_for");
       const result = await handler(
-        { event: "bead:closed", timeout: "bad", reason: "test" },
+        { event: "task:completed", timeout: "bad", reason: "test" },
         { sessionId: "adj-session" },
       );
 
@@ -900,7 +778,7 @@ describe("MCP Coordination Tools", () => {
       const state = createMockState();
       const handler = getToolHandler("watch_for", state);
       await handler(
-        { event: "bead:closed", reason: "Track" },
+        { event: "task:completed", reason: "Track" },
         { sessionId: "adj-session" },
       );
 
@@ -949,7 +827,7 @@ describe("MCP Coordination Tools", () => {
     it("should reject non-adjutant agents from all tools", async () => {
       mockGetAgentBySession.mockReturnValue("worker-5");
 
-      const toolNames = ["spawn_worker", "assign_bead", "nudge_agent", "decommission_agent", "rebalance_work", "schedule_check", "watch_for"];
+      const toolNames = ["spawn_worker", "nudge_agent", "decommission_agent", "rebalance_work", "schedule_check", "watch_for"];
 
       for (const toolName of toolNames) {
         const handler = getToolHandler(toolName);
@@ -959,9 +837,6 @@ describe("MCP Coordination Tools", () => {
         switch (toolName) {
           case "spawn_worker":
             args = { prompt: "test" };
-            break;
-          case "assign_bead":
-            args = { beadId: "adj-1", agentId: "x", reason: "r" };
             break;
           case "nudge_agent":
             args = { agentId: "x", message: "m" };
@@ -976,7 +851,7 @@ describe("MCP Coordination Tools", () => {
             args = { delay: "5m", reason: "r" };
             break;
           case "watch_for":
-            args = { event: "bead:closed", reason: "r" };
+            args = { event: "task:completed", reason: "r" };
             break;
           default:
             args = {};
@@ -1088,7 +963,7 @@ describe("MCP Coordination Tools", () => {
       const state = createMockState();
       const messageStore = createMockMessageStore();
       // Register without stimulus engine
-      registerCoordinationTools(server, state, messageStore, undefined);
+      registerCoordinationTools(server, state, messageStore, tasks, undefined);
 
       const call = mockTool.mock.calls.find((c: unknown[]) => c[0] === "schedule_check");
       const handler = call![3] as (...args: unknown[]) => Promise<unknown>;
@@ -1113,7 +988,7 @@ describe("MCP Coordination Tools", () => {
 
       const handler = getToolHandler("watch_for");
       const result = await handler(
-        { event: "bead:closed", timeout: "0m", reason: "test" },
+        { event: "task:completed", timeout: "0m", reason: "test" },
         { sessionId: "adj-session" },
       );
 
@@ -1128,12 +1003,12 @@ describe("MCP Coordination Tools", () => {
       const server = createMockServer();
       const state = createMockState();
       const messageStore = createMockMessageStore();
-      registerCoordinationTools(server, state, messageStore, undefined);
+      registerCoordinationTools(server, state, messageStore, tasks, undefined);
 
       const call = mockTool.mock.calls.find((c: unknown[]) => c[0] === "watch_for");
       const handler = call![3] as (...args: unknown[]) => Promise<unknown>;
       const result = await handler(
-        { event: "bead:closed", reason: "test" },
+        { event: "task:completed", reason: "test" },
         { sessionId: "adj-session" },
       );
 
@@ -1367,30 +1242,46 @@ describe("MCP Coordination Tools", () => {
       );
     });
 
-    it("should insert coordinator_action event when assign_bead succeeds", async () => {
+    it("should insert a coordinator_action event for each task rebalance_work returns", async () => {
       mockGetAgentBySession.mockReturnValue("adjutant");
-      mockUpdateBead.mockResolvedValue({ success: true, data: { id: "adj-042" } });
+      const task = tasks.createTask({
+        projectId: "proj-1", title: "Task A", status: "in_progress", assignee: "worker-1",
+      });
 
-      const state = createMockState();
       const evStore = createMockEventStore();
-      const handler = getToolHandler("assign_bead", state, undefined, undefined, evStore);
+      const handler = getToolHandler("rebalance_work", undefined, undefined, undefined, evStore);
       await handler(
-        { beadId: "adj-042", agentId: "worker-1", reason: "Best fit" },
+        { agentId: "worker-1", reason: "Agent disconnected" },
         { sessionId: "adj-session" },
       );
 
+      expect(evStore.insertEvent).toHaveBeenCalledOnce();
       expect(evStore.insertEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           eventType: "coordinator_action",
-          action: expect.stringContaining("assign_bead"),
+          action: expect.stringContaining("rebalance_work"),
           detail: expect.objectContaining({
             behavior: "adjutant",
-            action: "assign_bead",
-            target: "adj-042",
+            action: "rebalance_work",
+            target: task.id,
           }),
-          beadId: "adj-042",
+          taskId: task.id,
         }),
       );
+    });
+
+    it("should tag the spawn_worker event with its task", async () => {
+      mockGetAgentBySession.mockReturnValue("adjutant");
+      mockSpawnAgent.mockResolvedValue({ success: true, sessionId: "s1" });
+
+      const evStore = createMockEventStore();
+      const handler = getToolHandler("spawn_worker", undefined, undefined, undefined, evStore);
+      await handler(
+        { prompt: "Build feature X", agentName: "eng-1", taskId: "T-12" },
+        { sessionId: "adj-session" },
+      );
+
+      expect(evStore.insertEvent).toHaveBeenCalledWith(expect.objectContaining({ taskId: "T-12" }));
     });
 
     it("should insert coordinator_action event when decommission_agent succeeds", async () => {
@@ -1459,20 +1350,6 @@ describe("MCP Coordination Tools", () => {
       const handler = getToolHandler("spawn_worker", undefined, undefined, undefined, evStore);
       await handler(
         { prompt: "Build it" },
-        { sessionId: "adj-session" },
-      );
-
-      expect(evStore.insertEvent).not.toHaveBeenCalled();
-    });
-
-    it("should not insert event when assign_bead fails", async () => {
-      mockGetAgentBySession.mockReturnValue("adjutant");
-      mockUpdateBead.mockResolvedValue({ success: false, error: { code: "NOT_FOUND", message: "Not found" } });
-
-      const evStore = createMockEventStore();
-      const handler = getToolHandler("assign_bead", undefined, undefined, undefined, evStore);
-      await handler(
-        { beadId: "adj-999", agentId: "worker-1", reason: "Test" },
         { sessionId: "adj-session" },
       );
 

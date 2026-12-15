@@ -54,7 +54,7 @@ export const UpdateArtifactSchema = z
 
 /**
  * A global/personal Artifact — a self-contained, standalone HTML page decoupled
- * from proposals and beads (adj-j7az6). One fleet-wide library owned by the
+ * from proposals and tasks (adj-j7az6). One fleet-wide library owned by the
  * Commander; there is NO project scoping.
  */
 export interface Artifact {

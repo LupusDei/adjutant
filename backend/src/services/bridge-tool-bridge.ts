@@ -13,13 +13,12 @@
  * tool envelopes produce).
  *
  * Cross-project reads are ALLOWED here: the avatar embodies the Layer-2
- * coordinator, and every call names its target projectId. Tools that need a
- * project's `.beads/` directory (list_beads, get_project_state,
- * get_auto_develop_status) REQUIRE a projectId; fleet-wide tools (list_agents,
- * list_questions) treat it as an optional filter.
+ * coordinator, and every call names its target projectId. Tools about one project
+ * (list_tasks, get_project_state, get_auto_develop_status) REQUIRE a projectId;
+ * fleet-wide tools (list_agents, list_questions) treat it as an optional filter.
  *
- * IMPORTANT: only the five read-only tools below are reachable. Anything else —
- * including write tools that exist in the MCP surface (create_bead, close_bead,
+ * IMPORTANT: only the read-only tools below are reachable. Anything else —
+ * including write tools that exist in the MCP surface (create_task, complete_task,
  * send_message, …) — is rejected with a structured TOOL_NOT_ALLOWED error.
  */
 
@@ -28,7 +27,6 @@ import { z } from "zod";
 import { getAgents } from "./agents-service.js";
 import { getConnectedAgents } from "./mcp-server.js";
 import { getProject, listProjects, type Project } from "./projects-service.js";
-import { execBd, resolveBeadsDir, type BeadsIssue } from "./bd-client.js";
 import { buildAutoDevelopStatus } from "./auto-develop-status.js";
 import { resolveAgentName } from "./bridge-agent-resolver.js";
 import type { EventStore } from "./event-store.js";
@@ -38,6 +36,8 @@ import type { ChannelSummary, Conversation, ConversationStore } from "./conversa
 import type { ProposalStore } from "./proposal-store.js";
 import type { AutoDevelopStore } from "./auto-develop-store.js";
 import type { QuestionService } from "./question-service.js";
+import type { TaskService } from "./task-service.js";
+import { TaskStatusFilterSchema, type Task } from "../types/tasks.js";
 import type { MemoryStore, Learning, LearningQuery } from "./adjutant/memory-store.js";
 
 // ============================================================================
@@ -50,7 +50,7 @@ export const BRIDGE_READONLY_TOOLS = [
   "list_agents",
   "get_agent_detail",
   "list_questions",
-  "list_beads",
+  "list_tasks",
   "get_auto_develop_status",
   "read_messages",
   "query_memories",
@@ -69,7 +69,7 @@ const ALLOWED_TOOLS: ReadonlySet<string> = new Set<string>(BRIDGE_READONLY_TOOLS
 
 /**
  * The slice of the existing service layer the bridge needs injected. Module-level
- * functions (getAgents, getConnectedAgents, getProject, execBd, buildAutoDevelopStatus)
+ * functions (getAgents, getConnectedAgents, getProject, buildAutoDevelopStatus)
  * are imported directly; only the stateful stores/services are passed in so the
  * caller controls their lifecycle (and tests can substitute fakes).
  */
@@ -90,6 +90,7 @@ export interface BridgeToolDeps {
   // case). This mirrors the adj-egziw operator exemption and stays read-only — the WS fan-out
   // gate that keeps non-member AGENTS out of channel traffic (adj-2jy4u) is untouched.
   conversationStore: Pick<ConversationStore, "listChannels" | "getMembers" | "getConversationsForMember">;
+  tasks: Pick<TaskService, "listTasks" | "countOpenByProject">;
 }
 
 export interface BridgeToolRequest {
@@ -152,11 +153,15 @@ const listQuestionsArgs = z.object({
   urgency: z.enum(["low", "normal", "high", "blocking"]).optional(),
 });
 
-const listBeadsArgs = z.object({
-  status: z.enum(["open", "in_progress", "closed", "all"]).optional(),
+const listTasksArgs = z.object({
+  status: TaskStatusFilterSchema.optional(),
   assignee: z.string().optional(),
-  type: z.enum(["epic", "task", "bug"]).optional(),
 });
+
+// Full task records blow the avatar's RPC payload ceiling — 50 of them serialize to tens of
+// KB and the whole call fails to return (adj-x6qln). It only narrates a handful of fields.
+const LIST_TASKS_MAX = 25;
+const TASK_TITLE_MAX = 90;
 
 const getAgentDetailArgs = z.object({
   agent: z.string().min(1),
@@ -207,7 +212,7 @@ const queryMemoriesArgs = z.object({
 });
 
 // list_timeline — recent fleet activity. Sized to stay well under the LiveKit RPC ~15KB
-// payload ceiling: 50 compact events (eventType/agentId/action/beadId/time, action clipped)
+// payload ceiling: 50 compact events (eventType/agentId/action/taskId/time, action clipped)
 // ≈ 8KB. The Commander asks for "the last 50", so 50 is the default AND the cap here.
 const LIST_TIMELINE_DEFAULT_LIMIT = 50;
 const LIST_TIMELINE_MAX_LIMIT = 50;
@@ -222,20 +227,13 @@ const listTimelineArgs = z.object({
 // Project resolution
 // ============================================================================
 
-interface ResolvedProject {
-  project: Project;
-  cwd: string;
-  beadsDir: string;
-}
-
 type ProjectResolution =
-  | { ok: true; resolved: ResolvedProject }
+  | { ok: true; project: Project }
   | { ok: false; code: string; message: string };
 
 /**
- * Resolve a named projectId to its registry record + `.beads/` directory.
- * Returns a structured failure (never throws) so callers can map it to a
- * BridgeToolResult.
+ * Resolve a project id or NAME to its registry record. Returns a structured failure
+ * (never throws) so callers can map it to a BridgeToolResult.
  */
 function resolveProject(projectId: string | undefined): ProjectResolution {
   if (!projectId) {
@@ -246,20 +244,7 @@ function resolveProject(projectId: string | undefined): ProjectResolution {
   if (!result.success || !result.data) {
     return { ok: false, code: "PROJECT_NOT_FOUND", message: `Project '${projectId}' not found.` };
   }
-
-  const project = result.data;
-  let beadsDir: string;
-  try {
-    beadsDir = resolveBeadsDir(project.path);
-  } catch {
-    return {
-      ok: false,
-      code: "PROJECT_NOT_FOUND",
-      message: `Could not resolve the beads directory for project '${projectId}'.`,
-    };
-  }
-
-  return { ok: true, resolved: { project, cwd: project.path, beadsDir } };
+  return { ok: true, project: result.data };
 }
 
 // ============================================================================
@@ -276,7 +261,7 @@ export function createBridgeToolBridge(deps: BridgeToolDeps): BridgeToolBridge {
     const projectId = req.projectId ?? null;
     // GWM-1 (the avatar's model) represents an UNSET optional param as JSON `null`, but the per-tool
     // zod schemas use `.optional()` (string|undefined) which REJECTS null → the whole call fails
-    // INVALID_ARGS (e.g. list_beads with assignee=null). Treat null as "unset" for EVERY tool by
+    // INVALID_ARGS (e.g. list_tasks with assignee=null). Treat null as "unset" for EVERY tool by
     // stripping null-valued keys before validation, so the avatar never has to omit a field exactly.
     const rawArgs = req.args ?? {};
     const args: Record<string, unknown> = {};
@@ -296,7 +281,7 @@ export function createBridgeToolBridge(deps: BridgeToolDeps): BridgeToolBridge {
 
     // Cross-project by NAME: an explicit `args.project` (a spoken project name) overrides the
     // session's default projectId for the project-scoped tools. getProject resolves a name OR a
-    // UUID, so "list beads for <project>" works for ANY project without the Commander knowing ids.
+    // UUID, so "list tasks for <project>" works for ANY project without the Commander knowing ids.
     const spokenProject = typeof args["project"] === "string" ? args["project"].trim() : "";
     const effectiveProjectId = spokenProject || req.projectId;
 
@@ -308,10 +293,10 @@ export function createBridgeToolBridge(deps: BridgeToolDeps): BridgeToolBridge {
           return await runGetAgentDetail(deps, args, projectId);
         case "list_questions":
           return runListQuestions(deps, args, projectId);
-        case "list_beads":
-          return await runListBeads(args, effectiveProjectId);
+        case "list_tasks":
+          return runListTasks(deps, args, effectiveProjectId);
         case "get_project_state":
-          return await runGetProjectState(deps, effectiveProjectId);
+          return runGetProjectState(deps, effectiveProjectId);
         case "get_auto_develop_status":
           return runGetAutoDevelopStatus(deps, effectiveProjectId);
         case "read_messages":
@@ -352,7 +337,7 @@ export function createBridgeToolBridge(deps: BridgeToolDeps): BridgeToolBridge {
 const TOOL_LIST_AGENTS: BridgeToolName = "list_agents";
 const TOOL_GET_AGENT_DETAIL: BridgeToolName = "get_agent_detail";
 const TOOL_LIST_QUESTIONS: BridgeToolName = "list_questions";
-const TOOL_LIST_BEADS: BridgeToolName = "list_beads";
+const TOOL_LIST_TASKS: BridgeToolName = "list_tasks";
 const TOOL_GET_PROJECT_STATE: BridgeToolName = "get_project_state";
 const TOOL_GET_AUTO_DEVELOP_STATUS: BridgeToolName = "get_auto_develop_status";
 const TOOL_READ_MESSAGES: BridgeToolName = "read_messages";
@@ -364,7 +349,7 @@ const TOOL_LIST_CHANNELS: BridgeToolName = "list_channels";
 /**
  * list_projects — the fleet-wide project roster (name + id) so the avatar can NAME which projects
  * exist before drilling into one. The Commander speaks a project name; the other project-scoped
- * tools (list_beads, get_project_state, get_auto_develop_status) then take that name via `project`.
+ * tools (list_tasks, get_project_state, get_auto_develop_status) then take that name via `project`.
  */
 function runListProjects(projectId: string | null): BridgeToolResult {
   const result = listProjects();
@@ -378,7 +363,7 @@ function runListProjects(projectId: string | null): BridgeToolResult {
 /**
  * list_timeline — the fleet's recent activity feed (the SAME events the Timeline tab shows).
  * Returns the most recent events (default/cap 50), newest first, so the avatar can recap
- * "what's been happening" across the fleet. Compact projection (type/agent/action/beadId/time,
+ * "what's been happening" across the fleet. Compact projection (type/agent/action/taskId/time,
  * action clipped) keeps the payload well under the LiveKit RPC ceiling. Optionally scoped to
  * one agent. This is fleet-wide: recent activity spans every project, not just the session's.
  */
@@ -402,9 +387,20 @@ function runListTimeline(
     agent: e.agentId,
     action:
       e.action.length > TIMELINE_ACTION_MAX ? `${e.action.slice(0, TIMELINE_ACTION_MAX)}…` : e.action,
-    beadId: e.beadId,
+    taskId: e.taskId,
   }));
   return ok(TOOL_LIST_TIMELINE, projectId, { events: compact, count: compact.length });
+}
+
+/** The fields the avatar narrates about a task; everything else is dead RPC weight. */
+function compactTask({ id, title, status, priority, assignee }: Task): Record<string, unknown> {
+  return {
+    id,
+    title: title.length > TASK_TITLE_MAX ? `${title.slice(0, TASK_TITLE_MAX)}…` : title,
+    status,
+    priority,
+    assignee,
+  };
 }
 
 async function runListAgents(
@@ -458,12 +454,11 @@ async function runListAgents(
 
 /**
  * get_agent_detail — "what is <agent> working on?" Resolves a spoken/typed agent name to a
- * registered agent (Phoenix → fenix), returns its live status + the beads it is actually
- * IN PROGRESS on (the reliable source of work — MCP `currentTask` is frequently empty). bd
- * runs in the agent's own project (falling back to the named projectId, else "adjutant").
+ * registered agent (Phoenix → fenix), returns its live status + the tasks it has IN PROGRESS
+ * in any project (the reliable source of work — MCP `currentTask` is frequently empty).
  */
 async function runGetAgentDetail(
-  _deps: BridgeToolDeps,
+  deps: BridgeToolDeps,
   args: Record<string, unknown>,
   projectId: string | null,
 ): Promise<BridgeToolResult> {
@@ -485,27 +480,7 @@ async function runGetAgentDetail(
   const canonical = resolution.canonical;
   const agent = allAgents.find((a) => a.name === canonical);
 
-  // Reliable "what are they working on": the beads bd reports as in_progress for this assignee.
-  const projectKey = agent?.project ?? projectId ?? "adjutant";
-  let inProgressBeads: BeadsIssue[] = [];
-  let beadsError: string | undefined;
-  const projResult = getProject(projectKey);
-  if (projResult.success && projResult.data) {
-    try {
-      const beadsDir = resolveBeadsDir(projResult.data.path);
-      const bdResult = await execBd<BeadsIssue[]>(
-        ["list", "--assignee", canonical, "--status", "in_progress", "--json"],
-        { cwd: projResult.data.path, beadsDir },
-      );
-      if (bdResult.success && Array.isArray(bdResult.data)) {
-        inProgressBeads = bdResult.data;
-      } else {
-        beadsError = bdResult.error?.message ?? "bd list failed";
-      }
-    } catch (err) {
-      beadsError = err instanceof Error ? err.message : String(err);
-    }
-  }
+  const inProgress = deps.tasks.listTasks({ assignee: canonical, status: "in_progress" });
 
   return ok(TOOL_GET_AGENT_DETAIL, projectId, {
     agent: agent
@@ -517,9 +492,8 @@ async function runGetAgentDetail(
           connected: connectedIds.has(agent.id),
         }
       : { name: canonical, status: "unknown", currentTask: null, project: null, connected: false },
-    inProgressBeads,
-    inProgressCount: inProgressBeads.length,
-    ...(beadsError ? { beadsError } : {}),
+    inProgressTasks: inProgress.slice(0, LIST_TASKS_MAX).map(compactTask),
+    inProgressCount: inProgress.length,
   });
 }
 
@@ -545,75 +519,49 @@ function runListQuestions(
   return ok(TOOL_LIST_QUESTIONS, projectId, { questions, count: questions.length });
 }
 
-async function runListBeads(
+function runListTasks(
+  deps: BridgeToolDeps,
   args: Record<string, unknown>,
   rawProjectId: string | undefined,
-): Promise<BridgeToolResult> {
+): BridgeToolResult {
   const projectId = rawProjectId ?? null;
 
-  const parsed = listBeadsArgs.safeParse(args);
+  const parsed = listTasksArgs.safeParse(args);
   if (!parsed.success) {
-    return reject(TOOL_LIST_BEADS, projectId, "INVALID_ARGS", parsed.error.issues.map((i) => i.message).join("; "));
+    return reject(TOOL_LIST_TASKS, projectId, "INVALID_ARGS", parsed.error.issues.map((i) => i.message).join("; "));
   }
 
   const resolution = resolveProject(rawProjectId);
   if (!resolution.ok) {
-    return reject(TOOL_LIST_BEADS, projectId, resolution.code, resolution.message);
-  }
-  const { cwd, beadsDir } = resolution.resolved;
-
-  const bdArgs: string[] = ["list", "--json"];
-  if (parsed.data.status === "all") {
-    bdArgs.push("--all");
-  } else if (parsed.data.status) {
-    bdArgs.push("--status", parsed.data.status);
-  }
-  if (parsed.data.assignee) bdArgs.push("--assignee", parsed.data.assignee);
-  if (parsed.data.type) bdArgs.push("--type", parsed.data.type);
-
-  const result = await execBd<BeadsIssue[]>(bdArgs, { cwd, beadsDir });
-  if (!result.success) {
-    return reject(TOOL_LIST_BEADS, projectId, "TOOL_FAILED", result.error?.message ?? "bd list failed");
+    return reject(TOOL_LIST_TASKS, projectId, resolution.code, resolution.message);
   }
 
-  const all = Array.isArray(result.data) ? result.data : [];
-  // COMPACT + CAPPED for the RPC return. Full bead records (description + dependencies) blow the
-  // Runway tool-RPC payload ceiling — 50 open tasks serialize to ~45KB and the whole call fails to
-  // return ("unable to retrieve beads"). The avatar only narrates id/title/status/priority/type, so
-  // project those fields, truncate the title, and cap the list. `count` stays the TRUE total so the
-  // avatar can say "50 open, showing 25". (adj-x6qln follow-up.)
-  const LIST_BEADS_MAX = 25;
-  const TITLE_MAX = 90;
-  const shown = all.slice(0, LIST_BEADS_MAX).map((b) => {
-    const rec = b as { id?: unknown; title?: unknown; status?: unknown; priority?: unknown; issue_type?: unknown };
-    const title = typeof rec.title === "string" ? rec.title : "";
-    return {
-      id: typeof rec.id === "string" ? rec.id : String(rec.id ?? ""),
-      title: title.length > TITLE_MAX ? title.slice(0, TITLE_MAX) + "…" : title,
-      status: typeof rec.status === "string" ? rec.status : "",
-      priority: rec.priority ?? null,
-      type: typeof rec.issue_type === "string" ? rec.issue_type : "",
-    };
+  const all = deps.tasks.listTasks({
+    projectId: resolution.project.id,
+    status: parsed.data.status,
+    assignee: parsed.data.assignee,
   });
-  return ok(TOOL_LIST_BEADS, projectId, {
-    beads: shown,
+  // `count` stays the TRUE total so the avatar can say "50 open, showing 25".
+  const shown = all.slice(0, LIST_TASKS_MAX).map(compactTask);
+  return ok(TOOL_LIST_TASKS, projectId, {
+    tasks: shown,
     count: all.length,
     shown: shown.length,
     truncated: all.length > shown.length,
   });
 }
 
-async function runGetProjectState(
+function runGetProjectState(
   deps: BridgeToolDeps,
   rawProjectId: string | undefined,
-): Promise<BridgeToolResult> {
+): BridgeToolResult {
   const projectId = rawProjectId ?? null;
 
   const resolution = resolveProject(rawProjectId);
   if (!resolution.ok) {
     return reject(TOOL_GET_PROJECT_STATE, projectId, resolution.code, resolution.message);
   }
-  const { project, cwd, beadsDir } = resolution.resolved;
+  const { project } = resolution;
 
   // GROUNDING CONTRACT (adj-202.3.2.2): the avatar narrates this result verbatim
   // from the authoritative panel, so the envelope must NOT let a consumer mistake
@@ -629,12 +577,8 @@ async function runGetProjectState(
     (c) => c.projectContext?.projectId === project.id,
   ).length;
 
-  // Open beads scoped to the named project's .beads/ directory.
-  let openBeads = 0;
-  const bdResult = await execBd<BeadsIssue[]>(["list", "--json"], { cwd, beadsDir });
-  if (bdResult.success && Array.isArray(bdResult.data)) {
-    openBeads = bdResult.data.filter((b) => b.status !== "closed").length;
-  }
+  const open = deps.tasks.countOpenByProject().get(project.id);
+  const openTasks = open ? open.todo + open.inProgress : 0;
 
   // Fleet-wide (NOT project-scoped) — the message store is not partitioned by project.
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -645,7 +589,7 @@ async function runGetProjectState(
     projectId,
     project: {
       connectedAgents,
-      openBeads,
+      openTasks,
     },
     fleet: {
       recentMessages,
@@ -665,7 +609,7 @@ function runGetAutoDevelopStatus(
     return reject(TOOL_GET_AUTO_DEVELOP_STATUS, projectId, resolution.code, resolution.message);
   }
 
-  const status = buildAutoDevelopStatus(resolution.resolved.project, deps.proposalStore, deps.autoDevelopStore);
+  const status = buildAutoDevelopStatus(resolution.project, deps.proposalStore, deps.autoDevelopStore);
   return ok(TOOL_GET_AUTO_DEVELOP_STATUS, projectId, status);
 }
 

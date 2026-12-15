@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    setupFiles: ["tests/setup/isolate-home.ts"],
     include: ["tests/acceptance/**/*.acceptance.test.ts"],
     testTimeout: 30000, // acceptance tests may be slower
   },

@@ -257,7 +257,7 @@ describe("Auto-develop execution improvements (adj-152.6)", () => {
       expect(reason).toContain("ALL agents are done");
     });
 
-    it("should instruct coordinator to check dependency chains before spawning", () => {
+    it("should instruct the coordinator to compare the planned tasks before spawning", () => {
       const reason = buildPhaseReason(
         "proj-1",
         "test-project",
@@ -267,9 +267,9 @@ describe("Auto-develop execution improvements (adj-152.6)", () => {
         state,
       );
 
-      expect(reason).toContain("list_beads");
-      expect(reason).toContain("dependency chain");
-      expect(reason).toContain("shared dependency chains");
+      expect(reason).toContain('list_tasks({ projectId: "proj-1" })');
+      expect(reason).toContain("need each other's results");
+      expect(reason).toContain("touch the same code");
     });
   });
 
@@ -416,7 +416,6 @@ describe("Auto-develop execution improvements (adj-152.6)", () => {
         projectId: "proj-1",
         projectName: "test-project",
         projectPath: "/tmp/test",
-        beadsDir: "/tmp/test/.beads",
       });
 
       // Project has auto-develop enabled
@@ -459,7 +458,6 @@ describe("Auto-develop execution improvements (adj-152.6)", () => {
         projectId: "proj-2",
         projectName: "other-project",
         projectPath: "/tmp/other",
-        beadsDir: "/tmp/other/.beads",
       });
 
       // Project does NOT have auto-develop

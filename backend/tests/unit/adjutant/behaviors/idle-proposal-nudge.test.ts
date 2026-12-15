@@ -640,7 +640,6 @@ describe("createIdleProposalNudge", () => {
       projectId: "f1e8f895",
       projectName: "adjutant",
       projectPath: "/path/to/adjutant",
-      beadsDir: "/path/to/adjutant/.beads",
     };
 
     function makeProposal(overrides: Partial<Proposal>): Proposal {

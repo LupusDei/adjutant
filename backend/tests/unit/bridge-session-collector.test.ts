@@ -95,7 +95,7 @@ describe("classifyBridgeSession", () => {
     const out = classifyBridgeSession([
       { tool: "send_message", ok: false },
       { tool: "send_message", ok: false },
-      { tool: "list_beads", ok: true },
+      { tool: "list_tasks", ok: true },
     ]);
     expect(out!.pattern).toBe("direct");
   });
@@ -156,7 +156,7 @@ describe("createBridgeSessionCollector", () => {
     const store = makeMemoryStoreFake();
     const collector = createBridgeSessionCollector({ memoryStore: store });
 
-    collector.record("x", { tool: "create_bead", ok: true });
+    collector.record("x", { tool: "create_task", ok: true });
     collector.finalize("x");
     collector.finalize("x"); // second call: buffer already gone
     collector.finalize("never-started");

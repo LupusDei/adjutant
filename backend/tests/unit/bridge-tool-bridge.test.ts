@@ -8,7 +8,8 @@
  * anything outside the read-only whitelist.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import Database from "better-sqlite3";
 import type { ProposalStore } from "../../src/services/proposal-store.js";
 import type { AutoDevelopStore } from "../../src/services/auto-develop-store.js";
 import type { QuestionService } from "../../src/services/question-service.js";
@@ -39,13 +40,6 @@ vi.mock("../../src/services/projects-service.js", () => ({
   listProjects: (...args: unknown[]) => mockListProjects(...args),
 }));
 
-const mockExecBd = vi.fn();
-const mockResolveBeadsDir = vi.fn();
-vi.mock("../../src/services/bd-client.js", () => ({
-  execBd: (...args: unknown[]) => mockExecBd(...args),
-  resolveBeadsDir: (...args: unknown[]) => mockResolveBeadsDir(...args),
-}));
-
 const mockBuildAutoDevelopStatus = vi.fn();
 vi.mock("../../src/services/auto-develop-status.js", () => ({
   buildAutoDevelopStatus: (...args: unknown[]) => mockBuildAutoDevelopStatus(...args),
@@ -57,6 +51,8 @@ import {
   BRIDGE_READONLY_TOOLS,
   type BridgeToolDeps,
 } from "../../src/services/bridge-tool-bridge.js";
+import { runMigrations } from "../../src/services/database.js";
+import { createTaskStore, type TaskStore } from "../../src/services/task-store.js";
 
 // ============================================================================
 // Fixtures
@@ -73,54 +69,9 @@ const PROJECT = {
   autoDevelopProductOwner: null,
 };
 
-// Real `bd list --json` output shape (Constitution Rule 1) — captured from the
-// live bd CLI, not hand-crafted from the TypeScript interface. Includes the
-// fields production parses (status) plus the surrounding shape the avatar may
-// render (description, issue_type, created_at, dependencies, *_count).
-const REAL_BD_LIST_OUTPUT = [
-  {
-    id: "adj-202.2",
-    title: "Phase 0: Spike (GATING)",
-    description: "Prove the tool-loop before MVP; measure latency/injection/renew; go-no-go.",
-    status: "open",
-    priority: 0,
-    issue_type: "epic",
-    owner: "lupusdei108@gmail.com",
-    created_at: "2026-06-27T14:10:19Z",
-    created_by: "Justin Martin",
-    updated_at: "2026-06-27T14:10:19Z",
-    dependencies: [
-      {
-        issue_id: "adj-202.2",
-        depends_on_id: "adj-202.1",
-        type: "blocks",
-        created_at: "2026-06-27T09:11:07Z",
-        created_by: "Justin Martin",
-        metadata: "{}",
-      },
-    ],
-    dependency_count: 1,
-    dependent_count: 1,
-    comment_count: 0,
-  },
-  {
-    id: "adj-202.3.2",
-    title: "bridge-tool-bridge.ts (TDD)",
-    description: "Read-only whitelist adapter over existing MCP service layer.",
-    status: "closed",
-    priority: 1,
-    issue_type: "task",
-    owner: "lupusdei108@gmail.com",
-    created_at: "2026-06-27T14:10:30Z",
-    created_by: "Justin Martin",
-    updated_at: "2026-06-27T17:51:00Z",
-    closed_at: "2026-06-27T17:51:00Z",
-    dependencies: [],
-    dependency_count: 0,
-    dependent_count: 1,
-    comment_count: 0,
-  },
-];
+let db: Database.Database;
+/** The real task store on an in-memory database. */
+let tasks: TaskStore;
 
 function makeDeps(overrides: Partial<BridgeToolDeps> = {}): BridgeToolDeps {
   return {
@@ -148,16 +99,23 @@ function makeDeps(overrides: Partial<BridgeToolDeps> = {}): BridgeToolDeps {
       getMembers: vi.fn().mockReturnValue([]),
       getConversationsForMember: vi.fn().mockReturnValue([]),
     } as unknown as BridgeToolDeps["conversationStore"],
+    tasks,
     ...overrides,
   };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockResolveBeadsDir.mockReturnValue("/Users/x/code/adjutant/.beads");
+  db = new Database(":memory:");
+  runMigrations(db);
+  tasks = createTaskStore(db);
   mockGetProject.mockReturnValue({ success: true, data: PROJECT });
   mockGetAgents.mockResolvedValue({ success: true, data: [] });
   mockGetConnectedAgents.mockReturnValue([]);
+});
+
+afterEach(() => {
+  db.close();
 });
 
 // ============================================================================
@@ -172,10 +130,10 @@ describe("createBridgeToolBridge — whitelist", () => {
         "get_auto_develop_status",
         "get_project_state",
         "list_agents",
-        "list_beads",
         "list_channels",
         "list_projects",
         "list_questions",
+        "list_tasks",
         "list_timeline",
         "read_messages",
         "query_memories",
@@ -188,7 +146,7 @@ describe("createBridgeToolBridge — whitelist", () => {
   it("isAllowed is true for whitelisted tools and false otherwise", () => {
     const bridge = createBridgeToolBridge(makeDeps());
     expect(bridge.isAllowed("list_agents")).toBe(true);
-    expect(bridge.isAllowed("create_bead")).toBe(false);
+    expect(bridge.isAllowed("create_task")).toBe(false);
     expect(bridge.isAllowed("nonsense")).toBe(false);
   });
 
@@ -197,17 +155,17 @@ describe("createBridgeToolBridge — whitelist", () => {
     const res = await bridge.executeTool({ tool: "definitely_not_a_tool", projectId: PROJECT_ID });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe("TOOL_NOT_ALLOWED");
-    expect(mockExecBd).not.toHaveBeenCalled();
   });
 
-  it("rejects a forbidden WRITE tool (e.g. close_bead) even though it exists in MCP", async () => {
+  it("rejects a forbidden WRITE tool (e.g. complete_task) even though it exists in MCP", async () => {
+    const { task } = tasks.createTask({ projectId: PROJECT_ID, title: "Still open" });
     const bridge = createBridgeToolBridge(makeDeps());
-    for (const forbidden of ["create_bead", "update_bead", "close_bead", "send_message", "answer_question"]) {
-      const res = await bridge.executeTool({ tool: forbidden, projectId: PROJECT_ID });
+    for (const forbidden of ["create_task", "update_task", "complete_task", "send_message", "answer_question"]) {
+      const res = await bridge.executeTool({ tool: forbidden, projectId: PROJECT_ID, args: { id: task.id } });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error.code).toBe("TOOL_NOT_ALLOWED");
     }
-    expect(mockExecBd).not.toHaveBeenCalled();
+    expect(tasks.getTask(task.id)?.status).toBe("todo");
   });
 });
 
@@ -324,24 +282,25 @@ describe("list_agents", () => {
 });
 
 // ============================================================================
-// get_agent_detail — resolve name → status + in-progress beads (adj-202.9)
+// get_agent_detail — resolve name → status + in-progress tasks (adj-202.9)
 // ============================================================================
 
 describe("get_agent_detail", () => {
-  it("resolves the agent by name (case-insensitive) and returns status + in-progress beads", async () => {
+  it("resolves the agent by name (case-insensitive) and returns status + in-progress tasks", async () => {
     mockGetAgents.mockResolvedValue({
       success: true,
       data: [
         { id: "adjutant/swann", name: "swann", type: "engineer", project: "adjutant", status: "idle", currentTask: null },
       ],
     });
-    mockGetConnectedAgents.mockReturnValue([]);
-    mockGetProject.mockReturnValue({ success: true, data: { id: "p1", name: "adjutant", path: "/repo" } });
-    mockResolveBeadsDir.mockReturnValue("/repo/.beads");
-    mockExecBd.mockResolvedValue({
-      success: true,
-      data: [{ id: "adj-139", title: "Frontend Performance Overhaul", status: "in_progress" }],
+    const { task: here } = tasks.createTask({
+      projectId: PROJECT_ID, title: "Frontend Performance Overhaul", assignee: "swann", status: "in_progress",
     });
+    const { task: elsewhere } = tasks.createTask({
+      projectId: "another-project", title: "Help out", assignee: "swann", status: "in_progress",
+    });
+    tasks.createTask({ projectId: PROJECT_ID, title: "Not started", assignee: "swann" });
+    tasks.createTask({ projectId: PROJECT_ID, title: "Someone else's", assignee: "raynor", status: "in_progress" });
 
     const bridge = createBridgeToolBridge(makeDeps());
     const res = await bridge.executeTool({ tool: "get_agent_detail", args: { agent: "Swann" } });
@@ -350,17 +309,14 @@ describe("get_agent_detail", () => {
     if (res.ok) {
       const data = res.data as {
         agent: { name: string; status: string };
-        inProgressBeads: { id: string }[];
+        inProgressTasks: { id: string }[];
         inProgressCount: number;
       };
       expect(data.agent.name).toBe("swann");
-      expect(data.inProgressCount).toBe(1);
-      expect(data.inProgressBeads[0]!.id).toBe("adj-139");
+      // Their work in every project, not just the one the session has selected.
+      expect(data.inProgressCount).toBe(2);
+      expect(data.inProgressTasks.map((t) => t.id)).toEqual([here.id, elsewhere.id]);
     }
-    expect(mockExecBd).toHaveBeenCalledWith(
-      expect.arrayContaining(["list", "--assignee", "swann", "--status", "in_progress"]),
-      expect.anything(),
-    );
   });
 
   it("returns AGENT_NOT_FOUND for an unknown name (no phantom lookup)", async () => {
@@ -445,139 +401,129 @@ describe("list_questions", () => {
 });
 
 // ============================================================================
-// list_beads — project-scoped, delegates to execBd with resolved path
+// list_tasks — project-scoped
 // ============================================================================
 
-describe("list_beads", () => {
-  it("resolves the project and delegates to execBd scoped to the project's beads dir", async () => {
-    // Real bd output shape (Rule 1) returned verbatim in the structured result.
-    mockExecBd.mockResolvedValue({ success: true, exitCode: 0, data: REAL_BD_LIST_OUTPUT });
+describe("list_tasks", () => {
+  it("returns the project's open tasks by default, as a compact projection", async () => {
+    const { task } = tasks.createTask({
+      projectId: PROJECT_ID, title: "Fix login", description: "long details", priority: "high", assignee: "raynor",
+    });
+    const { task: finished } = tasks.createTask({ projectId: PROJECT_ID, title: "Old work" });
+    tasks.updateTask(finished.id, { status: "done" });
+    tasks.createTask({ projectId: "another-project", title: "Not ours" });
+
+    const bridge = createBridgeToolBridge(makeDeps());
+    const res = await bridge.executeTool({ tool: "list_tasks", projectId: PROJECT_ID });
+
+    expect(mockGetProject).toHaveBeenCalledWith(PROJECT_ID);
+    expect(res).toEqual({
+      ok: true,
+      tool: "list_tasks",
+      projectId: PROJECT_ID,
+      // No description: full records blow the avatar's RPC payload ceiling (adj-x6qln).
+      data: {
+        tasks: [{ id: task.id, title: "Fix login", status: "todo", priority: "high", assignee: "raynor" }],
+        count: 1,
+        shown: 1,
+        truncated: false,
+      },
+    });
+  });
+
+  it("caps the list and clips long titles, but reports the true count", async () => {
+    for (let n = 0; n < 30; n++) tasks.createTask({ projectId: PROJECT_ID, title: "x".repeat(200) });
+
+    const bridge = createBridgeToolBridge(makeDeps());
+    const res = await bridge.executeTool({ tool: "list_tasks", projectId: PROJECT_ID });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const data = res.data as { tasks: { title: string }[]; count: number; shown: number; truncated: boolean };
+      expect(data).toMatchObject({ count: 30, shown: 25, truncated: true });
+      expect(data.tasks).toHaveLength(25);
+      expect(data.tasks[0]!.title).toBe(`${"x".repeat(90)}…`);
+    }
+  });
+
+  it("filters by status and assignee", async () => {
+    tasks.createTask({ projectId: PROJECT_ID, title: "Hers", assignee: "kerrigan", status: "in_progress" });
+    tasks.createTask({ projectId: PROJECT_ID, title: "Not started", assignee: "kerrigan" });
+    tasks.createTask({ projectId: PROJECT_ID, title: "His", assignee: "raynor", status: "in_progress" });
 
     const bridge = createBridgeToolBridge(makeDeps());
     const res = await bridge.executeTool({
-      tool: "list_beads",
-      projectId: PROJECT_ID,
-      args: { status: "all" },
+      tool: "list_tasks", projectId: PROJECT_ID, args: { status: "in_progress", assignee: "kerrigan" },
     });
 
-    expect(mockGetProject).toHaveBeenCalledWith(PROJECT_ID);
-    // delegates to execBd with cwd + beadsDir resolved from the named project
-    expect(mockExecBd).toHaveBeenCalledWith(
-      expect.arrayContaining(["list", "--json"]),
-      expect.objectContaining({ cwd: PROJECT.path, beadsDir: "/Users/x/code/adjutant/.beads" }),
-    );
     expect(res.ok).toBe(true);
-    if (res.ok) {
-      // COMPACT projection (adj-x6qln follow-up): full bd records (~45KB for 50 tasks) blow the RPC
-      // return, so list_beads returns only id/title/status/priority/type. count = true total.
-      const data = res.data as {
-        beads: { id: string; title: string; status: string; type: string }[];
-        count: number;
-      };
-      expect(data.count).toBe(2);
-      expect(data.beads[0]!.id).toBe(REAL_BD_LIST_OUTPUT[0]!.id);
-      expect(data.beads[0]!.title).toBe(REAL_BD_LIST_OUTPUT[0]!.title);
-      expect(data.beads[0]!.status).toBe(REAL_BD_LIST_OUTPUT[0]!.status);
-      // Heavy fields (description/dependencies) are intentionally dropped from the RPC payload.
-      expect((data.beads[0] as Record<string, unknown>).dependencies).toBeUndefined();
-    }
+    if (res.ok) expect((res.data as { tasks: { title: string }[] }).tasks.map((t) => t.title)).toEqual(["Hers"]);
   });
 
   it("tolerates JSON null for unset optional args (regression: avatar sends assignee=null) — adj-x6qln", async () => {
-    // GWM-1 sends unset optionals as null; .optional() schemas reject null → INVALID_ARGS. The
-    // Commander's exact call (assignee=null, status=open, type=task) must now succeed.
-    mockExecBd.mockResolvedValue({ success: true, exitCode: 0, data: REAL_BD_LIST_OUTPUT });
+    // GWM-1 sends unset optionals as null; .optional() schemas reject null → INVALID_ARGS.
+    tasks.createTask({ projectId: PROJECT_ID, title: "Fix login" });
 
     const bridge = createBridgeToolBridge(makeDeps());
     const res = await bridge.executeTool({
-      tool: "list_beads",
+      tool: "list_tasks",
       projectId: PROJECT_ID,
-      args: { assignee: null, status: "open", type: "task", project: null } as unknown as Record<string, unknown>,
+      args: { assignee: null, status: "open", project: null },
     });
 
     expect(res.ok).toBe(true); // NOT an INVALID_ARGS rejection
-    // null assignee is treated as unset → no --assignee flag passed to bd
-    expect(mockExecBd).toHaveBeenCalledWith(
-      expect.not.arrayContaining(["--assignee"]),
-      expect.anything(),
-    );
-    expect(mockExecBd).toHaveBeenCalledWith(
-      expect.arrayContaining(["--status", "open", "--type", "task"]),
-      expect.anything(),
-    );
+    if (res.ok) expect((res.data as { count: number }).count).toBe(1);
   });
 
-  it("throws-path: an execBd rejection is caught and returned as TOOL_FAILED", async () => {
-    mockExecBd.mockRejectedValue(new Error("dolt server unreachable"));
-    const bridge = createBridgeToolBridge(makeDeps());
-    const res = await bridge.executeTool({ tool: "list_beads", projectId: PROJECT_ID });
+  it("catches a store failure and returns it as TOOL_FAILED", async () => {
+    const listTasks = vi.fn(() => {
+      throw new Error("database is locked");
+    });
+    const bridge = createBridgeToolBridge(makeDeps({ tasks: { listTasks, countOpenByProject: vi.fn() } }));
+    const res = await bridge.executeTool({ tool: "list_tasks", projectId: PROJECT_ID });
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.error.code).toBe("TOOL_FAILED");
-      expect(res.error.message).toContain("dolt server unreachable");
+      expect(res.error.message).toContain("database is locked");
     }
   });
 
-  it("rejects invalid args (bad status enum) with INVALID_ARGS before touching bd", async () => {
+  it("rejects invalid args (bad status enum) with INVALID_ARGS", async () => {
     const bridge = createBridgeToolBridge(makeDeps());
-    const res = await bridge.executeTool({ tool: "list_beads", projectId: PROJECT_ID, args: { status: "nope" } });
+    const res = await bridge.executeTool({ tool: "list_tasks", projectId: PROJECT_ID, args: { status: "nope" } });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe("INVALID_ARGS");
-    expect(mockExecBd).not.toHaveBeenCalled();
-  });
-
-  it("rejects with PROJECT_NOT_FOUND when resolveBeadsDir throws for the named project", async () => {
-    // getProject succeeds but the project's .beads/ cannot be resolved.
-    mockResolveBeadsDir.mockImplementation(() => {
-      throw new Error("no .beads dir");
-    });
-    const bridge = createBridgeToolBridge(makeDeps());
-    const res = await bridge.executeTool({ tool: "list_beads", projectId: PROJECT_ID });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.code).toBe("PROJECT_NOT_FOUND");
-    expect(mockExecBd).not.toHaveBeenCalled();
   });
 
   it("requires a projectId (PROJECT_REQUIRED when omitted)", async () => {
     const bridge = createBridgeToolBridge(makeDeps());
-    const res = await bridge.executeTool({ tool: "list_beads" });
+    const res = await bridge.executeTool({ tool: "list_tasks" });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe("PROJECT_REQUIRED");
-    expect(mockExecBd).not.toHaveBeenCalled();
   });
 
   it("rejects an unknown projectId with PROJECT_NOT_FOUND", async () => {
     mockGetProject.mockReturnValue({ success: false, error: { code: "NOT_FOUND", message: "nope" } });
     const bridge = createBridgeToolBridge(makeDeps());
-    const res = await bridge.executeTool({ tool: "list_beads", projectId: "ghost" });
+    const res = await bridge.executeTool({ tool: "list_tasks", projectId: "ghost" });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe("PROJECT_NOT_FOUND");
-    expect(mockExecBd).not.toHaveBeenCalled();
-  });
-
-  it("surfaces an underlying bd failure as a structured TOOL_FAILED rejection", async () => {
-    mockExecBd.mockResolvedValue({ success: false, exitCode: 1, error: { code: "BD_ERR", message: "boom" } });
-    const bridge = createBridgeToolBridge(makeDeps());
-    const res = await bridge.executeTool({ tool: "list_beads", projectId: PROJECT_ID });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.code).toBe("TOOL_FAILED");
   });
 });
 
 // ============================================================================
-// Cross-project lookup — list_beads by project NAME + list_projects (adj-202)
+// Cross-project lookup — list_tasks by project NAME + list_projects (adj-202)
 // ============================================================================
 
 describe("cross-project lookup", () => {
-  it("list_beads resolves a spoken project NAME (args.project) over the session default", async () => {
+  it("list_tasks resolves a spoken project NAME (args.project) over the session default", async () => {
     // The dispatch injects the default projectId ("adjutant"); a spoken project name must win so
-    // "list beads for my_finances" hits THAT project, not the default.
+    // "list tasks for my_finances" hits THAT project, not the default.
     mockGetProject.mockReturnValue({ success: true, data: { id: "pf", name: "my_finances", path: "/fin" } });
-    mockResolveBeadsDir.mockReturnValue("/fin/.beads");
-    mockExecBd.mockResolvedValue({ success: true, data: [{ id: "fin-1", title: "Reconcile", status: "open" }] });
+    tasks.createTask({ projectId: "pf", title: "Reconcile" });
 
     const bridge = createBridgeToolBridge(makeDeps());
-    const res = await bridge.executeTool({ tool: "list_beads", projectId: "adjutant", args: { project: "my_finances" } });
+    const res = await bridge.executeTool({ tool: "list_tasks", projectId: "adjutant", args: { project: "my_finances" } });
 
     expect(res.ok).toBe(true);
     // getProject was resolved with the SPOKEN name, not the injected default.
@@ -607,13 +553,15 @@ describe("cross-project lookup", () => {
 });
 
 // ============================================================================
-// get_project_state — project-scoped open-bead count via execBd
+// get_project_state — project-scoped open-task count
 // ============================================================================
 
 describe("get_project_state", () => {
-  it("scopes openBeads + connectedAgents to the project and labels fleet-wide fields separately", async () => {
-    // Real bd output: 1 open + 1 closed ⇒ openBeads = 1 (project-scoped).
-    mockExecBd.mockResolvedValue({ success: true, exitCode: 0, data: REAL_BD_LIST_OUTPUT });
+  it("scopes openTasks + connectedAgents to the project and labels fleet-wide fields separately", async () => {
+    tasks.createTask({ projectId: PROJECT_ID, title: "Waiting" });
+    tasks.createTask({ projectId: PROJECT_ID, title: "Under way", status: "in_progress" });
+    tasks.createTask({ projectId: PROJECT_ID, title: "Finished", status: "done" });
+    tasks.createTask({ projectId: "another-project", title: "Not ours" });
 
     // Two connected agents: one in the target project, one in another project.
     // connectedAgents must count ONLY the target project's session (grounding).
@@ -630,19 +578,15 @@ describe("get_project_state", () => {
     const bridge = createBridgeToolBridge(makeDeps({ messageStore }));
     const res = await bridge.executeTool({ tool: "get_project_state", projectId: PROJECT_ID });
 
-    expect(mockExecBd).toHaveBeenCalledWith(
-      expect.arrayContaining(["list", "--json"]),
-      expect.objectContaining({ cwd: PROJECT.path }),
-    );
     expect(res.ok).toBe(true);
     if (res.ok) {
       const data = res.data as {
         projectId: string;
-        project: { openBeads: number; connectedAgents: number };
+        project: { openTasks: number; connectedAgents: number };
         fleet: { recentMessages: number; unreadCounts: unknown[] };
       };
       // Project-scoped block.
-      expect(data.project.openBeads).toBe(1);
+      expect(data.project.openTasks).toBe(2);
       expect(data.project.connectedAgents).toBe(1);
       // Fleet-wide block is explicitly separated so it can't be read as this project's.
       expect(data.fleet.recentMessages).toBe(3);
@@ -1012,8 +956,8 @@ describe("query_memories", () => {
 
 describe("list_timeline", () => {
   const EVENTS = [
-    { id: "e1", eventType: "bead_closed", agentId: "fenix", action: "Closed adj-202.6", detail: null, beadId: "adj-202.6", messageId: null, createdAt: "2026-08-09T17:00:00Z" },
-    { id: "e2", eventType: "status_change", agentId: "raynor", action: "working", detail: null, beadId: null, messageId: null, createdAt: "2026-08-09T16:59:00Z" },
+    { id: "e1", eventType: "task_completed", agentId: "fenix", action: "Completed T-6", detail: null, taskId: "T-6", messageId: null, createdAt: "2026-08-09T17:00:00Z" },
+    { id: "e2", eventType: "status_change", agentId: "raynor", action: "working", detail: null, taskId: null, messageId: null, createdAt: "2026-08-09T16:59:00Z" },
   ];
 
   it("returns the recent events in a compact projection", async () => {
@@ -1027,10 +971,10 @@ describe("list_timeline", () => {
       expect(data.count).toBe(2);
       expect(data.events[0]).toEqual({
         time: "2026-08-09T17:00:00Z",
-        type: "bead_closed",
+        type: "task_completed",
         agent: "fenix",
-        action: "Closed adj-202.6",
-        beadId: "adj-202.6",
+        action: "Completed T-6",
+        taskId: "T-6",
       });
     }
   });
@@ -1057,7 +1001,7 @@ describe("list_timeline", () => {
   it("clips an over-long action so the payload stays under the RPC ceiling", async () => {
     const longAction = "x".repeat(500);
     const eventStore = {
-      getEvents: vi.fn().mockReturnValue([{ id: "e", eventType: "announcement", agentId: "a", action: longAction, detail: null, beadId: null, messageId: null, createdAt: "t" }]),
+      getEvents: vi.fn().mockReturnValue([{ id: "e", eventType: "announcement", agentId: "a", action: longAction, detail: null, taskId: null, messageId: null, createdAt: "t" }]),
     } as unknown as BridgeToolDeps["eventStore"];
     const bridge = createBridgeToolBridge(makeDeps({ eventStore }));
     const res = await bridge.executeTool({ tool: "list_timeline", args: {} });

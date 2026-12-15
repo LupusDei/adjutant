@@ -12,7 +12,7 @@ import { join } from "path";
 import {
   CostSummaryResponseSchema,
   BurnRateResponseSchema,
-  BeadCostResponseSchema,
+  TaskCostResponseSchema,
   BudgetListResponseSchema,
   ReconcileAllResponseSchema,
 } from "../../src/types/cost-contracts.js";
@@ -37,9 +37,9 @@ describe("JSON fixture schema validation", () => {
     if (!parsed.success) console.error(parsed.error.issues);
   });
 
-  it("bead-cost.json matches BeadCostResponseSchema", () => {
-    const fixture = loadFixture("bead-cost.json");
-    const parsed = BeadCostResponseSchema.safeParse(fixture);
+  it("task-cost.json matches TaskCostResponseSchema", () => {
+    const fixture = loadFixture("task-cost.json");
+    const parsed = TaskCostResponseSchema.safeParse(fixture);
     expect(parsed.success).toBe(true);
     if (!parsed.success) console.error(parsed.error.issues);
   });

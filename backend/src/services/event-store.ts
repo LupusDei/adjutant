@@ -13,7 +13,7 @@ export interface InsertEventInput {
   agentId: string;
   action: string;
   detail?: Record<string, unknown>;
-  beadId?: string;
+  taskId?: string;
   messageId?: string;
 }
 
@@ -30,7 +30,7 @@ function rowToEvent(row: EventRow): TimelineEvent {
     agentId: row.agent_id,
     action: row.action,
     detail: row.detail !== null ? (JSON.parse(row.detail) as Record<string, unknown>) : null,
-    beadId: row.bead_id,
+    taskId: row.task_id,
     messageId: row.message_id,
     createdAt: row.created_at.endsWith("Z") ? row.created_at : row.created_at.replace(" ", "T") + "Z",
   };
@@ -38,7 +38,7 @@ function rowToEvent(row: EventRow): TimelineEvent {
 
 export function createEventStore(db: Database.Database): EventStore {
   const insertStmt = db.prepare(`
-    INSERT INTO events (id, event_type, agent_id, action, detail, bead_id, message_id, created_at)
+    INSERT INTO events (id, event_type, agent_id, action, detail, task_id, message_id, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
   `);
 
@@ -59,7 +59,7 @@ export function createEventStore(db: Database.Database): EventStore {
         input.agentId,
         input.action,
         detailJson,
-        input.beadId ?? null,
+        input.taskId ?? null,
         input.messageId ?? null,
       );
 
@@ -74,7 +74,7 @@ export function createEventStore(db: Database.Database): EventStore {
         agentId: event.agentId,
         action: event.action,
         detail: event.detail,
-        beadId: event.beadId,
+        taskId: event.taskId,
         messageId: event.messageId ?? undefined,
         createdAt: event.createdAt,
       });
@@ -96,9 +96,9 @@ export function createEventStore(db: Database.Database): EventStore {
         params.push(query.eventType);
       }
 
-      if (query.beadId !== undefined) {
-        conditions.push("bead_id = ?");
-        params.push(query.beadId);
+      if (query.taskId !== undefined) {
+        conditions.push("task_id = ?");
+        params.push(query.taskId);
       }
 
       if (query.before !== undefined) {

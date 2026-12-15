@@ -89,8 +89,8 @@ export interface BurnRate {
   trend: "increasing" | "stable" | "decreasing";
 }
 
-export interface BeadCostResult {
-  beadId: string;
+export interface TaskCostResult {
+  taskId: string;
   totalCost: number;
   sessions: {
     sessionId: string;
@@ -113,7 +113,7 @@ interface AgentCostRow {
   id: number;
   session_id: string;
   agent_id: string | null;
-  bead_id: string | null;
+  task_id: string | null;
   project_path: string | null;
   input_tokens: number;
   output_tokens: number;
@@ -144,20 +144,20 @@ let db: Database.Database | null = null;
 const sessionCache = new Map<string, CostEntry>();
 
 /**
- * Tracks the last known bead and cost snapshot per session.
- * When the beadId changes, we snapshot the cost at the switch point
- * so we can compute deltas for per-bead cost attribution.
+ * Tracks the last known task and cost snapshot per session.
+ * When the taskId changes, we snapshot the cost at the switch point
+ * so we can compute deltas for per-task cost attribution.
  */
-interface BeadSnapshot {
-  beadId: string;
-  /** Session total cost at the time this bead was assigned */
+interface TaskSnapshot {
+  taskId: string;
+  /** Session total cost at the time this task was assigned */
   costAtStart: number;
-  /** Token counts at the time this bead was assigned (for per-bead token deltas) */
+  /** Token counts at the time this task was assigned (for per-task token deltas) */
   tokensAtStart: { input: number; output: number; cacheRead: number; cacheWrite: number };
-  /** SQLite row ID for the current bead's cost entry */
+  /** SQLite row ID for the current task's cost entry */
   rowId?: number;
 }
-const sessionBeadTracker = new Map<string, BeadSnapshot>();
+const sessionTaskTracker = new Map<string, TaskSnapshot>();
 
 let alertThreshold = 5.0; // $5 default
 const alertedSessions = new Set<string>();
@@ -206,7 +206,7 @@ export function recordCostUpdate(
     cost?: number;
     contextPercent?: number;
     agentId?: string;
-    beadId?: string;
+    taskId?: string;
   }
 ): void {
   // Skip finalized sessions to prevent race with killSession (adj-066.3.6).
@@ -227,7 +227,7 @@ export function recordCostUpdate(
     sessionCache.set(sessionId, entry);
   }
 
-  // Capture snapshots before update (needed for bead-switch delta calculation
+  // Capture snapshots before update (needed for task-switch delta calculation
   // AND for adj-zm2fh emit-suppression below).
   const previousCost = entry.cost;
   const previousTokens = {
@@ -272,7 +272,7 @@ export function recordCostUpdate(
   entry.lastUpdated = new Date().toISOString();
 
   // Persist to SQLite
-  upsertSessionCost(sessionId, entry, update.agentId, update.beadId, previousCost, previousTokens);
+  upsertSessionCost(sessionId, entry, update.agentId, update.taskId, previousCost, previousTokens);
 
   // adj-zm2fh round 2: emit-suppression on no-op updates.
   // Pre-fix, this fired on every tmux capture-pane poll (~5/sec/session × N sessions
@@ -411,7 +411,7 @@ export function clearSessionCost(sessionId: string): void {
   sessionCache.delete(sessionId);
   alertedSessions.delete(sessionId);
   budgetAlertedSessions.delete(sessionId);
-  sessionBeadTracker.delete(sessionId);
+  sessionTaskTracker.delete(sessionId);
   finalizedSessions.add(sessionId);
   finalizeSessionCost(sessionId);
 }
@@ -419,7 +419,7 @@ export function clearSessionCost(sessionId: string): void {
 /**
  * Mark a session's cost entries as finalized in SQLite.
  * Sets finalized_at timestamp so they're excluded from active cost summaries
- * but preserved for historical per-bead/epic cost queries.
+ * but preserved for historical per-task cost queries.
  */
 export function finalizeSessionCost(sessionId: string): void {
   if (!db) return;
@@ -452,7 +452,7 @@ export function finalizeOrphanedSessions(aliveSessionIds: Set<string>): void {
  */
 export function resetCostTracker(): void {
   sessionCache.clear();
-  sessionBeadTracker.clear();
+  sessionTaskTracker.clear();
   db = null;
   alertThreshold = 5.0;
   alertedSessions.clear();
@@ -634,131 +634,58 @@ export function getBurnRate(): BurnRate {
 }
 
 // ============================================================================
-// Per-Bead Cost Aggregation
+// Per-Task Cost Aggregation
 // ============================================================================
 
 /**
- * Get aggregated cost for a specific bead ID.
+ * Get what a task has cost, including its subtasks. Null when nothing was recorded.
  *
- * With delta-based tracking, each row's total_cost represents the cost
- * accumulated while working on that specific bead. We SUM the deltas
- * across all rows for the bead, plus handle active sessions (where the
- * delta is still accumulating).
+ * Each agent_costs row holds the cost of one stretch of work on one task, so summing
+ * rows never double-counts — even when one session moved between several of them.
  */
-export function getBeadCost(beadId: string): BeadCostResult | null {
+export function getTaskCost(taskId: string): TaskCostResult | null {
   if (!db) return null;
 
   const rows = db.prepare(
-    `SELECT session_id, total_cost, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens
-     FROM agent_costs WHERE bead_id = ?`
-  ).all(beadId) as AgentCostRow[];
+    `SELECT id, session_id, total_cost, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens
+     FROM agent_costs
+     WHERE task_id = ? OR task_id IN (SELECT id FROM tasks WHERE parent_id = ?)
+     ORDER BY id`
+  ).all(taskId, taskId) as AgentCostRow[];
 
   if (rows.length === 0) return null;
 
-  // Sum deltas per session (a session may have multiple rows for the same bead
-  // if it was reassigned back to it, though this is rare)
-  const sessionMap = new Map<string, {
-    sessionId: string;
-    cost: number;
-    tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
-  }>();
-
+  const bySession = new Map<string, TaskCostResult["sessions"][number]>();
+  const tokenBreakdown = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   for (const row of rows) {
-    const existing = sessionMap.get(row.session_id);
-    if (existing) {
-      // Sum deltas for same session+bead
-      existing.cost += row.total_cost;
-    } else {
-      sessionMap.set(row.session_id, {
+    let session = bySession.get(row.session_id);
+    if (!session) {
+      session = {
         sessionId: row.session_id,
-        cost: row.total_cost,
-        tokens: {
-          input: row.input_tokens,
-          output: row.output_tokens,
-          cacheRead: row.cache_read_tokens,
-          cacheWrite: row.cache_write_tokens,
-        },
-      });
+        cost: 0,
+        tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      };
+      bySession.set(row.session_id, session);
+    }
+    session.cost += currentRowCost(row);
+    for (const tokens of [session.tokens, tokenBreakdown]) {
+      tokens.input += row.input_tokens;
+      tokens.output += row.output_tokens;
+      tokens.cacheRead += row.cache_read_tokens;
+      tokens.cacheWrite += row.cache_write_tokens;
     }
   }
 
-  // Check for active sessions still working on this bead
-  // (the delta in the DB may be stale; use in-memory cache for live cost)
-  for (const [sessionId, tracker] of sessionBeadTracker) {
-    if (tracker.beadId === beadId) {
-      const cached = sessionCache.get(sessionId);
-      if (cached) {
-        const liveDelta = cached.cost - tracker.costAtStart;
-        const existing = sessionMap.get(sessionId);
-        if (existing) {
-          // Replace with live delta (more accurate than DB value)
-          existing.cost = liveDelta;
-        }
-      }
-    }
-  }
-
-  const sessions = Array.from(sessionMap.values());
+  const sessions = Array.from(bySession.values());
   const totalCost = sessions.reduce((sum, s) => sum + s.cost, 0);
-  const tokenBreakdown = {
-    input: sessions.reduce((sum, s) => sum + s.tokens.input, 0),
-    output: sessions.reduce((sum, s) => sum + s.tokens.output, 0),
-    cacheRead: sessions.reduce((sum, s) => sum + s.tokens.cacheRead, 0),
-    cacheWrite: sessions.reduce((sum, s) => sum + s.tokens.cacheWrite, 0),
-  };
-
-  return { beadId, totalCost, sessions, tokenBreakdown };
+  return { taskId, totalCost, sessions, tokenBreakdown };
 }
 
-/**
- * Get aggregated cost for an epic (recursively sums child bead costs).
- * Accepts a list of child bead IDs (caller resolves hierarchy).
- *
- * With delta-based tracking, each bead's cost is independent (stored as
- * a delta, not a running total). So we SUM all per-bead costs across
- * the epic without risk of double-counting — even when a single session
- * spans multiple beads under the same epic.
- */
-export function getEpicCost(epicBeadId: string, childBeadIds: string[]): BeadCostResult | null {
-  const allIds = [epicBeadId, ...childBeadIds];
-  const allSessions: BeadCostResult["sessions"] = [];
-
-  for (const beadId of allIds) {
-    const result = getBeadCost(beadId);
-    if (result) {
-      allSessions.push(...result.sessions);
-    }
-  }
-
-  if (allSessions.length === 0) return null;
-
-  // Accumulate costs per session across all beads (SUM, not MAX).
-  // With delta tracking, each bead's cost is already the delta for that segment,
-  // so summing gives the total cost the session spent across the epic.
-  const sessionMap = new Map<string, BeadCostResult["sessions"][0]>();
-  for (const s of allSessions) {
-    const existing = sessionMap.get(s.sessionId);
-    if (existing) {
-      existing.cost += s.cost;
-      existing.tokens.input += s.tokens.input;
-      existing.tokens.output += s.tokens.output;
-      existing.tokens.cacheRead += s.tokens.cacheRead;
-      existing.tokens.cacheWrite += s.tokens.cacheWrite;
-    } else {
-      sessionMap.set(s.sessionId, { ...s, tokens: { ...s.tokens } });
-    }
-  }
-
-  const sessions = Array.from(sessionMap.values());
-  const totalCost = sessions.reduce((sum, s) => sum + s.cost, 0);
-  const tokenBreakdown = {
-    input: sessions.reduce((sum, s) => sum + s.tokens.input, 0),
-    output: sessions.reduce((sum, s) => sum + s.tokens.output, 0),
-    cacheRead: sessions.reduce((sum, s) => sum + s.tokens.cacheRead, 0),
-    cacheWrite: sessions.reduce((sum, s) => sum + s.tokens.cacheWrite, 0),
-  };
-
-  return { beadId: epicBeadId, totalCost, sessions, tokenBreakdown };
+/** A row's cost. The row a live session is still adding to can lag behind the cache. */
+function currentRowCost(row: AgentCostRow): number {
+  const tracker = sessionTaskTracker.get(row.session_id);
+  const live = tracker?.rowId === row.id ? sessionCache.get(row.session_id) : undefined;
+  return tracker && live ? live.cost - tracker.costAtStart : row.total_cost;
 }
 
 // ============================================================================
@@ -769,7 +696,7 @@ export function getEpicCost(epicBeadId: string, childBeadIds: string[]): BeadCos
 export interface CostExportRow {
   sessionId: string;
   agentId: string;
-  beadId: string;
+  taskId: string;
   projectPath: string;
   cost: number;
   inputTokens: number;
@@ -781,12 +708,12 @@ export interface CostExportRow {
 
 /**
  * Get cost data rows for CSV export.
- * Returns per-bead-segment rows from SQLite (each row = one bead assignment period).
- * Supports optional filtering by agent, bead, and date range.
+ * Returns per-task-segment rows from SQLite (each row = one task assignment period).
+ * Supports optional filtering by agent, task, and date range.
  */
 export function getCostExportRows(filters?: {
   agentId?: string;
-  beadId?: string;
+  taskId?: string;
   startDate?: string;
   endDate?: string;
 }): CostExportRow[] {
@@ -799,9 +726,9 @@ export function getCostExportRows(filters?: {
     conditions.push("agent_id = ?");
     params.push(filters.agentId);
   }
-  if (filters?.beadId) {
-    conditions.push("bead_id = ?");
-    params.push(filters.beadId);
+  if (filters?.taskId) {
+    conditions.push("task_id = ?");
+    params.push(filters.taskId);
   }
   if (filters?.startDate) {
     conditions.push("recorded_at >= ?");
@@ -814,7 +741,7 @@ export function getCostExportRows(filters?: {
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const rows = db.prepare(
-    `SELECT session_id, agent_id, bead_id, project_path,
+    `SELECT session_id, agent_id, task_id, project_path,
             total_cost, input_tokens, output_tokens,
             cache_read_tokens, cache_write_tokens, recorded_at
      FROM agent_costs ${where}
@@ -824,7 +751,7 @@ export function getCostExportRows(filters?: {
   return rows.map((row) => ({
     sessionId: row.session_id,
     agentId: row.agent_id ?? "",
-    beadId: row.bead_id ?? "",
+    taskId: row.task_id ?? "",
     projectPath: row.project_path ?? "",
     cost: row.total_cost,
     inputTokens: row.input_tokens,
@@ -839,11 +766,11 @@ export function getCostExportRows(filters?: {
 // Cost Projections
 // ============================================================================
 
-/** Projection result for an epic or the overall session. */
+/** Projection result for the overall fleet. */
 export interface CostProjection {
   /** Current total cost */
   currentCost: number;
-  /** Estimated cost at completion (null if no beads/progress data) */
+  /** Estimated cost at completion (null if no tasks/progress data) */
   estimatedCompletionCost: number | null;
   /** Estimated remaining cost (null if no projection possible) */
   estimatedRemainingCost: number | null;
@@ -917,39 +844,39 @@ function getHourlyCostTrend(): { timestamp: string; cost: number }[] {
 /**
  * Upsert a session's cost entry into the agent_costs table.
  *
- * Delta tracking: When the beadId changes for a session, we INSERT a new row
- * with the cost delta (cost accumulated while working on the previous bead)
- * and start a new row for the new bead. This enables accurate per-bead cost
- * attribution even when a single session works on multiple beads sequentially.
+ * Delta tracking: When the taskId changes for a session, we INSERT a new row
+ * with the cost delta (cost accumulated while working on the previous task)
+ * and start a new row for the new task. This enables accurate per-task cost
+ * attribution even when a single session works on multiple tasks sequentially.
  *
- * The `total_cost` column stores the DELTA (cost for this bead segment only),
+ * The `total_cost` column stores the DELTA (cost for this task segment only),
  * not the running session total.
  */
 function upsertSessionCost(
   sessionId: string,
   entry: CostEntry,
   agentId?: string,
-  beadId?: string,
+  taskId?: string,
   previousCost?: number,
   previousTokens?: { input: number; output: number; cacheRead: number; cacheWrite: number }
 ): void {
   if (!db) return;
   try {
-    const tracker = sessionBeadTracker.get(sessionId);
-    const effectiveBeadId = beadId ?? null;
-    const trackerBeadId = tracker?.beadId ?? null;
+    const tracker = sessionTaskTracker.get(sessionId);
+    const effectiveTaskId = taskId ?? null;
+    const trackerTaskId = tracker?.taskId ?? null;
 
-    // Detect bead change: if we have a tracker and the bead is changing
-    const beadChanged = tracker && effectiveBeadId !== null && trackerBeadId !== effectiveBeadId;
+    // Detect task change: if we have a tracker and the task is changing
+    const taskChanged = tracker && effectiveTaskId !== null && trackerTaskId !== effectiveTaskId;
 
-    if (beadChanged) {
-      // Finalize the previous bead's row with the delta cost and token deltas.
-      // Use previousCost (cost before this update) to calculate what the old bead earned,
+    if (taskChanged) {
+      // Finalize the previous task's row with the delta cost and token deltas.
+      // Use previousCost (cost before this update) to calculate what the old task earned,
       // since entry.cost already includes the new update's cost.
       const previousDelta = (previousCost ?? entry.cost) - tracker.costAtStart;
-      // Token deltas for the previous bead (adj-066.3.12).
+      // Token deltas for the previous task (adj-066.3.12).
       // Use previousTokens (tokens before this update) since the current update's
-      // tokens may already include work for the new bead.
+      // tokens may already include work for the new task.
       const prevTokensAtStart = tracker.tokensAtStart;
       const tokensBeforeUpdate = previousTokens ?? entry.tokens;
       const prevTokenDeltas = {
@@ -968,11 +895,11 @@ function upsertSessionCost(
       }
 
       // The switch boundary is previousCost — cost before this update.
-      // Any cost in this update (entry.cost - previousCost) belongs to the new bead.
+      // Any cost in this update (entry.cost - previousCost) belongs to the new task.
       const switchPoint = previousCost ?? entry.cost;
-      const newBeadInitialDelta = entry.cost - switchPoint;
+      const newTaskInitialDelta = entry.cost - switchPoint;
 
-      // Token snapshot at switch point = tokens before this update (the new bead starts here)
+      // Token snapshot at switch point = tokens before this update (the new task starts here)
       const tokenSnapshot = previousTokens ?? {
         input: entry.tokens.input,
         output: entry.tokens.output,
@@ -980,52 +907,52 @@ function upsertSessionCost(
         cacheWrite: entry.tokens.cacheWrite,
       };
 
-      // New bead token deltas = tokens gained in this update (entry.tokens - previousTokens)
-      const newBeadTokenDeltas = {
+      // New task token deltas = tokens gained in this update (entry.tokens - previousTokens)
+      const newTaskTokenDeltas = {
         input: entry.tokens.input - tokenSnapshot.input,
         output: entry.tokens.output - tokenSnapshot.output,
         cacheRead: entry.tokens.cacheRead - tokenSnapshot.cacheRead,
         cacheWrite: entry.tokens.cacheWrite - tokenSnapshot.cacheWrite,
       };
 
-      // Start a new row for the new bead
+      // Start a new row for the new task
       const result = db.prepare(
-        `INSERT INTO agent_costs (session_id, agent_id, bead_id, project_path,
+        `INSERT INTO agent_costs (session_id, agent_id, task_id, project_path,
            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
            total_cost, context_percent, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
       ).run(
         sessionId,
         agentId ?? null,
-        effectiveBeadId,
+        effectiveTaskId,
         entry.projectPath,
-        newBeadTokenDeltas.input,
-        newBeadTokenDeltas.output,
-        newBeadTokenDeltas.cacheRead,
-        newBeadTokenDeltas.cacheWrite,
-        newBeadInitialDelta,
+        newTaskTokenDeltas.input,
+        newTaskTokenDeltas.output,
+        newTaskTokenDeltas.cacheRead,
+        newTaskTokenDeltas.cacheWrite,
+        newTaskInitialDelta,
         entry.contextPercent ?? null
       );
 
-      // Update tracker for the new bead (costAtStart = switch boundary)
-      sessionBeadTracker.set(sessionId, {
-        beadId: effectiveBeadId,
+      // Update tracker for the new task (costAtStart = switch boundary)
+      sessionTaskTracker.set(sessionId, {
+        taskId: effectiveTaskId,
         costAtStart: switchPoint,
         tokensAtStart: tokenSnapshot,
         rowId: Number(result.lastInsertRowid),
       });
     } else {
-      // Same bead (or no bead) — upsert the existing row
+      // Same task (or no task) — upsert the existing row
       const existing = tracker?.rowId
         ? (db.prepare("SELECT id FROM agent_costs WHERE id = ?").get(tracker.rowId) as { id: number } | undefined)
         : (db.prepare("SELECT id FROM agent_costs WHERE session_id = ? ORDER BY id DESC LIMIT 1").get(sessionId) as { id: number } | undefined);
 
       if (existing) {
-        // Calculate delta cost for the current bead segment
+        // Calculate delta cost for the current task segment
         const costAtStart = tracker?.costAtStart ?? 0;
         const deltaCost = entry.cost - costAtStart;
 
-        // Calculate token deltas for the current bead (adj-066.3.12)
+        // Calculate token deltas for the current task (adj-066.3.12)
         const tokensAtStart = tracker?.tokensAtStart ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
         const tokenDeltas = {
           input: entry.tokens.input - tokensAtStart.input,
@@ -1038,7 +965,7 @@ function upsertSessionCost(
           `UPDATE agent_costs SET
              input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_write_tokens = ?,
              total_cost = ?, project_path = ?, agent_id = COALESCE(?, agent_id),
-             bead_id = COALESCE(?, bead_id), context_percent = COALESCE(?, context_percent),
+             task_id = COALESCE(?, task_id), context_percent = COALESCE(?, context_percent),
              recorded_at = datetime('now')
            WHERE id = ?`
         ).run(
@@ -1049,15 +976,15 @@ function upsertSessionCost(
           deltaCost,
           entry.projectPath,
           agentId ?? null,
-          effectiveBeadId,
+          effectiveTaskId,
           entry.contextPercent ?? null,
           existing.id
         );
 
         // Initialize tracker if not yet set
         if (!tracker) {
-          sessionBeadTracker.set(sessionId, {
-            beadId: effectiveBeadId ?? "",
+          sessionTaskTracker.set(sessionId, {
+            taskId: effectiveTaskId ?? "",
             costAtStart: 0,
             tokensAtStart: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
             rowId: existing.id,
@@ -1068,14 +995,14 @@ function upsertSessionCost(
       } else {
         // First row for this session
         const result = db.prepare(
-          `INSERT INTO agent_costs (session_id, agent_id, bead_id, project_path,
+          `INSERT INTO agent_costs (session_id, agent_id, task_id, project_path,
              input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
              total_cost, context_percent, recorded_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
         ).run(
           sessionId,
           agentId ?? null,
-          effectiveBeadId,
+          effectiveTaskId,
           entry.projectPath,
           entry.tokens.input,
           entry.tokens.output,
@@ -1085,8 +1012,8 @@ function upsertSessionCost(
           entry.contextPercent ?? null
         );
 
-        sessionBeadTracker.set(sessionId, {
-          beadId: effectiveBeadId ?? "",
+        sessionTaskTracker.set(sessionId, {
+          taskId: effectiveTaskId ?? "",
           costAtStart: 0,
           tokensAtStart: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           rowId: Number(result.lastInsertRowid),
@@ -1101,11 +1028,11 @@ function upsertSessionCost(
 /**
  * Load session data from SQLite into the in-memory cache on startup.
  *
- * Since total_cost in each row is a DELTA (per-bead cost segment), we must
+ * Since total_cost in each row is a DELTA (per-task cost segment), we must
  * SUM all deltas per session to reconstruct the true session total (adj-066.3.10).
  *
- * Also reconstructs sessionBeadTracker from the latest row per session so that
- * bead-switch delta tracking works correctly after restart (adj-066.3.11).
+ * Also reconstructs sessionTaskTracker from the latest row per session so that
+ * task-switch delta tracking works correctly after restart (adj-066.3.11).
  */
 function loadCacheFromDb(): void {
   if (!db) return;
@@ -1148,7 +1075,7 @@ function loadCacheFromDb(): void {
       sessionCache.set(row.session_id, entry);
     }
 
-    // Restore sessionBeadTracker from the latest row per session (adj-066.3.11).
+    // Restore sessionTaskTracker from the latest row per session (adj-066.3.11).
     // costAtStart = session total - latest row's delta, so future deltas are correct.
     const latestRows = db.prepare(
       `SELECT ac.* FROM agent_costs ac
@@ -1158,7 +1085,7 @@ function loadCacheFromDb(): void {
 
     for (const row of latestRows) {
       const sessionTotal = sessionCache.get(row.session_id)?.cost ?? 0;
-      // costAtStart = session total minus the current bead's delta
+      // costAtStart = session total minus the current task's delta
       const costAtStart = sessionTotal - row.total_cost;
 
       // Restore agentId from the latest row (adj-mrdq)
@@ -1168,12 +1095,12 @@ function loadCacheFromDb(): void {
       }
 
       // For token snapshots on restore, we compute from the sum of all OTHER
-      // bead rows' tokens vs the session total tokens. Since we track tokens
-      // as running totals (MAX), the token snapshot at bead start is approximately
-      // the session's current tokens minus what the current bead used.
-      // After restart, token deltas for the current bead will be approximate.
-      sessionBeadTracker.set(row.session_id, {
-        beadId: row.bead_id ?? "",
+      // task rows' tokens vs the session total tokens. Since we track tokens
+      // as running totals (MAX), the token snapshot at task start is approximately
+      // the session's current tokens minus what the current task used.
+      // After restart, token deltas for the current task will be approximate.
+      sessionTaskTracker.set(row.session_id, {
+        taskId: row.task_id ?? "",
         costAtStart,
         tokensAtStart: {
           input: (cachedEntry?.tokens.input ?? 0) - row.input_tokens,

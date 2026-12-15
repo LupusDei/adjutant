@@ -380,8 +380,8 @@ describe("buildSituationPrompt — recurring schedules", () => {
         workingAgents: 2,
         blockedAgents: 0,
         idleAgents: 1,
-        inProgressBeads: 5,
-        readyBeads: 2,
+        tasksInProgress: 5,
+        tasksTodo: 2,
       },
       pendingSchedule: {
         checks: [],

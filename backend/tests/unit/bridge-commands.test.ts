@@ -2,8 +2,8 @@
  * Tests for the avatar command write-paths (adj-202.4.2 / .4.3 / .4.4).
  *
  * Each reuses the REAL service the corresponding MCP tool uses (no second impl,
- * Rules 4+9): nudge → session bridge, answer_question → question-service, create_bead
- * → the bd CLI via execBd. Issued actions are attributed to the coordinator
+ * Rules 4+9): nudge → session bridge, answer_question → question-service, create_task
+ * → task-service. Issued actions are attributed to the coordinator
  * ("adjutant"). Collaborators are mocked here.
  */
 
@@ -12,13 +12,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockGetSessionBridge = vi.fn();
 vi.mock("../../src/services/session-bridge.js", () => ({
   getSessionBridge: (...args: unknown[]) => mockGetSessionBridge(...args),
-}));
-
-const mockExecBd = vi.fn();
-const mockResolveBeadsDir = vi.fn();
-vi.mock("../../src/services/bd-client.js", () => ({
-  execBd: (...args: unknown[]) => mockExecBd(...args),
-  resolveBeadsDir: (...args: unknown[]) => mockResolveBeadsDir(...args),
 }));
 
 const mockGetProject = vi.fn();
@@ -41,7 +34,7 @@ vi.mock("../../src/utils/logger.js", () => ({
 import {
   nudgeAgentViaBridge,
   answerQuestionViaBridge,
-  createBeadViaBridge,
+  createTaskViaBridge,
   spawnWorkerViaBridge,
   storeMemoryViaBridge,
   reinforceMemoryViaBridge,
@@ -49,10 +42,10 @@ import {
   BRIDGE_MEMORY_SOURCE_TYPE,
   BRIDGE_MEMORY_SOURCE_REF,
 } from "../../src/services/bridge-commands.js";
+import type { Task } from "../../src/types/tasks.js";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockResolveBeadsDir.mockReturnValue("/proj/.beads");
 });
 
 describe("nudgeAgentViaBridge", () => {
@@ -63,9 +56,9 @@ describe("nudgeAgentViaBridge", () => {
       sendInput,
     });
 
-    const res = await nudgeAgentViaBridge({ agentId: "kerrigan", message: "check\nthe auth\nepic" });
+    const res = await nudgeAgentViaBridge({ agentId: "kerrigan", message: "check\nthe auth\ntask" });
 
-    expect(sendInput).toHaveBeenCalledWith("sess-A", "check the auth epic"); // newlines collapsed
+    expect(sendInput).toHaveBeenCalledWith("sess-A", "check the auth task"); // newlines collapsed
     expect(res).toEqual({ agentId: "kerrigan", delivered: true });
   });
 
@@ -110,45 +103,45 @@ describe("answerQuestionViaBridge", () => {
   });
 });
 
-describe("createBeadViaBridge", () => {
-  it("files a bead in the named project via execBd and returns the new id", async () => {
-    mockGetProject.mockReturnValue({ success: true, data: { id: "uuid-1", name: "adjutant", path: "/proj" } });
-    mockExecBd.mockResolvedValue({ success: true, data: { id: "adj-999" } });
+describe("createTaskViaBridge", () => {
+  const task = { id: "T-9", title: "Fix login", projectId: "uuid-1" } as Task;
 
-    const res = await createBeadViaBridge({ title: "Fix login", description: "users locked out", type: "bug", projectId: "uuid-1" });
+  it("files the task in the named project, attributed to the coordinator", () => {
+    mockGetProject.mockReturnValue({ success: true, data: { id: "uuid-1", name: "adjutant", path: "/proj" } });
+    const createTask = vi.fn().mockReturnValue(task);
+
+    const res = createTaskViaBridge(
+      { createTask },
+      { title: "Fix login", description: "users locked out", priority: "high", projectId: "uuid-1" },
+    );
 
     expect(mockGetProject).toHaveBeenCalledWith("uuid-1");
-    const [args, opts] = mockExecBd.mock.calls[0]!;
-    expect(args).toEqual([
-      "create", "--json", "--title", "Fix login", "--description", "users locked out", "--type", "bug", "--priority", "2",
-    ]);
-    expect(opts).toMatchObject({ cwd: "/proj", beadsDir: "/proj/.beads" });
-    expect(res).toEqual({ beadId: "adj-999", title: "Fix login", projectId: "uuid-1" });
+    expect(createTask).toHaveBeenCalledWith(
+      { projectId: "uuid-1", title: "Fix login", description: "users locked out", priority: "high" },
+      "adjutant",
+    );
+    expect(res).toEqual({ taskId: "T-9", title: "Fix login", projectId: "uuid-1" });
   });
 
-  it("defaults to the 'adjutant' project when no projectId is given, and type 'task' + description=title", async () => {
+  it("defaults to the 'adjutant' project, resolving its name to an id", () => {
     mockGetProject.mockReturnValue({ success: true, data: { id: "uuid-adj", name: "adjutant", path: "/adj" } });
-    mockExecBd.mockResolvedValue({ success: true, data: { id: "adj-1000" } });
+    const createTask = vi.fn().mockReturnValue(task);
 
-    await createBeadViaBridge({ title: "Write the runbook" });
+    createTaskViaBridge({ createTask }, { title: "Write the runbook" });
 
     expect(mockGetProject).toHaveBeenCalledWith("adjutant");
-    const args = mockExecBd.mock.calls[0]![0] as string[];
-    expect(args).toContain("task"); // default type
-    // description defaults to the title when omitted
-    const descIdx = args.indexOf("--description");
-    expect(args[descIdx + 1]).toBe("Write the runbook");
+    expect(createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "uuid-adj", title: "Write the runbook" }),
+      "adjutant",
+    );
   });
 
-  it("throws when the target project cannot be resolved", async () => {
+  it("throws, without creating anything, when the target project cannot be resolved", () => {
     mockGetProject.mockReturnValue({ success: false, data: null });
-    await expect(createBeadViaBridge({ title: "x", projectId: "missing" })).rejects.toThrow(/not found/i);
-  });
+    const createTask = vi.fn();
 
-  it("throws when bd create fails", async () => {
-    mockGetProject.mockReturnValue({ success: true, data: { id: "u", name: "adjutant", path: "/p" } });
-    mockExecBd.mockResolvedValue({ success: false, error: { message: "bd boom" } });
-    await expect(createBeadViaBridge({ title: "x" })).rejects.toThrow(/bd boom/);
+    expect(() => createTaskViaBridge({ createTask }, { title: "x", projectId: "missing" })).toThrow(/not found/i);
+    expect(createTask).not.toHaveBeenCalled();
   });
 });
 

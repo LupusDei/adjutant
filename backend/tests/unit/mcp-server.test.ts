@@ -34,15 +34,6 @@ vi.mock("../../src/services/projects-service.js", () => ({
   getProject: mockGetProject,
 }));
 
-// Mock bd-client for resolveBeadsDir
-const { mockResolveBeadsDir } = vi.hoisted(() => ({
-  mockResolveBeadsDir: vi.fn(),
-}));
-
-vi.mock("../../src/services/bd-client.js", () => ({
-  resolveBeadsDir: mockResolveBeadsDir,
-}));
-
 // Mock MCP SDK
 const {
   mockConnect,
@@ -514,7 +505,6 @@ describe("MCP Server", () => {
     beforeEach(() => {
       mockListProjects.mockReturnValue({ success: true, data: [cwdProject] });
       mockGetProject.mockReturnValue({ success: true, data: cwdProject });
-      mockResolveBeadsDir.mockReturnValue("/Users/test/code/adjutant/.beads");
     });
 
     it("should resolve from explicit X-Project-Id header", () => {
@@ -539,7 +529,6 @@ describe("MCP Server", () => {
       // Mock CWD to match the registered project path
       const cwdProject = { id: "cwd-proj", name: "CWD Project", path: process.cwd(), status: "active" as const };
       mockListProjects.mockReturnValue({ success: true, data: [cwdProject] });
-      mockResolveBeadsDir.mockReturnValue(`${process.cwd()}/.beads`);
 
       const ctx = resolveProjectContext({}, { "x-project-root": "" });
       expect(ctx).toBeDefined();
@@ -549,7 +538,6 @@ describe("MCP Server", () => {
     it("should fall back to CWD project when no headers provided", () => {
       const cwdProject = { id: "cwd-proj", name: "CWD Project", path: process.cwd(), status: "active" as const };
       mockListProjects.mockReturnValue({ success: true, data: [cwdProject] });
-      mockResolveBeadsDir.mockReturnValue(`${process.cwd()}/.beads`);
 
       const ctx = resolveProjectContext({}, {});
       expect(ctx).toBeDefined();
@@ -559,7 +547,6 @@ describe("MCP Server", () => {
     it("should prefer X-Project-Id over CWD fallback", () => {
       const otherProject = { id: "other", name: "Other", path: "/other", status: "active" as const };
       mockGetProject.mockReturnValue({ success: true, data: otherProject });
-      mockResolveBeadsDir.mockReturnValue("/other/.beads");
 
       const ctx = resolveProjectContext({}, { "x-project-id": "other" });
       expect(ctx).toBeDefined();

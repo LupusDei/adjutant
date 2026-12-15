@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { getEventBus, resetEventBus, type EventName } from "../../src/services/event-bus.js";
+import {
+  getEventBus,
+  resetEventBus,
+  type EventName,
+  type TaskEvent,
+  type TaskUpdatedEvent,
+} from "../../src/services/event-bus.js";
 
 // Suppress EventBus initialization log
 vi.mock("../../src/utils/index.js", () => ({
@@ -8,6 +14,25 @@ vi.mock("../../src/utils/index.js", () => ({
   logError: vi.fn(),
   logDebug: vi.fn(),
 }));
+
+function taskEvent(overrides: Partial<TaskEvent> = {}): TaskEvent {
+  return {
+    id: "T-1",
+    projectId: "proj-1",
+    parentId: null,
+    title: "Test",
+    status: "todo",
+    priority: "normal",
+    assignee: null,
+    actor: "user",
+    at: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function taskUpdatedEvent(overrides: Partial<TaskUpdatedEvent> = {}): TaskUpdatedEvent {
+  return { ...taskEvent(), previousStatus: "todo", previousAssignee: null, ...overrides };
+}
 
 describe("EventBus", () => {
   beforeEach(() => {
@@ -34,17 +59,12 @@ describe("EventBus", () => {
       const bus = getEventBus();
       const handler = vi.fn();
 
-      bus.on("bead:created", handler);
-      bus.emit("bead:created", {
-        id: "bead-1",
-        title: "Test",
-        status: "open",
-        type: "task",
-      });
+      bus.on("task:created", handler);
+      bus.emit("task:created", taskEvent());
 
       expect(handler).toHaveBeenCalledOnce();
       expect(handler).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "bead-1", title: "Test" }),
+        expect.objectContaining({ id: "T-1", title: "Test" }),
         1, // seq
       );
     });
@@ -54,12 +74,7 @@ describe("EventBus", () => {
       const handler = vi.fn();
 
       bus.on("mode:changed", handler);
-      bus.emit("bead:created", {
-        id: "bead-1",
-        title: "Test",
-        status: "open",
-        type: "task",
-      });
+      bus.emit("task:created", taskEvent());
 
       expect(handler).not.toHaveBeenCalled();
     });
@@ -69,14 +84,9 @@ describe("EventBus", () => {
       const handler1 = vi.fn();
       const handler2 = vi.fn();
 
-      bus.on("bead:created", handler1);
-      bus.on("bead:created", handler2);
-      bus.emit("bead:created", {
-        id: "bead-1",
-        title: "Test",
-        status: "open",
-        type: "task",
-      });
+      bus.on("task:created", handler1);
+      bus.on("task:created", handler2);
+      bus.emit("task:created", taskEvent());
 
       expect(handler1).toHaveBeenCalledOnce();
       expect(handler2).toHaveBeenCalledOnce();
@@ -89,12 +99,7 @@ describe("EventBus", () => {
       const handler = vi.fn();
 
       bus.onAny(handler);
-      bus.emit("bead:created", {
-        id: "bead-1",
-        title: "Test",
-        status: "open",
-        type: "task",
-      });
+      bus.emit("task:created", taskEvent());
       bus.emit("agent:status_changed", {
         agent: "onyx",
         status: "working",
@@ -104,8 +109,8 @@ describe("EventBus", () => {
       expect(handler).toHaveBeenCalledTimes(2);
       expect(handler).toHaveBeenNthCalledWith(
         1,
-        "bead:created",
-        expect.objectContaining({ id: "bead-1" }),
+        "task:created",
+        expect.objectContaining({ id: "T-1" }),
         1,
       );
       expect(handler).toHaveBeenNthCalledWith(
@@ -126,13 +131,13 @@ describe("EventBus", () => {
     it("should increment monotonically with each emit", () => {
       const bus = getEventBus();
 
-      bus.emit("bead:updated", { id: "bead-1", status: "open", title: "Test", updatedAt: "2026-01-01" });
+      bus.emit("task:updated", taskUpdatedEvent({ id: "T-1" }));
       expect(bus.getSeq()).toBe(1);
 
-      bus.emit("bead:updated", { id: "bead-2", status: "open", title: "Test2", updatedAt: "2026-01-01" });
+      bus.emit("task:updated", taskUpdatedEvent({ id: "T-2" }));
       expect(bus.getSeq()).toBe(2);
 
-      bus.emit("bead:updated", { id: "bead-3", status: "open", title: "Test3", updatedAt: "2026-01-01" });
+      bus.emit("task:updated", taskUpdatedEvent({ id: "T-3" }));
       expect(bus.getSeq()).toBe(3);
     });
 
@@ -140,9 +145,9 @@ describe("EventBus", () => {
       const bus = getEventBus();
       const handler = vi.fn();
 
-      bus.on("bead:updated", handler);
-      bus.emit("bead:updated", { id: "bead-1", status: "open", title: "Test", updatedAt: "2026-01-01" });
-      bus.emit("bead:updated", { id: "bead-2", status: "open", title: "Test2", updatedAt: "2026-01-01" });
+      bus.on("task:updated", handler);
+      bus.emit("task:updated", taskUpdatedEvent({ id: "T-1" }));
+      bus.emit("task:updated", taskUpdatedEvent({ id: "T-2" }));
 
       expect(handler).toHaveBeenNthCalledWith(1, expect.anything(), 1);
       expect(handler).toHaveBeenNthCalledWith(2, expect.anything(), 2);
@@ -168,11 +173,11 @@ describe("EventBus", () => {
       const handler = vi.fn();
 
       bus.onAny(handler);
-      bus.emit("bead:updated", { id: "bead-1", status: "open", title: "Test", updatedAt: "2026-01-01" });
+      bus.emit("task:updated", taskUpdatedEvent({ id: "T-1" }));
       expect(handler).toHaveBeenCalledOnce();
 
       bus.offAny(handler);
-      bus.emit("bead:updated", { id: "bead-2", status: "open", title: "Test2", updatedAt: "2026-01-01" });
+      bus.emit("task:updated", taskUpdatedEvent({ id: "T-2" }));
       expect(handler).toHaveBeenCalledOnce(); // still 1
     });
   });
@@ -190,13 +195,13 @@ describe("EventBus", () => {
     it("should report specific event listeners", () => {
       const bus = getEventBus();
 
-      bus.on("bead:created", vi.fn());
-      bus.on("bead:created", vi.fn());
-      bus.on("bead:closed", vi.fn());
+      bus.on("task:created", vi.fn());
+      bus.on("task:created", vi.fn());
+      bus.on("task:completed", vi.fn());
 
       const counts = bus.listenerCounts();
-      expect(counts["bead:created"]).toBe(2);
-      expect(counts["bead:closed"]).toBe(1);
+      expect(counts["task:created"]).toBe(2);
+      expect(counts["task:completed"]).toBe(1);
     });
 
     it("should omit events with zero listeners", () => {
@@ -209,59 +214,38 @@ describe("EventBus", () => {
     });
   });
 
-  describe("bead:assigned event", () => {
-    it("should emit and receive bead:assigned events", () => {
+  describe("task:assigned event", () => {
+    const assigned = { ...taskEvent({ id: "T-3" }), assignee: "engineer-1" };
+
+    it("should emit and receive task:assigned events", () => {
       const bus = getEventBus();
       const handler = vi.fn();
 
-      bus.on("bead:assigned", handler);
-      bus.emit("bead:assigned", {
-        beadId: "adj-052.1.3",
-        agentId: "engineer-1",
-        assignedBy: "work-assigner",
-      });
+      bus.on("task:assigned", handler);
+      bus.emit("task:assigned", assigned);
 
       expect(handler).toHaveBeenCalledOnce();
-      expect(handler).toHaveBeenCalledWith(
-        {
-          beadId: "adj-052.1.3",
-          agentId: "engineer-1",
-          assignedBy: "work-assigner",
-        },
-        1, // seq
-      );
+      expect(handler).toHaveBeenCalledWith(assigned, 1);
     });
 
-    it("should include bead:assigned in wildcard subscription", () => {
+    it("should include task:assigned in wildcard subscription", () => {
       const bus = getEventBus();
       const handler = vi.fn();
 
       bus.onAny(handler);
-      bus.emit("bead:assigned", {
-        beadId: "adj-052.1.4",
-        agentId: "engineer-2",
-        assignedBy: "work-rebalancer",
-      });
+      bus.emit("task:assigned", assigned);
 
       expect(handler).toHaveBeenCalledOnce();
-      expect(handler).toHaveBeenCalledWith(
-        "bead:assigned",
-        {
-          beadId: "adj-052.1.4",
-          agentId: "engineer-2",
-          assignedBy: "work-rebalancer",
-        },
-        1, // seq
-      );
+      expect(handler).toHaveBeenCalledWith("task:assigned", assigned, 1);
     });
 
-    it("should include bead:assigned in listener counts", () => {
+    it("should include task:assigned in listener counts", () => {
       const bus = getEventBus();
 
-      bus.on("bead:assigned", vi.fn());
+      bus.on("task:assigned", vi.fn());
       const counts = bus.listenerCounts();
 
-      expect(counts["bead:assigned"]).toBe(1);
+      expect(counts["task:assigned"]).toBe(1);
     });
   });
 
@@ -359,7 +343,7 @@ describe("EventBus", () => {
         learningId: 7,
         category: "preference",
         topic: "architecture",
-        sourceType: "bead_outcome",
+        sourceType: "task_outcome",
       });
 
       expect(handler).toHaveBeenCalledOnce();
@@ -369,7 +353,7 @@ describe("EventBus", () => {
           learningId: 7,
           category: "preference",
           topic: "architecture",
-          sourceType: "bead_outcome",
+          sourceType: "task_outcome",
         },
         1, // seq
       );
@@ -494,12 +478,12 @@ describe("EventBus", () => {
       bus.on("merge:completed", handler);
       bus.emit("merge:completed", {
         branch: "feature/adj-052.3.1",
-        beadId: "adj-052.3.1",
+        taskId: "T-31",
       });
 
       expect(handler).toHaveBeenCalledOnce();
       expect(handler).toHaveBeenCalledWith(
-        { branch: "feature/adj-052.3.1", beadId: "adj-052.3.1" },
+        { branch: "feature/adj-052.3.1", taskId: "T-31" },
         1,
       );
     });
@@ -511,7 +495,7 @@ describe("EventBus", () => {
       bus.onAny(handler);
       bus.emit("merge:completed", {
         branch: "fix/race-condition",
-        beadId: "adj-qv4q",
+        taskId: "T-32",
       });
 
       expect(handler).toHaveBeenCalledOnce();
@@ -582,36 +566,38 @@ describe("EventBus", () => {
   });
 
   describe("all event types", () => {
-    it("should handle bead:updated event", () => {
+    it("should handle task:updated event", () => {
       const bus = getEventBus();
       const handler = vi.fn();
 
-      bus.on("bead:updated", handler);
-      bus.emit("bead:updated", {
-        id: "bead-1",
-        status: "in_progress",
-        title: "Fix bug",
-        updatedAt: "2026-01-01T00:00:00Z",
-      });
+      bus.on("task:updated", handler);
+      bus.emit("task:updated", taskUpdatedEvent({ status: "in_progress" }));
 
       expect(handler).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "bead-1", status: "in_progress" }),
+        expect.objectContaining({ id: "T-1", status: "in_progress", previousStatus: "todo" }),
         1,
       );
     });
 
-    it("should handle bead:closed event", () => {
+    it("should handle task:completed event", () => {
       const bus = getEventBus();
       const handler = vi.fn();
 
-      bus.on("bead:closed", handler);
-      bus.emit("bead:closed", {
-        id: "bead-1",
-        title: "Done",
-        closedAt: "2026-01-01T00:00:00Z",
-      });
+      bus.on("task:completed", handler);
+      bus.emit("task:completed", taskEvent({ status: "done" }));
 
       expect(handler).toHaveBeenCalledOnce();
+    });
+
+    it("should handle task:deleted event", () => {
+      const bus = getEventBus();
+      const handler = vi.fn();
+      const { id, projectId, title, actor, at } = taskEvent();
+
+      bus.on("task:deleted", handler);
+      bus.emit("task:deleted", { id, projectId, title, actor, at, deletedIds: ["T-1", "T-2"] });
+
+      expect(handler).toHaveBeenCalledWith(expect.objectContaining({ deletedIds: ["T-1", "T-2"] }), 1);
     });
 
     it("should handle agent:status_changed event", () => {

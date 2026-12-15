@@ -22,7 +22,7 @@ async function setupDb(): Promise<Database.Database> {
 
 /**
  * Insert a test project directly into the database and return its ID.
- * Creates a temporary directory so hasBeads/path checks don't break.
+ * Creates a temporary directory so path checks don't break.
  */
 function insertTestProject(projectDb: Database.Database, overrides?: { name?: string }): string {
   const id = `test-${Math.random().toString(36).slice(2, 8)}`;

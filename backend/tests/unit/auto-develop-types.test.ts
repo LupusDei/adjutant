@@ -48,7 +48,7 @@ describe("Auto-develop constants", () => {
 
   it("should have valid AUTO_DEVELOP_LIMITS", () => {
     expect(AUTO_DEVELOP_LIMITS.maxProposalsInReview).toBeGreaterThan(0);
-    expect(AUTO_DEVELOP_LIMITS.maxEpicsInExecution).toBeGreaterThan(0);
+    expect(AUTO_DEVELOP_LIMITS.maxProposalsInExecution).toBeGreaterThan(0);
     expect(AUTO_DEVELOP_LIMITS.proposalCooldownMs).toBeGreaterThan(0);
     expect(AUTO_DEVELOP_LIMITS.heartbeatIntervalMs).toBeGreaterThan(0);
     expect(AUTO_DEVELOP_LIMITS.escalationTimeoutMs).toBeGreaterThan(0);
@@ -285,12 +285,10 @@ describe("EventBus auto-develop events", () => {
     bus.emit("proposal:completed", {
       proposalId: "prop-1",
       projectId: "proj-1",
-      epicId: "adj-200",
     });
     expect(received).toEqual({
       proposalId: "prop-1",
       projectId: "proj-1",
-      epicId: "adj-200",
     });
   });
 
@@ -379,7 +377,6 @@ describe("Type-level checks", () => {
       activeCycleId: "cycle-1",
       visionContext: "Build it",
       proposals: { inReview: 1, accepted: 2, escalated: 0, dismissed: 1 },
-      epicsInExecution: 1,
       cycleStats: { totalCycles: 5, completedCycles: 3 },
     };
     expect(status.enabled).toBe(true);

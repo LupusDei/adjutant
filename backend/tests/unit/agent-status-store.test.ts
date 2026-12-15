@@ -36,7 +36,7 @@ describe("AgentStatusStore.upsert", () => {
       agentId: "raynor",
       status: "working",
       currentTask: "Fixing adj-ibcy6",
-      beadId: "adj-ibcy6",
+      taskId: "T-7",
       projectId: "proj-1",
       updatedAt: "2026-07-08T21:00:00.000Z",
     });
@@ -44,7 +44,7 @@ describe("AgentStatusStore.upsert", () => {
     expect(row).not.toBeNull();
     expect(row?.status).toBe("working");
     expect(row?.currentTask).toBe("Fixing adj-ibcy6");
-    expect(row?.beadId).toBe("adj-ibcy6");
+    expect(row?.taskId).toBe("T-7");
     expect(row?.projectId).toBe("proj-1");
     expect(row?.updatedAt).toBe("2026-07-08T21:00:00.000Z");
   });
@@ -61,7 +61,7 @@ describe("AgentStatusStore.upsert", () => {
     store.upsert({ agentId: "nova", status: "idle", updatedAt: "2026-07-08T21:00:00.000Z" });
     const row = store.get("nova");
     expect(row?.currentTask).toBeUndefined();
-    expect(row?.beadId).toBeUndefined();
+    expect(row?.taskId).toBeUndefined();
     expect(row?.projectId).toBeUndefined();
   });
 });
@@ -82,7 +82,7 @@ describe("AgentStatusStore.getAll", () => {
       agentId: "swann",
       status: "blocked",
       currentTask: "waiting on review",
-      beadId: "adj-1",
+      taskId: "T-1",
       projectId: "p",
       updatedAt: "2026-07-08T21:00:00.000Z",
     });
@@ -91,7 +91,7 @@ describe("AgentStatusStore.getAll", () => {
       agentId: "swann",
       status: "blocked",
       currentTask: "waiting on review",
-      beadId: "adj-1",
+      taskId: "T-1",
       projectId: "p",
       updatedAt: "2026-07-08T21:00:00.000Z",
     });

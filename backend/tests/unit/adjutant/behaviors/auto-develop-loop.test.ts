@@ -233,7 +233,7 @@ describe("AutoDevelopLoop", () => {
       expect(behavior.triggers).toContain("project:auto_develop_enabled");
       expect(behavior.triggers).toContain("agent:status_changed");
       expect(behavior.triggers).toContain("proposal:scored");
-      expect(behavior.triggers).not.toContain("bead:closed");
+      expect(behavior.triggers).not.toContain("task:completed");
       expect(behavior.schedule).toBe("*/15 * * * *");
       expect(behavior.excludeRoles).toEqual(["coordinator"]);
     });
@@ -482,7 +482,7 @@ describe("AutoDevelopLoop", () => {
 
       expect(reason).toContain("AUTO-DEVELOP PLAN");
       expect(reason).toContain("NUDGE:");
-      expect(reason).toContain("list_beads");
+      expect(reason).toContain('list_tasks({ projectId: "proj-1" })');
     });
 
     it("should build execute reason as a nudge with completion check instructions", () => {
@@ -494,7 +494,7 @@ describe("AutoDevelopLoop", () => {
       expect(reason).toContain("AUTO-DEVELOP EXECUTE");
       expect(reason).toContain("NUDGE:");
       expect(reason).toContain("list_agents");
-      expect(reason).toContain("list_beads");
+      expect(reason).toContain('list_tasks({ projectId: "proj-1" })');
       expect(reason).toContain("QA sentinels");
     });
 
@@ -938,14 +938,14 @@ describe("AutoDevelopLoop", () => {
     });
   });
 
-  describe("regression: adj-122.10.5 — maxEpicsInExecution enforcement", () => {
-    it("should pause execute phase when epic cap is reached", async () => {
+  describe("regression: adj-122.10.5 — maxProposalsInExecution enforcement", () => {
+    it("should pause execute phase when the proposal cap is reached", async () => {
       vi.mocked(state.getMeta).mockImplementation((key: string) => {
         if (key === phaseKey("proj-1")) return "execute";
         return null;
       });
 
-      // Mock 2 accepted proposals (at maxEpicsInExecution limit)
+      // Mock 2 accepted proposals (at the maxProposalsInExecution limit)
       vi.mocked(proposalStore.getProposals).mockReturnValue([
         makeProposal({ id: "p1", status: "accepted" }),
         makeProposal({ id: "p2", status: "accepted" }),
@@ -961,7 +961,7 @@ describe("AutoDevelopLoop", () => {
 
       expect(state.logDecision).toHaveBeenCalledWith(
         expect.objectContaining({
-          action: "epic_cap_pause",
+          action: "proposal_cap_pause",
           target: "proj-1",
         }),
       );

@@ -17,8 +17,7 @@ import { logInfo, logWarn } from "../utils/index.js";
 import { getEventBus } from "./event-bus.js";
 import { clearAgentStatus } from "./mcp-tools/status.js";
 import type { ProjectContext } from "../types/index.js";
-import { resolveBeadsDir } from "./bd-client.js";
-import { getProject, listProjects } from "./projects-service.js";
+import { getProject, listProjects, type Project } from "./projects-service.js";
 
 // ============================================================================
 // Types
@@ -32,7 +31,7 @@ export interface AgentConnection {
   connectedAt: Date;
   /** Last time a request resolved this session — drives idle-session reaping. */
   lastActivityAt: Date;
-  /** Project context for multi-project bead scoping (undefined = legacy/unscoped) */
+  /** The project this agent is working in (undefined = not tied to one) */
   projectContext?: ProjectContext | undefined;
 }
 
@@ -342,12 +341,16 @@ export function resolveAgentId(
   return `unknown-agent-${randomUUID().slice(0, 8)}`;
 }
 
+function toProjectContext(project: Project): ProjectContext {
+  return { projectId: project.id, projectName: project.name, projectPath: project.path };
+}
+
 /**
  * Resolve project context from request metadata.
  *
  * Looks for projectId in query params or X-Project-Id header, then
  * resolves the full ProjectContext from the project registry.
- * Returns undefined if no project context is available (legacy agent).
+ * Returns undefined if no project context is available.
  */
 export function resolveProjectContext(
   query: Record<string, unknown>,
@@ -369,17 +372,7 @@ export function resolveProjectContext(
       return undefined;
     }
 
-    const project = result.data;
-    try {
-      const beadsDir = resolveBeadsDir(project.path);
-      return { projectId: project.id, projectName: project.name, projectPath: project.path, beadsDir };
-    } catch {
-      logWarn("MCP project context: failed to resolve beadsDir", {
-        projectId,
-        projectPath: project.path,
-      });
-      return undefined;
-    }
+    return toProjectContext(result.data);
   }
 
   // Priority 2: Derive from project root path (X-Project-Root header)
@@ -435,14 +428,7 @@ export function resolveProjectContextFromPath(
   const match = result.data
     .filter((p) => projectPath.startsWith(p.path))
     .sort((a, b) => b.path.length - a.path.length)[0];
-  if (!match) return undefined;
-
-  try {
-    const beadsDir = resolveBeadsDir(match.path);
-    return { projectId: match.id, projectName: match.name, projectPath: match.path, beadsDir };
-  } catch {
-    return undefined;
-  }
+  return match ? toProjectContext(match) : undefined;
 }
 
 // ============================================================================
@@ -578,9 +564,8 @@ export function getAgentBySession(sessionId: string): string | undefined {
 
 /**
  * Get the project context associated with an MCP session.
- * Used by MCP tool handlers to scope bead operations to the agent's project.
- * Returns undefined for legacy/unscoped agents — callers should fall back
- * to workspace singleton behavior.
+ * Used by MCP tool handlers to scope their work to the agent's project.
+ * Returns undefined when the session is not tied to a registered project.
  */
 export function getProjectContextBySession(
   sessionId: string,
@@ -615,12 +600,7 @@ export function resolveToolProjectContext(
 ): ProjectContext | undefined {
   if (explicitProjectId) {
     const result = getProject(explicitProjectId);
-    if (!result.success || !result.data) return undefined;
-    const project = result.data;
-    try {
-      const beadsDir = resolveBeadsDir(project.path);
-      return { projectId: project.id, projectName: project.name, projectPath: project.path, beadsDir };
-    } catch { return undefined; }
+    return result.success && result.data ? toProjectContext(result.data) : undefined;
   }
   if (sessionId) return getProjectContextBySession(sessionId);
   return undefined;

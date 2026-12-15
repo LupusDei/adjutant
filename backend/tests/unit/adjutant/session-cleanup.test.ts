@@ -80,7 +80,7 @@ describe("StimulusEngine.cancelWatchesByAgent", () => {
   it("should cancel all watches registered by the specified agent", () => {
     // Register watches with callerAgent
     const id1 = engine.registerWatch("agent:status_changed" as EventName, undefined, undefined, "watch 1", "duke");
-    const id2 = engine.registerWatch("bead:updated" as EventName, undefined, undefined, "watch 2", "duke");
+    const id2 = engine.registerWatch("task:updated" as EventName, undefined, undefined, "watch 2", "duke");
 
     const cancelled = engine.cancelWatchesByAgent("duke");
 
@@ -93,7 +93,7 @@ describe("StimulusEngine.cancelWatchesByAgent", () => {
   it("should NOT cancel watches registered by other agents", () => {
     // Register watches for different agents
     engine.registerWatch("agent:status_changed" as EventName, undefined, undefined, "duke watch", "duke");
-    engine.registerWatch("bead:updated" as EventName, undefined, undefined, "nova watch", "nova");
+    engine.registerWatch("task:updated" as EventName, undefined, undefined, "nova watch", "nova");
     engine.registerWatch("build:failed" as EventName, undefined, undefined, "duke watch 2", "duke");
 
     const cancelled = engine.cancelWatchesByAgent("duke");

@@ -10,6 +10,7 @@ vi.mock("../../src/services/event-bus.js", () => ({
 }));
 
 import { createDatabase, runMigrations } from "../../src/services/database.js";
+import { createTaskStore } from "../../src/services/task-store.js";
 import {
   initCostTracker,
   recordCostUpdate,
@@ -25,8 +26,7 @@ import {
   deleteBudget,
   checkBudget,
   getBurnRate,
-  getBeadCost,
-  getEpicCost,
+  getTaskCost,
   clearSessionCost,
   finalizeSessionCost,
   finalizeOrphanedSessions,
@@ -40,6 +40,15 @@ function freshTestDir(): string {
   const dir = join(tmpdir(), `adjutant-cost-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+/** A real parent task with two subtasks, in the same database the tracker uses. */
+function createParentWithSubtasks(): { parent: string; first: string; second: string } {
+  const tasks = createTaskStore(testDb);
+  const parent = tasks.createTask({ projectId: "proj-1", title: "Parent" }).task.id;
+  const first = tasks.createTask({ projectId: "proj-1", title: "First", parentId: parent }).task.id;
+  const second = tasks.createTask({ projectId: "proj-1", title: "Second", parentId: parent }).task.id;
+  return { parent, first, second };
 }
 
 describe("cost-tracker", () => {
@@ -189,7 +198,7 @@ describe("cost-tracker", () => {
         cost: 0.05,
         tokens: { input: 1000, output: 500 },
         agentId: "agent-1",
-        beadId: "adj-001",
+        taskId: "T-1",
       });
 
       // Verify directly in the database
@@ -200,7 +209,7 @@ describe("cost-tracker", () => {
       expect(row.total_cost).toBe(0.05);
       expect(row.input_tokens).toBe(1000);
       expect(row.agent_id).toBe("agent-1");
-      expect(row.bead_id).toBe("adj-001");
+      expect(row.task_id).toBe("T-1");
     });
 
     it("should load persisted data on reinit", () => {
@@ -379,24 +388,24 @@ describe("cost-tracker", () => {
     });
   });
 
-  describe("per-bead cost", () => {
-    it("should return null for unknown bead", () => {
-      expect(getBeadCost("adj-999")).toBeNull();
+  describe("per-task cost", () => {
+    it("should return null for unknown task", () => {
+      expect(getTaskCost("T-999")).toBeNull();
     });
 
-    it("should aggregate costs for a bead", () => {
+    it("should aggregate costs for a task", () => {
       recordCostUpdate("sess-1", "/project", {
         cost: 0.50,
         tokens: { input: 5000, output: 2000 },
-        beadId: "adj-001",
+        taskId: "T-1",
       });
       recordCostUpdate("sess-2", "/project", {
         cost: 0.30,
         tokens: { input: 3000, output: 1000 },
-        beadId: "adj-001",
+        taskId: "T-1",
       });
 
-      const result = getBeadCost("adj-001");
+      const result = getTaskCost("T-1");
       expect(result).toBeDefined();
       expect(result!.totalCost).toBeCloseTo(0.80, 10);
       expect(result!.sessions).toHaveLength(2);
@@ -468,90 +477,93 @@ describe("cost-tracker", () => {
       expect(statusCritical!.status).toBe("critical");
     });
 
-    it("should return null for per-bead cost when bead has no sessions", () => {
-      // Record costs but for a different bead
-      recordCostUpdate("sess-1", "/project", { cost: 5.0, beadId: "adj-001" });
-      expect(getBeadCost("adj-999")).toBeNull();
+    it("should return null for per-task cost when task has no sessions", () => {
+      // Record costs but for a different task
+      recordCostUpdate("sess-1", "/project", { cost: 5.0, taskId: "T-1" });
+      expect(getTaskCost("T-999")).toBeNull();
     });
 
-    it("should sum deltas in epic cost when session spans multiple beads", () => {
-      // Same session works on two child beads sequentially
-      // Start on bead adj-001.1, cost goes from 0 to 10
-      recordCostUpdate("sess-1", "/project", { cost: 5.0, beadId: "adj-001.1" });
-      recordCostUpdate("sess-1", "/project", { cost: 10.0, beadId: "adj-001.1" });
+    it("should include subtasks in a parent's cost, one entry per session", () => {
+      const { parent, first, second } = createParentWithSubtasks();
 
-      // Switch to bead adj-001.2, cost goes from 10 to 15
-      recordCostUpdate("sess-1", "/project", { cost: 12.0, beadId: "adj-001.2" });
-      recordCostUpdate("sess-1", "/project", { cost: 15.0, beadId: "adj-001.2" });
+      // The parent itself: $0 -> $1
+      recordCostUpdate("sess-1", "/project", { cost: 1.0, tokens: { input: 100 }, taskId: parent });
+      // First subtask: $1 -> $10
+      recordCostUpdate("sess-1", "/project", { cost: 5.0, tokens: { input: 500 }, taskId: first });
+      recordCostUpdate("sess-1", "/project", { cost: 10.0, tokens: { input: 1000 }, taskId: first });
+      // Second subtask: $10 -> $15
+      recordCostUpdate("sess-1", "/project", { cost: 12.0, tokens: { input: 1200 }, taskId: second });
+      recordCostUpdate("sess-1", "/project", { cost: 15.0, tokens: { input: 1500 }, taskId: second });
 
-      const epicResult = getEpicCost("adj-001", ["adj-001.1", "adj-001.2"]);
-      expect(epicResult).toBeDefined();
-      // Session appears once in the epic (costs summed across both beads)
-      expect(epicResult!.sessions).toHaveLength(1);
-      // Total should be 10 (bead 1 delta) + 5 (bead 2 delta) = 15
-      expect(epicResult!.totalCost).toBeCloseTo(15.0, 10);
+      const result = getTaskCost(parent);
+      expect(result!.taskId).toBe(parent);
+      expect(result!.sessions).toHaveLength(1);
+      expect(result!.totalCost).toBeCloseTo(15.0, 10);
+      expect(result!.tokenBreakdown.input).toBe(1500);
+      // A subtask's own cost stays its own.
+      expect(getTaskCost(first)!.totalCost).toBeCloseTo(9.0, 10);
     });
   });
 
-  describe("delta tracking on bead change", () => {
-    it("should create a new cost row when bead changes", () => {
-      // Work on bead A, cost goes to $2
-      recordCostUpdate("sess-1", "/project", { cost: 1.0, beadId: "adj-010", agentId: "agent-a" });
-      recordCostUpdate("sess-1", "/project", { cost: 2.0, beadId: "adj-010", agentId: "agent-a" });
+  describe("delta tracking on task change", () => {
+    it("should create a new cost row when task changes", () => {
+      // Work on task A, cost goes to $2
+      recordCostUpdate("sess-1", "/project", { cost: 1.0, taskId: "T-10", agentId: "agent-a" });
+      recordCostUpdate("sess-1", "/project", { cost: 2.0, taskId: "T-10", agentId: "agent-a" });
 
-      // Switch to bead B, cost goes to $3
-      recordCostUpdate("sess-1", "/project", { cost: 3.0, beadId: "adj-020", agentId: "agent-a" });
+      // Switch to task B, cost goes to $3
+      recordCostUpdate("sess-1", "/project", { cost: 3.0, taskId: "T-20", agentId: "agent-a" });
 
-      // Should have 2 rows: one for adj-010, one for adj-020
+      // Should have 2 rows: one for T-10, one for T-20
       const rows = testDb.prepare(
         "SELECT * FROM agent_costs WHERE session_id = 'sess-1' ORDER BY id"
       ).all() as Record<string, unknown>[];
 
       expect(rows).toHaveLength(2);
-      expect(rows[0]!.bead_id).toBe("adj-010");
-      expect(rows[0]!.total_cost).toBeCloseTo(2.0, 10); // Delta for bead A
-      expect(rows[1]!.bead_id).toBe("adj-020");
+      expect(rows[0]!.task_id).toBe("T-10");
+      expect(rows[0]!.total_cost).toBeCloseTo(2.0, 10); // Delta for task A
+      expect(rows[1]!.task_id).toBe("T-20");
     });
 
-    it("should store cost delta not running total per bead", () => {
-      // Bead A: cost 0 -> 5
-      recordCostUpdate("sess-1", "/project", { cost: 5.0, beadId: "adj-010" });
+    it("should store cost delta not running total per task", () => {
+      // Task A: cost 0 -> 5
+      recordCostUpdate("sess-1", "/project", { cost: 5.0, taskId: "T-10" });
 
-      // Switch to bead B: cost 5 -> 8
-      recordCostUpdate("sess-1", "/project", { cost: 6.0, beadId: "adj-020" });
-      recordCostUpdate("sess-1", "/project", { cost: 8.0, beadId: "adj-020" });
+      // Switch to task B: cost 5 -> 8
+      recordCostUpdate("sess-1", "/project", { cost: 6.0, taskId: "T-20" });
+      recordCostUpdate("sess-1", "/project", { cost: 8.0, taskId: "T-20" });
 
-      const beadA = getBeadCost("adj-010");
-      const beadB = getBeadCost("adj-020");
+      const taskA = getTaskCost("T-10");
+      const taskB = getTaskCost("T-20");
 
-      expect(beadA).toBeDefined();
-      expect(beadA!.totalCost).toBeCloseTo(5.0, 10); // Delta: 5 - 0
+      expect(taskA).toBeDefined();
+      expect(taskA!.totalCost).toBeCloseTo(5.0, 10); // Delta: 5 - 0
 
-      expect(beadB).toBeDefined();
-      expect(beadB!.totalCost).toBeCloseTo(3.0, 10); // Delta: 8 - 5
+      expect(taskB).toBeDefined();
+      expect(taskB!.totalCost).toBeCloseTo(3.0, 10); // Delta: 8 - 5
     });
 
-    it("should handle multiple bead switches correctly", () => {
-      // Bead A: $0 -> $3
-      recordCostUpdate("sess-1", "/project", { cost: 3.0, beadId: "adj-010" });
+    it("should handle multiple task switches correctly", () => {
+      // Task A: $0 -> $3
+      recordCostUpdate("sess-1", "/project", { cost: 3.0, taskId: "T-10" });
 
-      // Bead B: $3 -> $7
-      recordCostUpdate("sess-1", "/project", { cost: 7.0, beadId: "adj-020" });
+      // Task B: $3 -> $7
+      recordCostUpdate("sess-1", "/project", { cost: 7.0, taskId: "T-20" });
 
-      // Bead C: $7 -> $10
-      recordCostUpdate("sess-1", "/project", { cost: 10.0, beadId: "adj-030" });
+      // Task C: $7 -> $10
+      recordCostUpdate("sess-1", "/project", { cost: 10.0, taskId: "T-30" });
 
-      expect(getBeadCost("adj-010")!.totalCost).toBeCloseTo(3.0, 10);
-      expect(getBeadCost("adj-020")!.totalCost).toBeCloseTo(4.0, 10);
-      expect(getBeadCost("adj-030")!.totalCost).toBeCloseTo(3.0, 10);
+      expect(getTaskCost("T-10")!.totalCost).toBeCloseTo(3.0, 10);
+      expect(getTaskCost("T-20")!.totalCost).toBeCloseTo(4.0, 10);
+      expect(getTaskCost("T-30")!.totalCost).toBeCloseTo(3.0, 10);
     });
 
-    it("should populate agentId and beadId in SQLite correctly", () => {
+    it("should populate agentId and taskId in SQLite correctly", () => {
       recordCostUpdate("sess-1", "/project", {
         cost: 1.50,
         tokens: { input: 2000, output: 1000 },
         agentId: "engineer-1",
-        beadId: "adj-066.1",
+        taskId: "T-66",
       });
 
       const row = testDb.prepare(
@@ -560,47 +572,52 @@ describe("cost-tracker", () => {
 
       expect(row).toBeDefined();
       expect(row.agent_id).toBe("engineer-1");
-      expect(row.bead_id).toBe("adj-066.1");
+      expect(row.task_id).toBe("T-66");
       expect(row.total_cost).toBeCloseTo(1.50, 10);
       expect(row.input_tokens).toBe(2000);
       expect(row.output_tokens).toBe(1000);
     });
 
-    it("should return correct per-bead cost via getBeadCost", () => {
-      // Two different sessions work on the same bead
-      recordCostUpdate("sess-1", "/project", { cost: 2.0, beadId: "adj-050", agentId: "agent-a" });
-      recordCostUpdate("sess-2", "/project", { cost: 3.0, beadId: "adj-050", agentId: "agent-b" });
+    it("should return correct per-task cost via getTaskCost", () => {
+      // Two different sessions work on the same task
+      recordCostUpdate("sess-1", "/project", { cost: 2.0, taskId: "T-50", agentId: "agent-a" });
+      recordCostUpdate("sess-2", "/project", { cost: 3.0, taskId: "T-50", agentId: "agent-b" });
 
-      const result = getBeadCost("adj-050");
+      const result = getTaskCost("T-50");
       expect(result).toBeDefined();
       expect(result!.totalCost).toBeCloseTo(5.0, 10);
       expect(result!.sessions).toHaveLength(2);
     });
 
-    it("should aggregate epic cost without double-counting across beads", () => {
-      // Session 1 works on child bead A: $0 -> $4
-      recordCostUpdate("sess-1", "/project", { cost: 4.0, beadId: "adj-100.1" });
-      // Session 1 switches to child bead B: $4 -> $7
-      recordCostUpdate("sess-1", "/project", { cost: 7.0, beadId: "adj-100.2" });
+    it("should aggregate a parent's cost across sessions without double-counting", () => {
+      const { parent, first, second } = createParentWithSubtasks();
 
-      // Session 2 works on child bead B only: $0 -> $2
-      recordCostUpdate("sess-2", "/project", { cost: 2.0, beadId: "adj-100.2" });
+      // Session 1 works on the first subtask ($0 -> $4), then the second ($4 -> $7)
+      recordCostUpdate("sess-1", "/project", { cost: 4.0, taskId: first });
+      recordCostUpdate("sess-1", "/project", { cost: 7.0, taskId: second });
+      // Session 2 works on the second subtask only: $0 -> $2
+      recordCostUpdate("sess-2", "/project", { cost: 2.0, taskId: second });
 
-      const epic = getEpicCost("adj-100", ["adj-100.1", "adj-100.2"]);
-      expect(epic).toBeDefined();
-      // sess-1 contributed $4 (bead A) + $3 (bead B) = $7
-      // sess-2 contributed $2 (bead B)
-      // Total: $9
-      expect(epic!.totalCost).toBeCloseTo(9.0, 10);
-      expect(epic!.sessions).toHaveLength(2);
+      const result = getTaskCost(parent);
+      expect(result!.totalCost).toBeCloseTo(9.0, 10);
+      expect(result!.sessions).toHaveLength(2);
     });
 
-    it("should handle active session with no bead switch yet", () => {
-      // Session is actively working on a bead, no switch has happened
-      recordCostUpdate("sess-1", "/project", { cost: 1.0, beadId: "adj-070" });
-      recordCostUpdate("sess-1", "/project", { cost: 3.5, beadId: "adj-070" });
+    it("should keep earlier spend when a session comes back to a task", () => {
+      recordCostUpdate("sess-1", "/project", { cost: 3.0, taskId: "T-10" }); // T-10: $3
+      recordCostUpdate("sess-1", "/project", { cost: 5.0, taskId: "T-20" }); // T-20: $2
+      recordCostUpdate("sess-1", "/project", { cost: 9.0, taskId: "T-10" }); // T-10: $4 more
 
-      const result = getBeadCost("adj-070");
+      expect(getTaskCost("T-10")!.totalCost).toBeCloseTo(7.0, 10);
+      expect(getTaskCost("T-20")!.totalCost).toBeCloseTo(2.0, 10);
+    });
+
+    it("should handle active session with no task switch yet", () => {
+      // Session is actively working on a task, no switch has happened
+      recordCostUpdate("sess-1", "/project", { cost: 1.0, taskId: "T-70" });
+      recordCostUpdate("sess-1", "/project", { cost: 3.5, taskId: "T-70" });
+
+      const result = getTaskCost("T-70");
       expect(result).toBeDefined();
       // Should return the current accumulated cost
       expect(result!.totalCost).toBeCloseTo(3.5, 10);
@@ -662,18 +679,18 @@ describe("cost-tracker", () => {
       expect(summary.sessions["sess-2"]).toBeDefined();
     });
 
-    it("getBeadCost INCLUDES finalized entries (historical accuracy)", () => {
+    it("getTaskCost INCLUDES finalized entries (historical accuracy)", () => {
       recordCostUpdate("sess-1", "/project", {
         cost: 0.50,
         tokens: { input: 5000, output: 2000 },
-        beadId: "adj-001",
+        taskId: "T-1",
       });
 
       // Finalize the session
       clearSessionCost("sess-1");
 
-      // getBeadCost should still include the finalized data
-      const result = getBeadCost("adj-001");
+      // getTaskCost should still include the finalized data
+      const result = getTaskCost("T-1");
       expect(result).toBeDefined();
       expect(result!.totalCost).toBeCloseTo(0.50, 10);
       expect(result!.sessions).toHaveLength(1);
@@ -767,21 +784,21 @@ describe("cost-tracker", () => {
     });
   });
 
-  describe("QA: adj-066.3.3 — bead_id overwrite on bead switch", () => {
-    it("should preserve old bead cost when session switches to new bead", () => {
-      // Agent works on bead A, then switches to bead B
-      recordCostUpdate("sess-1", "/project", { cost: 5.0, beadId: "adj-010.1" });
-      recordCostUpdate("sess-1", "/project", { cost: 10.0, beadId: "adj-010.2" });
+  describe("QA: adj-066.3.3 — task_id overwrite on task switch", () => {
+    it("should preserve old task cost when session switches to new task", () => {
+      // Agent works on task A, then switches to task B
+      recordCostUpdate("sess-1", "/project", { cost: 5.0, taskId: "T-101" });
+      recordCostUpdate("sess-1", "/project", { cost: 10.0, taskId: "T-102" });
 
-      // Bead A should still have its cost attributed
-      const beadACost = getBeadCost("adj-010.1");
+      // Task A should still have its cost attributed
+      const taskACost = getTaskCost("T-101");
 
-      // BUG: upsertSessionCost uses COALESCE(?, bead_id) which overwrites
-      // the bead_id to adj-010.2. getBeadCost("adj-010.1") returns null.
+      // BUG: upsertSessionCost uses COALESCE(?, task_id) which overwrites
+      // the task_id to T-102. getTaskCost("T-101") returns null.
       // This test documents the bug — it will FAIL until delta rows are added.
-      expect(beadACost).not.toBeNull();
-      if (beadACost) {
-        expect(beadACost.totalCost).toBeGreaterThan(0);
+      expect(taskACost).not.toBeNull();
+      if (taskACost) {
+        expect(taskACost.totalCost).toBeGreaterThan(0);
       }
     });
   });
@@ -824,17 +841,17 @@ describe("cost-tracker", () => {
     });
   });
 
-  describe("QA: adj-066.3.7 — NULL bead_id cost visibility", () => {
-    it("should be possible to query unattributed costs (no bead_id)", () => {
-      // Some costs have bead IDs, some don't
-      recordCostUpdate("sess-1", "/project", { cost: 5.0, beadId: "adj-001" });
-      recordCostUpdate("sess-2", "/project", { cost: 10.0 }); // no beadId
-      recordCostUpdate("sess-3", "/project", { cost: 3.0 }); // no beadId
+  describe("QA: adj-066.3.7 — NULL task_id cost visibility", () => {
+    it("should be possible to query unattributed costs (no task_id)", () => {
+      // Some costs have task IDs, some don't
+      recordCostUpdate("sess-1", "/project", { cost: 5.0, taskId: "T-1" });
+      recordCostUpdate("sess-2", "/project", { cost: 10.0 }); // no taskId
+      recordCostUpdate("sess-3", "/project", { cost: 3.0 }); // no taskId
 
       // Currently there's no API to query unattributed costs
-      // Verify the data is in SQLite with NULL bead_id
+      // Verify the data is in SQLite with NULL task_id
       const nullRows = testDb.prepare(
-        "SELECT COUNT(*) as cnt, SUM(total_cost) as total FROM agent_costs WHERE bead_id IS NULL"
+        "SELECT COUNT(*) as cnt, SUM(total_cost) as total FROM agent_costs WHERE task_id IS NULL"
       ).get() as { cnt: number; total: number };
 
       // At minimum, the unattributed cost should be queryable
@@ -849,10 +866,10 @@ describe("cost-tracker", () => {
   });
 
   describe("QA: adj-066.3.10 — loadCacheFromDb restores delta not session total", () => {
-    it("should restore correct session total after bead switches and restart", () => {
-      // Session works on bead A ($0 -> $5), then switches to bead B ($5 -> $8)
-      recordCostUpdate("sess-1", "/project", { cost: 5.0, beadId: "adj-010" });
-      recordCostUpdate("sess-1", "/project", { cost: 8.0, beadId: "adj-020" });
+    it("should restore correct session total after task switches and restart", () => {
+      // Session works on task A ($0 -> $5), then switches to task B ($5 -> $8)
+      recordCostUpdate("sess-1", "/project", { cost: 5.0, taskId: "T-10" });
+      recordCostUpdate("sess-1", "/project", { cost: 8.0, taskId: "T-20" });
 
       // Session total should be $8 (cumulative)
       expect(getSessionCost("sess-1")!.cost).toBe(8.0);
@@ -869,62 +886,62 @@ describe("cost-tracker", () => {
     });
   });
 
-  describe("QA: adj-066.3.11 — sessionBeadTracker not restored on restart", () => {
+  describe("QA: adj-066.3.11 — sessionTaskTracker not restored on restart", () => {
     it("should correctly track delta after backend restart mid-session", () => {
-      // Session works on bead A ($0 -> $5)
-      recordCostUpdate("sess-1", "/project", { cost: 5.0, beadId: "adj-010" });
+      // Session works on task A ($0 -> $5)
+      recordCostUpdate("sess-1", "/project", { cost: 5.0, taskId: "T-10" });
 
       // Restart backend
       resetCostTracker();
       initCostTracker(testDb);
 
-      // Session continues on bead A ($5 -> $8 — but tracker is gone)
-      recordCostUpdate("sess-1", "/project", { cost: 8.0, beadId: "adj-010" });
+      // Session continues on task A ($5 -> $8 — but tracker is gone)
+      recordCostUpdate("sess-1", "/project", { cost: 8.0, taskId: "T-10" });
 
-      // The bead should show $8 total (not $8 from scratch)
-      const beadCost = getBeadCost("adj-010");
-      expect(beadCost).toBeDefined();
-      expect(beadCost!.totalCost).toBeCloseTo(8.0, 10);
+      // The task should show $8 total (not $8 from scratch)
+      const taskCost = getTaskCost("T-10");
+      expect(taskCost).toBeDefined();
+      expect(taskCost!.totalCost).toBeCloseTo(8.0, 10);
 
-      // And the DB should not have duplicate rows for the same bead
+      // And the DB should not have duplicate rows for the same task
       const rows = testDb.prepare(
-        "SELECT * FROM agent_costs WHERE session_id = 'sess-1' AND bead_id = 'adj-010' AND finalized_at IS NULL"
+        "SELECT * FROM agent_costs WHERE session_id = 'sess-1' AND task_id = 'T-10' AND finalized_at IS NULL"
       ).all() as Record<string, unknown>[];
       // Ideally 1 row, but after restart a new row may be created.
-      // The key invariant: SUM(total_cost) across all adj-010 rows should equal $8
+      // The key invariant: SUM(total_cost) across all T-10 rows should equal $8
       const totalDelta = rows.reduce((sum, r) => sum + (r.total_cost as number), 0);
       expect(totalDelta).toBeCloseTo(8.0, 10);
     });
   });
 
   describe("QA: adj-066.3.12 — token counts in delta rows are session totals", () => {
-    it("should store per-bead token deltas, not session running totals", () => {
-      // Bead A: 1000 input tokens, 500 output
+    it("should store per-task token deltas, not session running totals", () => {
+      // Task A: 1000 input tokens, 500 output
       recordCostUpdate("sess-1", "/project", {
         cost: 2.0,
         tokens: { input: 1000, output: 500 },
-        beadId: "adj-010",
+        taskId: "T-10",
       });
 
-      // Switch to bead B: session total now 3000 input, 1500 output
+      // Switch to task B: session total now 3000 input, 1500 output
       recordCostUpdate("sess-1", "/project", {
         cost: 5.0,
         tokens: { input: 3000, output: 1500 },
-        beadId: "adj-020",
+        taskId: "T-20",
       });
 
-      // Bead A should have tokens: 1000 input, 500 output (what it actually used)
-      const beadA = getBeadCost("adj-010");
-      expect(beadA).toBeDefined();
-      expect(beadA!.tokenBreakdown.input).toBe(1000);
-      expect(beadA!.tokenBreakdown.output).toBe(500);
+      // Task A should have tokens: 1000 input, 500 output (what it actually used)
+      const taskA = getTaskCost("T-10");
+      expect(taskA).toBeDefined();
+      expect(taskA!.tokenBreakdown.input).toBe(1000);
+      expect(taskA!.tokenBreakdown.output).toBe(500);
 
-      // Bead B should have tokens: 2000 input, 1000 output (delta from switch)
+      // Task B should have tokens: 2000 input, 1000 output (delta from switch)
       // BUG: Currently stores 3000/1500 (full session totals)
-      const beadB = getBeadCost("adj-020");
-      expect(beadB).toBeDefined();
-      expect(beadB!.tokenBreakdown.input).toBe(2000); // delta: 3000 - 1000
-      expect(beadB!.tokenBreakdown.output).toBe(1000); // delta: 1500 - 500
+      const taskB = getTaskCost("T-20");
+      expect(taskB).toBeDefined();
+      expect(taskB!.tokenBreakdown.input).toBe(2000); // delta: 3000 - 1000
+      expect(taskB!.tokenBreakdown.output).toBe(1000); // delta: 1500 - 500
     });
   });
 
@@ -1003,20 +1020,20 @@ describe("cost-tracker", () => {
     });
 
     it("should restore the MAX contextPercent across multiple rows for a session", () => {
-      // First cost update with bead-1
+      // First cost update with task-1
       recordCostUpdate("sess-1", "/project", {
         cost: 1.00,
         tokens: { input: 2000, output: 1000 },
         contextPercent: 30,
-        beadId: "bead-1",
+        taskId: "task-1",
       });
 
-      // Switch to bead-2 with higher context percent
+      // Switch to task-2 with higher context percent
       recordCostUpdate("sess-1", "/project", {
         cost: 2.00,
         tokens: { input: 4000, output: 2000 },
         contextPercent: 65,
-        beadId: "bead-2",
+        taskId: "task-2",
       });
 
       // Reset and reload
@@ -1086,21 +1103,21 @@ describe("cost-tracker", () => {
     });
   });
 
-  describe("QA: adj-066.3.3 — bead_id overwrite on bead switch", () => {
-    it("should preserve old bead cost when session switches to new bead", () => {
-      // Agent works on bead A, then switches to bead B
-      recordCostUpdate("sess-1", "/project", { cost: 5.0, beadId: "adj-010.1" });
-      recordCostUpdate("sess-1", "/project", { cost: 10.0, beadId: "adj-010.2" });
+  describe("QA: adj-066.3.3 — task_id overwrite on task switch", () => {
+    it("should preserve old task cost when session switches to new task", () => {
+      // Agent works on task A, then switches to task B
+      recordCostUpdate("sess-1", "/project", { cost: 5.0, taskId: "T-101" });
+      recordCostUpdate("sess-1", "/project", { cost: 10.0, taskId: "T-102" });
 
-      // Bead A should still have its cost attributed
-      const beadACost = getBeadCost("adj-010.1");
+      // Task A should still have its cost attributed
+      const taskACost = getTaskCost("T-101");
 
-      // BUG: upsertSessionCost uses COALESCE(?, bead_id) which overwrites
-      // the bead_id to adj-010.2. getBeadCost("adj-010.1") returns null.
+      // BUG: upsertSessionCost uses COALESCE(?, task_id) which overwrites
+      // the task_id to T-102. getTaskCost("T-101") returns null.
       // This test documents the bug — it will FAIL until delta rows are added.
-      expect(beadACost).not.toBeNull();
-      if (beadACost) {
-        expect(beadACost.totalCost).toBeGreaterThan(0);
+      expect(taskACost).not.toBeNull();
+      if (taskACost) {
+        expect(taskACost.totalCost).toBeGreaterThan(0);
       }
     });
   });
@@ -1130,17 +1147,17 @@ describe("cost-tracker", () => {
     });
   });
 
-  describe("QA: adj-066.3.7 — NULL bead_id cost visibility", () => {
-    it("should be possible to query unattributed costs (no bead_id)", () => {
-      // Some costs have bead IDs, some don't
-      recordCostUpdate("sess-1", "/project", { cost: 5.0, beadId: "adj-001" });
-      recordCostUpdate("sess-2", "/project", { cost: 10.0 }); // no beadId
-      recordCostUpdate("sess-3", "/project", { cost: 3.0 }); // no beadId
+  describe("QA: adj-066.3.7 — NULL task_id cost visibility", () => {
+    it("should be possible to query unattributed costs (no task_id)", () => {
+      // Some costs have task IDs, some don't
+      recordCostUpdate("sess-1", "/project", { cost: 5.0, taskId: "T-1" });
+      recordCostUpdate("sess-2", "/project", { cost: 10.0 }); // no taskId
+      recordCostUpdate("sess-3", "/project", { cost: 3.0 }); // no taskId
 
       // Currently there's no API to query unattributed costs
-      // Verify the data is in SQLite with NULL bead_id
+      // Verify the data is in SQLite with NULL task_id
       const nullRows = testDb.prepare(
-        "SELECT COUNT(*) as cnt, SUM(total_cost) as total FROM agent_costs WHERE bead_id IS NULL"
+        "SELECT COUNT(*) as cnt, SUM(total_cost) as total FROM agent_costs WHERE task_id IS NULL"
       ).get() as { cnt: number; total: number };
 
       // At minimum, the unattributed cost should be queryable
@@ -1193,7 +1210,7 @@ describe("cost-tracker", () => {
       // Insert directly into DB with controlled timestamps
       // First half: $1.00 (recorded 40 min ago)
       testDb.prepare(
-        `INSERT INTO agent_costs (session_id, agent_id, bead_id, project_path,
+        `INSERT INTO agent_costs (session_id, agent_id, task_id, project_path,
            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
            total_cost, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1201,7 +1218,7 @@ describe("cost-tracker", () => {
 
       // Second half: $1.15 (recorded 10 min ago)
       testDb.prepare(
-        `INSERT INTO agent_costs (session_id, agent_id, bead_id, project_path,
+        `INSERT INTO agent_costs (session_id, agent_id, task_id, project_path,
            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
            total_cost, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1220,7 +1237,7 @@ describe("cost-tracker", () => {
 
       // First half: $1.00
       testDb.prepare(
-        `INSERT INTO agent_costs (session_id, agent_id, bead_id, project_path,
+        `INSERT INTO agent_costs (session_id, agent_id, task_id, project_path,
            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
            total_cost, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1228,7 +1245,7 @@ describe("cost-tracker", () => {
 
       // Second half: $2.00 (ratio = 2.0 > 1.25)
       testDb.prepare(
-        `INSERT INTO agent_costs (session_id, agent_id, bead_id, project_path,
+        `INSERT INTO agent_costs (session_id, agent_id, task_id, project_path,
            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
            total_cost, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1245,7 +1262,7 @@ describe("cost-tracker", () => {
 
       // First half: $4.00
       testDb.prepare(
-        `INSERT INTO agent_costs (session_id, agent_id, bead_id, project_path,
+        `INSERT INTO agent_costs (session_id, agent_id, task_id, project_path,
            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
            total_cost, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1253,7 +1270,7 @@ describe("cost-tracker", () => {
 
       // Second half: $1.00 (ratio = 0.25 < 0.75)
       testDb.prepare(
-        `INSERT INTO agent_costs (session_id, agent_id, bead_id, project_path,
+        `INSERT INTO agent_costs (session_id, agent_id, task_id, project_path,
            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
            total_cost, recorded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`

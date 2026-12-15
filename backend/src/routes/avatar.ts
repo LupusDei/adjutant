@@ -53,7 +53,7 @@ export interface AvatarRouterDeps {
    */
   getSessionStatus?: (sessionId: string) => Promise<string | undefined>;
   /**
-   * Default project for the avatar's project-scoped tools (get_project_state, list_beads,
+   * Default project for the avatar's project-scoped tools (get_project_state, list_tasks,
    * get_auto_develop_status). The iOS/default session selects no project, so without this
    * those tools error PROJECT_REQUIRED (adj-202). getProject resolves a name or UUID.
    */

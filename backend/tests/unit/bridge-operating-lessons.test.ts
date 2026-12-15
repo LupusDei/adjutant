@@ -29,11 +29,9 @@ function retro(partial: Partial<Retrospective> & Pick<Retrospective, "id">): Ret
   return {
     id: partial.id,
     sessionDate: partial.sessionDate ?? now,
-    beadsClosed: partial.beadsClosed ?? 0,
-    beadsFailed: partial.beadsFailed ?? 0,
+    tasksCompleted: partial.tasksCompleted ?? 0,
     correctionsReceived: partial.correctionsReceived ?? 0,
     agentsUsed: partial.agentsUsed ?? 0,
-    avgBeadTimeMins: partial.avgBeadTimeMins ?? null,
     wentWell: partial.wentWell ?? null,
     wentWrong: partial.wentWrong ?? null,
     actionItems: partial.actionItems ?? null,

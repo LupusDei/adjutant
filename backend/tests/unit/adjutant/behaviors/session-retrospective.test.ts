@@ -6,11 +6,30 @@ vi.mock("../../../../src/utils/index.js", () => ({
   logDebug: vi.fn(),
 }));
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import Database from "better-sqlite3";
 
+import { runMigrations } from "../../../../src/services/database.js";
+import { createTaskStore, type TaskStore } from "../../../../src/services/task-store.js";
 import { createSessionRetrospective } from "../../../../src/services/adjutant/behaviors/session-retrospective.js";
 import type { BehaviorEvent } from "../../../../src/services/adjutant/behavior-registry.js";
 import type { MemoryStore } from "../../../../src/services/adjutant/memory-store.js";
+
+let db: Database.Database;
+/** The real task store; `clock` is the time its next write happens at. */
+let tasks: TaskStore;
+let clock: string;
+
+beforeEach(() => {
+  clock = new Date().toISOString();
+  db = new Database(":memory:");
+  runMigrations(db);
+  tasks = createTaskStore(db, { now: () => clock });
+});
+
+afterEach(() => {
+  db.close();
+});
 
 function createMockState() {
   return {
@@ -51,11 +70,9 @@ function createMockMemoryStore(): MemoryStore {
     insertRetrospective: vi.fn().mockReturnValue({
       id: 1,
       sessionDate: "2026-03-08",
-      beadsClosed: 0,
-      beadsFailed: 0,
+      tasksCompleted: 0,
       correctionsReceived: 0,
       agentsUsed: 0,
-      avgBeadTimeMins: null,
       wentWell: null,
       wentWrong: null,
       actionItems: null,
@@ -88,25 +105,25 @@ describe("createSessionRetrospective", () => {
 
   it('has the name "session-retrospective"', () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     expect(behavior.name).toBe("session-retrospective");
   });
 
   it('has schedule "0 23 * * *"', () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     expect(behavior.schedule).toBe("0 23 * * *");
   });
 
   it("has an empty triggers array", () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     expect(behavior.triggers).toEqual([]);
   });
 
   it("shouldAct always returns true", () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     expect(behavior.shouldAct(makeCronEvent(), state)).toBe(true);
   });
@@ -117,46 +134,9 @@ describe("session-retrospective act()", () => {
     vi.clearAllMocks();
   });
 
-  it("gathers beads closed count from recent decisions", async () => {
-    const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
-    const state = createMockState();
-    const comm = createMockComm();
-
-    state.getRecentDecisions.mockReturnValue([
-      { behavior: "work-assigner", action: "close_bead", target: "adj-001", reason: null, createdAt: new Date().toISOString() },
-      { behavior: "work-assigner", action: "close_bead", target: "adj-002", reason: null, createdAt: new Date().toISOString() },
-      { behavior: "user", action: "update_status", target: "adj-003", reason: null, createdAt: new Date().toISOString() },
-    ]);
-
-    await behavior.act(makeCronEvent(), state, comm);
-
-    // Should have called insertRetrospective with beadsClosed >= 2
-    expect(memoryStore.insertRetrospective).toHaveBeenCalledOnce();
-    const retroArg = (memoryStore.insertRetrospective as ReturnType<typeof vi.fn>).mock.calls[0]![0];
-    expect(retroArg.beadsClosed).toBe(2);
-  });
-
-  it("gathers beads failed count from decisions with reopen/failure actions", async () => {
-    const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
-    const state = createMockState();
-    const comm = createMockComm();
-
-    state.getRecentDecisions.mockReturnValue([
-      { behavior: "some", action: "reopen_bead", target: "adj-001", reason: null, createdAt: new Date().toISOString() },
-      { behavior: "some", action: "failure_detected", target: "adj-002", reason: null, createdAt: new Date().toISOString() },
-    ]);
-
-    await behavior.act(makeCronEvent(), state, comm);
-
-    const retroArg = (memoryStore.insertRetrospective as ReturnType<typeof vi.fn>).mock.calls[0]![0];
-    expect(retroArg.beadsFailed).toBe(2);
-  });
-
   it("gathers corrections received count from memory store", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -174,7 +154,7 @@ describe("session-retrospective act()", () => {
 
   it("gathers agents used count from agent profiles with recent activity", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -193,7 +173,7 @@ describe("session-retrospective act()", () => {
 
   it("persists the retrospective via memoryStore.insertRetrospective", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -202,15 +182,14 @@ describe("session-retrospective act()", () => {
     expect(memoryStore.insertRetrospective).toHaveBeenCalledOnce();
     const retroArg = (memoryStore.insertRetrospective as ReturnType<typeof vi.fn>).mock.calls[0]![0];
     expect(retroArg).toHaveProperty("sessionDate");
-    expect(retroArg).toHaveProperty("beadsClosed");
-    expect(retroArg).toHaveProperty("beadsFailed");
+    expect(retroArg).toHaveProperty("tasksCompleted");
     expect(retroArg).toHaveProperty("correctionsReceived");
     expect(retroArg).toHaveProperty("agentsUsed");
   });
 
   it("logs decision after successful retrospective", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -227,12 +206,11 @@ describe("session-retrospective act()", () => {
 
   it("handles errors gracefully without throwing", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
-    // Make getRecentDecisions throw
-    state.getRecentDecisions.mockImplementation(() => {
+    state.getAllAgentProfiles.mockImplementation(() => {
       throw new Error("Database error");
     });
 
@@ -243,7 +221,7 @@ describe("session-retrospective act()", () => {
 
   it("sets sessionDate to today's date in YYYY-MM-DD format", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -259,30 +237,9 @@ describe("session-retrospective analysis (adj-053.3.2)", () => {
     vi.clearAllMocks();
   });
 
-  it("generates went_well as JSON array of strings when beads were closed", async () => {
-    const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
-    const state = createMockState();
-    const comm = createMockComm();
-
-    state.getRecentDecisions.mockReturnValue([
-      { behavior: "work-assigner", action: "close_bead", target: "adj-001", reason: null, createdAt: new Date().toISOString() },
-      { behavior: "work-assigner", action: "close_bead", target: "adj-002", reason: null, createdAt: new Date().toISOString() },
-      { behavior: "work-assigner", action: "close_bead", target: "adj-003", reason: null, createdAt: new Date().toISOString() },
-    ]);
-
-    await behavior.act(makeCronEvent(), state, comm);
-
-    const retroArg = (memoryStore.insertRetrospective as ReturnType<typeof vi.fn>).mock.calls[0]![0];
-    expect(retroArg.wentWell).toBeDefined();
-    const wentWell = JSON.parse(retroArg.wentWell) as string[];
-    expect(Array.isArray(wentWell)).toBe(true);
-    expect(wentWell.some((s: string) => s.includes("3") && s.toLowerCase().includes("bead"))).toBe(true);
-  });
-
   it("generates went_well with zero corrections note", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -298,7 +255,7 @@ describe("session-retrospective analysis (adj-053.3.2)", () => {
 
   it("generates went_wrong when corrections were received", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -316,27 +273,9 @@ describe("session-retrospective analysis (adj-053.3.2)", () => {
     expect(wentWrong.some((s: string) => s.includes("2") && s.toLowerCase().includes("correction"))).toBe(true);
   });
 
-  it("generates went_wrong when beads failed", async () => {
-    const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
-    const state = createMockState();
-    const comm = createMockComm();
-
-    state.getRecentDecisions.mockReturnValue([
-      { behavior: "some", action: "reopen_bead", target: "adj-001", reason: null, createdAt: new Date().toISOString() },
-      { behavior: "some", action: "failure_detected", target: "adj-002", reason: null, createdAt: new Date().toISOString() },
-    ]);
-
-    await behavior.act(makeCronEvent(), state, comm);
-
-    const retroArg = (memoryStore.insertRetrospective as ReturnType<typeof vi.fn>).mock.calls[0]![0];
-    const wentWrong = JSON.parse(retroArg.wentWrong) as string[];
-    expect(wentWrong.some((s: string) => s.toLowerCase().includes("fail") || s.toLowerCase().includes("reopen"))).toBe(true);
-  });
-
   it("generates went_wrong when agents go stale", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -357,7 +296,7 @@ describe("session-retrospective analysis (adj-053.3.2)", () => {
 
   it("generates action_items from went_wrong and unresolved corrections", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -376,13 +315,9 @@ describe("session-retrospective analysis (adj-053.3.2)", () => {
 
   it("sends formatted markdown summary to user via comm.sendImportant", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
-
-    state.getRecentDecisions.mockReturnValue([
-      { behavior: "work-assigner", action: "close_bead", target: "adj-001", reason: null, createdAt: new Date().toISOString() },
-    ]);
 
     await behavior.act(makeCronEvent(), state, comm);
 
@@ -394,7 +329,7 @@ describe("session-retrospective analysis (adj-053.3.2)", () => {
 
   it("updates state.setMeta with last_retro_at timestamp", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -408,7 +343,7 @@ describe("session-retrospective analysis (adj-053.3.2)", () => {
 
   it("includes all active agents in went_well when all are active", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -427,13 +362,12 @@ describe("session-retrospective analysis (adj-053.3.2)", () => {
 
   it("produces empty went_wrong array when everything is fine", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
-    // No corrections, no failures, no stale agents
+    // No corrections, no stale agents
     (memoryStore.getUnresolvedCorrections as ReturnType<typeof vi.fn>).mockReturnValue([]);
-    state.getRecentDecisions.mockReturnValue([]);
     state.getAllAgentProfiles.mockReturnValue([]);
 
     await behavior.act(makeCronEvent(), state, comm);
@@ -451,7 +385,7 @@ describe("session-retrospective went_well/went_wrong/action_items populated (adj
 
   it("should never persist a retrospective with null went_well/went_wrong/action_items", async () => {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
+    const behavior = createSessionRetrospective(memoryStore, tasks);
     const state = createMockState();
     const comm = createMockComm();
 
@@ -473,81 +407,66 @@ describe("session-retrospective went_well/went_wrong/action_items populated (adj
   });
 });
 
-describe("session-retrospective date filtering (adj-q0ct)", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+describe("session-retrospective completed tasks", () => {
+  /** Complete a task at a given moment. */
+  function completeTask(title: string, at: string, parentId?: string): string {
+    clock = at;
+    const { task } = tasks.createTask({ projectId: "proj-1", title, parentId, status: "done" });
+    return task.id;
+  }
 
-  it("should only count decisions from today, not old decisions", async () => {
+  async function runRetro(lastRetroAt: string | null = null) {
     const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
     const state = createMockState();
     const comm = createMockComm();
+    state.getMeta.mockImplementation((key: string) => (key === "last_retro_at" ? lastRetroAt : null));
+    await createSessionRetrospective(memoryStore, tasks).act(makeCronEvent(), state, comm);
+    const retro = (memoryStore.insertRetrospective as ReturnType<typeof vi.fn>).mock.calls[0]![0] as {
+      tasksCompleted: number;
+      wentWell: string;
+    };
+    return { ...retro, message: comm.sendImportant.mock.calls[0]![0] as string };
+  }
 
-    const today = new Date().toISOString().split("T")[0];
-    const yesterday = new Date(Date.now() - 86400000).toISOString().split("T")[0];
+  it("counts only tasks completed today when there is no previous retrospective", async () => {
+    const today = new Date().toISOString().split("T")[0]!;
+    completeTask("Today", `${today}T00:00:01.000Z`);
+    completeTask("Yesterday", new Date(Date.parse(`${today}T00:00:00.000Z`) - 60_000).toISOString());
+    tasks.createTask({ projectId: "proj-1", title: "Still open" });
 
-    state.getRecentDecisions.mockReturnValue([
-      // Today's decisions
-      { behavior: "work-assigner", action: "close_bead", target: "adj-001", reason: null, createdAt: `${today}T10:00:00Z` },
-      // Yesterday's decisions - should be excluded
-      { behavior: "work-assigner", action: "close_bead", target: "adj-002", reason: null, createdAt: `${yesterday}T10:00:00Z` },
-      { behavior: "work-assigner", action: "close_bead", target: "adj-003", reason: null, createdAt: `${yesterday}T12:00:00Z` },
-    ]);
+    const retro = await runRetro();
 
-    await behavior.act(makeCronEvent(), state, comm);
-
-    const retroArg = (memoryStore.insertRetrospective as ReturnType<typeof vi.fn>).mock.calls[0]![0];
-    // Should only count the 1 decision from today, not the 2 from yesterday
-    expect(retroArg.beadsClosed).toBe(1);
+    expect(retro.tasksCompleted).toBe(1);
+    expect(JSON.parse(retro.wentWell)).toContain("Completed 1 task");
+    expect(retro.message).toContain("- Tasks completed: 1");
   });
 
-  it("should filter decisions since last retro when last_retro_at is set", async () => {
-    const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
-    const state = createMockState();
-    const comm = createMockComm();
+  it("counts tasks completed since the last retrospective when there is one", async () => {
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    completeTask("Before it", hoursAgo(13));
+    completeTask("After it", hoursAgo(11));
+    completeTask("Also after it", hoursAgo(1));
 
-    const today = new Date().toISOString().split("T")[0];
-    const lastRetroAt = new Date(Date.now() - 43200000).toISOString(); // 12 hours ago
+    const retro = await runRetro(hoursAgo(12));
 
-    state.getMeta.mockImplementation((key: string) => {
-      if (key === "last_retro_at") return lastRetroAt;
-      return null;
-    });
-
-    state.getRecentDecisions.mockReturnValue([
-      // After last retro (should be included)
-      { behavior: "work-assigner", action: "close_bead", target: "adj-001", reason: null, createdAt: new Date().toISOString() },
-      // Before last retro (should be excluded)
-      { behavior: "work-assigner", action: "close_bead", target: "adj-002", reason: null, createdAt: new Date(Date.now() - 86400000).toISOString() },
-    ]);
-
-    await behavior.act(makeCronEvent(), state, comm);
-
-    const retroArg = (memoryStore.insertRetrospective as ReturnType<typeof vi.fn>).mock.calls[0]![0];
-    expect(retroArg.beadsClosed).toBe(1);
+    expect(retro.tasksCompleted).toBe(2);
+    expect(JSON.parse(retro.wentWell)).toContain("Completed 2 tasks");
   });
 
-  it("should only count failures from the retro period", async () => {
-    const memoryStore = createMockMemoryStore();
-    const behavior = createSessionRetrospective(memoryStore);
-    const state = createMockState();
-    const comm = createMockComm();
+  it("counts a parent's subtasks but not the parent as well", async () => {
+    const now = new Date().toISOString();
+    clock = now;
+    const parent = tasks.createTask({ projectId: "proj-1", title: "Parent" }).task.id;
+    completeTask("First half", now, parent);
+    completeTask("Second half", now, parent);
+    tasks.updateTask(parent, { status: "done" });
 
-    const today = new Date().toISOString().split("T")[0];
-    const oldDate = new Date(Date.now() - 172800000).toISOString().split("T")[0]; // 2 days ago
+    expect((await runRetro()).tasksCompleted).toBe(2);
+  });
 
-    state.getRecentDecisions.mockReturnValue([
-      // Today's failure
-      { behavior: "some", action: "reopen_bead", target: "adj-001", reason: null, createdAt: `${today}T14:00:00Z` },
-      // Old failure - should be excluded
-      { behavior: "some", action: "failure_detected", target: "adj-002", reason: null, createdAt: `${oldDate}T14:00:00Z` },
-    ]);
-
-    await behavior.act(makeCronEvent(), state, comm);
-
-    const retroArg = (memoryStore.insertRetrospective as ReturnType<typeof vi.fn>).mock.calls[0]![0];
-    expect(retroArg.beadsFailed).toBe(1);
+  it("leaves completed work out of went_well when nothing was finished", async () => {
+    const retro = await runRetro();
+    expect(retro.tasksCompleted).toBe(0);
+    expect((JSON.parse(retro.wentWell) as string[]).some((item) => item.startsWith("Completed"))).toBe(false);
   });
 });

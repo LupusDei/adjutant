@@ -169,7 +169,7 @@ function buildAnalyzeReason(
   parts.push("");
   parts.push("VERIFY STATE (do not trust this prompt for data — check manually):");
   parts.push("1. Call get_auto_develop_status to see current phase, proposals, and cycle state.");
-  parts.push("2. Call list_beads to see open/in-progress work.");
+  parts.push(`2. Call list_tasks({ projectId: "${projectId}" }) to see open and in-progress work.`);
   parts.push("3. Call list_agents to see who is active and what they are doing.");
   parts.push("");
   parts.push("THEN DECIDE:");
@@ -503,14 +503,14 @@ function buildPlanReason(
   parts.push("VERIFY STATE FIRST:");
   parts.push("1. Call get_auto_develop_status to see accepted proposals.");
   parts.push("2. Call list_agents to check if planning agents are already active.");
-  parts.push("3. Call list_beads to see if epics/tasks have already been created for accepted proposals.");
+  parts.push(`3. Call list_tasks({ projectId: "${projectId}" }) to see if accepted proposals already have tasks.`);
   parts.push("4. If planners are still working → wait (you'll be nudged again when they finish).");
-  parts.push("5. If all accepted proposals have been planned (beads exist) → advance_auto_develop_phase to EXECUTE.");
+  parts.push("5. If every accepted proposal has a task with its steps as subtasks → advance_auto_develop_phase to EXECUTE.");
   parts.push("");
   parts.push("IF PLANNERS NEED SPAWNING:");
   parts.push("1. Use spawn_worker for each accepted proposal with instructions to:");
-  parts.push("   - Use /execute-proposal or /epic-planner skill.");
-  parts.push("   - Create specs, plans, tasks, and beads.");
+  parts.push("   - Read the proposal with get_proposal and work out how to build it.");
+  parts.push("   - Record the plan with create_task: one task for the proposal, one subtask per step.");
   parts.push("2. Report progress via set_status.");
 
   return parts.join("\n");
@@ -524,27 +524,26 @@ function buildExecuteReason(
   const parts: string[] = [];
   parts.push(`AUTO-DEVELOP EXECUTE — Project: "${projectName}" (${projectId})`);
   parts.push("");
-  parts.push("NUDGE: Execution phase — check if squads are working, done, or need spawning.");
+  parts.push("NUDGE: Execution phase — check if agents are working, done, or need spawning.");
   parts.push("");
   parts.push("VERIFY STATE FIRST:");
   parts.push("1. Call list_agents to see who is active, idle, or done.");
-  parts.push("2. Call list_beads to check open/in-progress tasks under the planned epics.");
+  parts.push(`2. Call list_tasks({ projectId: "${projectId}" }) to see which planned tasks are still open.`);
   parts.push("3. If agents are still working → wait (you'll be nudged again on status changes).");
-  parts.push("4. If agents are done/idle AND open beads remain → investigate (blocked? crashed?).");
-  parts.push("5. If all epic tasks are closed → advance_auto_develop_phase to VALIDATE.");
-  parts.push("   NOTE: QA sentinels may have created follow-on beads — check those too.");
+  parts.push("4. If agents are done/idle AND open tasks remain → investigate (blocked? crashed?).");
+  parts.push("5. If every planned task is done → advance_auto_develop_phase to VALIDATE.");
+  parts.push("   NOTE: QA sentinels may have filed follow-on tasks — check those too.");
   parts.push("");
   parts.push("PARALLEL EXECUTION — DEPENDENCY ANALYSIS:");
-  parts.push("1. Call list_beads to identify all planned epics for this cycle.");
-  parts.push("2. For each pair of epics, check if they share dependency chains.");
-  parts.push("3. INDEPENDENT epics (no shared dependency chains) → assign to DIFFERENT agents via separate spawn_worker calls.");
-  parts.push("4. Dependent epics → assign to the SAME agent sequentially.");
-  parts.push("5. Monitor ALL parallel agents — only advance to VALIDATE when ALL agents are done.");
-  parts.push("6. If one agent fails/blocks, others continue — handle the blocked one separately.");
+  parts.push("1. Compare the planned tasks: which need each other's results or touch the same code?");
+  parts.push("2. INDEPENDENT tasks → assign to DIFFERENT agents via separate spawn_worker calls.");
+  parts.push("3. Dependent tasks → assign to the SAME agent sequentially.");
+  parts.push("4. Monitor ALL parallel agents — only advance to VALIDATE when ALL agents are done.");
+  parts.push("5. If one agent fails/blocks, others continue — handle the blocked one separately.");
   parts.push("");
-  parts.push("IF SQUADS NEED SPAWNING:");
-  parts.push("1. Use spawn_worker to create squad leaders for each planned epic.");
-  parts.push("   Include: epic bead ID, project path, /squad-execute skill instructions.");
+  parts.push("IF AGENTS NEED SPAWNING:");
+  parts.push("1. Use spawn_worker for each planned task.");
+  parts.push("   Include: the task ID, the project path, and to call complete_task on each subtask as it lands.");
   parts.push("2. Report progress via set_status.");
 
   return parts.join("\n");
@@ -553,9 +552,9 @@ function buildExecuteReason(
 /**
  * QA Sentinel spawn prompt template.
  *
- * The coordinator fills in {{acceptance_criteria}} and {{epic_id}} before
+ * The coordinator fills in {{acceptance_criteria}} and {{task_id}} before
  * passing this to spawn_worker. The sentinel verifies each criterion,
- * files bug beads for failures, and reports findings.
+ * files a task for each failure, and reports findings.
  */
 export const QA_SENTINEL_PROMPT_TEMPLATE = `\
 === QA SENTINEL — VALIDATION PASS ===
@@ -563,8 +562,8 @@ export const QA_SENTINEL_PROMPT_TEMPLATE = `\
 You are a QA Sentinel. Your job is to validate that the implemented feature
 meets ALL acceptance criteria and works end-to-end as a user would experience it.
 
-## Epic Under Test
-{{epic_id}}
+## Task Under Test
+{{task_id}}
 
 ## Acceptance Criteria to Verify
 {{acceptance_criteria}}
@@ -586,17 +585,17 @@ meets ALL acceptance criteria and works end-to-end as a user would experience it
 
 4. **Run tests**: Execute \`npm test\` and \`npm run build\` to confirm CI-level checks pass.
 
-5. **File bugs for failures**:
-   - For each failed criterion or integration gap, create a bug bead:
-     \`bd create --id={{epic_id}}.N.M.P --title="Bug: <description>" --type=bug --priority=1\`
-   - Use priority=1 for blocking issues, priority=2 for non-blocking issues.
-   - Include reproduction steps in the bug description.
+5. **File a task for each failure**:
+   - For each failed criterion or integration gap, add a subtask to the task under test:
+     \`create_task({ title: "Fix: <what is broken>", parentId: "{{task_id}}", priority: "high" })\`
+   - Use priority "high" for blocking issues, "normal" for the rest.
+   - Put reproduction steps in the description.
 
 6. **Report findings**:
    - Use send_message to report your findings to the coordinator.
-   - Summarize: total criteria checked, passed, failed, bugs filed.
+   - Summarize: total criteria checked, passed, failed, tasks filed.
    - If all criteria pass and no integration gaps found, state: "VALIDATION PASSED".
-   - If any criterion fails, state: "VALIDATION FAILED — N bugs filed".
+   - If any criterion fails, state: "VALIDATION FAILED — N tasks filed".
 
 7. **Set status**: Use set_status({ status: "done" }) when finished.
 `;
@@ -613,14 +612,14 @@ function buildValidateReason(
   parts.push("");
   parts.push("VERIFY STATE FIRST:");
   parts.push("1. Call list_agents to see if QA/review agents are active.");
-  parts.push("2. Call list_beads to check if any bug beads were created by QA.");
+  parts.push(`2. Call list_tasks({ projectId: "${projectId}" }) to see what QA filed.`);
   parts.push("3. Call get_auto_develop_status to see cycle stats.");
   parts.push("4. If QA agents are still working → wait (you'll be nudged again).");
-  parts.push("5. If QA found bugs (open P0/P1 bug beads under the epic) → advance_auto_develop_phase back to EXECUTE.");
-  parts.push("6. If QA passed (no open P0/P1 bugs) → advance_auto_develop_phase to ANALYZE (starts new cycle).");
+  parts.push("5. If QA filed high-priority tasks → spawn_worker to fix them, then validate again.");
+  parts.push("6. If QA passed (no open high-priority tasks) → advance_auto_develop_phase to ANALYZE (starts new cycle).");
   parts.push("");
   parts.push("BEFORE SPAWNING QA — LOOK UP ACCEPTANCE CRITERIA:");
-  parts.push("1. Find the epic being validated (the accepted proposal that was just executed).");
+  parts.push("1. Find the task being validated (the accepted proposal that was just executed).");
   parts.push("2. Read the proposal description or the spec.md in the specs/ directory for acceptance criteria.");
   parts.push("3. Extract a concrete checklist of acceptance criteria to pass to the QA Sentinel.");
   parts.push("4. If no explicit criteria exist, derive them from the proposal title and description.");
@@ -629,7 +628,7 @@ function buildValidateReason(
   parts.push("1. Use spawn_worker to create a QA Sentinel agent.");
   parts.push("2. Use the QA_SENTINEL_PROMPT_TEMPLATE (exported from auto-develop-loop.ts) as the base prompt.");
   parts.push("3. Replace {{acceptance_criteria}} with the checklist you extracted above.");
-  parts.push("4. Replace {{epic_id}} with the epic bead ID under validation.");
+  parts.push("4. Replace {{task_id}} with the ID of the task under validation.");
   parts.push("5. Instruct the QA Sentinel to verify EACH criterion, not just 'check tests pass'.");
   parts.push("");
   parts.push("CHECK FOR INTEGRATION GAPS:");
@@ -644,16 +643,13 @@ function buildValidateReason(
   parts.push("- If the feature involves UI, QA should verify the UI renders and behaves correctly.");
   parts.push("");
   parts.push("AFTER QA COMPLETES:");
-  parts.push("- Check for open P0/P1 bug beads under the epic.");
-  parts.push("- advance_auto_develop_phase will BLOCK if P0/P1 bugs remain open.");
-  parts.push("- Fix bugs first (loop back to EXECUTE), then re-validate.");
-  parts.push("- Announce cycle completion only when validation passes with no open critical bugs.");
+  parts.push("- advance_auto_develop_phase will BLOCK while the project has open high-priority tasks.");
+  parts.push("- Get those fixed first, then re-validate.");
+  parts.push("- Announce cycle completion only when validation passes with none left open.");
   parts.push("");
   parts.push("MARK PROPOSAL AS COMPLETED:");
   parts.push("- After QA passes, mark the source proposal as completed via the proposals API.");
-  parts.push("- Call update_proposal_status or equivalent to set status to 'completed'.");
-  parts.push("- This emits proposal:completed for timeline visibility.");
-  parts.push("- Do NOT rely on automated bead:closed listeners — agents use bd CLI which bypasses EventBus.");
+  parts.push('- PATCH /api/proposals/<proposal id> with { "status": "completed" }.');
 
   return parts.join("\n");
 }
@@ -918,21 +914,21 @@ export function createAutoDevelopLoop(
           continue;
         }
 
-        // Concurrency control: limit epics in execution (adj-122.10.5)
+        // Concurrency control: limit proposals in execution (adj-122.10.5)
         if (currentPhase === "execute") {
           const projectFilter = { project: project.id };
           const acceptedCount = proposalStore.getProposals({ status: "accepted", ...projectFilter }).length;
-          if (acceptedCount >= AUTO_DEVELOP_LIMITS.maxEpicsInExecution) {
+          if (acceptedCount >= AUTO_DEVELOP_LIMITS.maxProposalsInExecution) {
             const checkId = stimulusEngine.scheduleCheck(
               BACKPRESSURE_DELAY_MS,
-              `Epic execution cap reached (${acceptedCount}>=${AUTO_DEVELOP_LIMITS.maxEpicsInExecution}) — Project: "${project.name}" (${project.id})`,
+              `Proposal execution cap reached (${acceptedCount}>=${AUTO_DEVELOP_LIMITS.maxProposalsInExecution}) — Project: "${project.name}" (${project.id})`,
             );
             state.setMeta(debounceKey(project.id), checkId);
             state.logDecision({
               behavior: "auto-develop-loop",
-              action: "epic_cap_pause",
+              action: "proposal_cap_pause",
               target: project.id,
-              reason: `Epic execution cap reached (${acceptedCount} >= ${AUTO_DEVELOP_LIMITS.maxEpicsInExecution})`,
+              reason: `Proposal execution cap reached (${acceptedCount} >= ${AUTO_DEVELOP_LIMITS.maxProposalsInExecution})`,
             });
             continue;
           }

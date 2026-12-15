@@ -8,13 +8,11 @@
  * - GET    /api/projects/:id/files      - List directory contents within a project
  * - GET    /api/projects/:id/files/read - Read a file's content within a project
  * - GET    /api/projects/:id          - Get single project
- * - GET    /api/projects/:id/overview - Get project overview (beads, epics, agents)
- * - GET    /api/projects/:id/health   - Check project health (path, git, beads)
+ * - GET    /api/projects/:id/health   - Check project health (path, git)
  * - GET    /api/projects/:id/style-guide - Get the project's brand-color style guide
  * - PUT    /api/projects/:id/style-guide - Set/clear the project's brand-color style guide
- * - POST   /api/projects/:id/activate - Activate a project
  * - PATCH  /api/projects/:id          - Update project settings (autoDevelop, visionContext)
- * - DELETE /api/projects/:id          - Delete project registration (not files)
+ * - DELETE /api/projects/:id          - Delete project registration and its tasks (not files)
  */
 
 import { Router } from "express";
@@ -33,20 +31,13 @@ import {
   setProjectStyleGuide,
 } from "../services/projects-service.js";
 import { listDirectory, readFile } from "../services/files-service.js";
-import {
-  getProjectOverview,
-  computeEpicProgress,
-  getRecentlyCompletedEpics,
-} from "../services/beads/index.js";
-import type { EpicProgress } from "../services/beads/index.js";
-import { getAgents } from "../services/agents-service.js";
-import type { MessageStore } from "../services/message-store.js";
 import { success, error as errorResponse, badRequest, notFound, internalError } from "../utils/responses.js";
 import { UpdateProjectAutoDevelopSchema } from "../types/auto-develop.js";
 import { getEventBus } from "../services/event-bus.js";
 import { buildAutoDevelopStatus } from "../services/auto-develop-status.js";
 import type { ProposalStore } from "../services/proposal-store.js";
 import type { AutoDevelopStore } from "../services/auto-develop-store.js";
+import type { TaskService } from "../services/task-service.js";
 
 /**
  * Zod schema for file listing query params.
@@ -88,11 +79,17 @@ const setStyleGuideSchema = z.object({
   secondary: z.string().nullable().optional(),
 });
 
-/**
- * Create a projects router bound to the given MessageStore.
- * The overview endpoint needs the store for unread counts.
- */
-export function createProjectsRouter(store: MessageStore, proposalStore?: ProposalStore, autoDevelopStore?: AutoDevelopStore): Router {
+export interface ProjectsRouterDeps {
+  /** Back `GET /:id/auto-develop`; without them it reports the project's flags only. */
+  proposalStore?: ProposalStore | undefined;
+  autoDevelopStore?: AutoDevelopStore | undefined;
+  /** Removes a deleted project's tasks, which nothing could reach any more. */
+  taskService?: Pick<TaskService, "deleteProjectTasks"> | undefined;
+}
+
+/** Create the projects router. */
+export function createProjectsRouter(deps: ProjectsRouterDeps = {}): Router {
+  const { proposalStore, autoDevelopStore, taskService } = deps;
   const router = Router();
 
   /**
@@ -280,86 +277,6 @@ export function createProjectsRouter(store: MessageStore, proposalStore?: Propos
   });
 
   /**
-   * GET /api/projects/:id/overview
-   * Get aggregated project overview: beads, epics, agents.
-   */
-  router.get("/:id/overview", async (req, res) => {
-    try {
-      const { id } = req.params;
-      const projectResult = getProject(id);
-
-      if (!projectResult.success || !projectResult.data) {
-        if (projectResult.error?.code === "NOT_FOUND") {
-          return res.status(404).json(notFound("Project", id));
-        }
-        return res.status(500).json(
-          internalError(projectResult.error?.message ?? "Failed to get project")
-        );
-      }
-
-      const project = projectResult.data;
-
-      // Fetch beads overview, epic progress, agents, unread counts, and unread summaries in parallel
-      const [beadsResult, epicResult, recentEpicsResult, agentsResult, unreadCounts, unreadSummaries] =
-        await Promise.all([
-          getProjectOverview(project.path),
-          computeEpicProgress(project.path),
-          getRecentlyCompletedEpics(project.path, 5),
-          getAgents(),
-          Promise.resolve(store.getUnreadCounts()),
-          Promise.resolve(store.getUnreadSummaries(8)),
-        ]);
-
-      // Build unread count map: agentId -> count
-      const unreadMap = new Map<string, number>();
-      for (const uc of unreadCounts) {
-        unreadMap.set(uc.agentId, uc.count);
-      }
-
-      // Transform agents to overview format
-      const agents = (agentsResult.success && agentsResult.data)
-        ? agentsResult.data.map((a) => ({
-            id: a.id,
-            name: a.name,
-            status: a.status,
-            currentBead: a.currentTask ?? null,
-            unreadCount: unreadMap.get(a.id) ?? unreadMap.get(a.name) ?? 0,
-            sessionId: a.sessionId ?? null,
-          }))
-        : [];
-
-      const inProgressEpics: EpicProgress[] =
-        (epicResult.success && epicResult.data) ? epicResult.data : [];
-
-      const recentlyCompletedEpics: EpicProgress[] =
-        (recentEpicsResult.success && recentEpicsResult.data) ? recentEpicsResult.data : [];
-
-      return res.json(success({
-        project: {
-          id: project.id,
-          name: project.name,
-          path: project.path,
-        },
-        beads: beadsResult.success && beadsResult.data
-          ? beadsResult.data
-          : { open: [], inProgress: [], recentlyClosed: [] },
-        epics: {
-          inProgress: inProgressEpics,
-          recentlyCompleted: recentlyCompletedEpics,
-        },
-        agents,
-        unreadMessages: unreadSummaries,
-      }));
-    } catch (err) {
-      return res.status(500).json(
-        internalError(
-          err instanceof Error ? err.message : "Failed to get project overview"
-        )
-      );
-    }
-  });
-
-  /**
    * POST /api/projects
    * Create a new project.
    */
@@ -398,7 +315,7 @@ export function createProjectsRouter(store: MessageStore, proposalStore?: Propos
 
   /**
    * POST /api/projects/discover
-   * Scan the project root for git repos and beads repos and auto-register them.
+   * Scan the project root for git repos and auto-register them.
    * Accepts optional { maxDepth: number } in body (default 1, max 3).
    */
   router.post("/discover", (req, res) => {
@@ -424,7 +341,7 @@ export function createProjectsRouter(store: MessageStore, proposalStore?: Propos
 
   /**
    * GET /api/projects/:id/health
-   * Check health of a registered project (path exists, git valid, beads present).
+   * Check health of a registered project (path exists, git valid).
    */
   router.get("/:id/health", (req, res) => {
     const { id } = req.params;
@@ -507,7 +424,7 @@ export function createProjectsRouter(store: MessageStore, proposalStore?: Propos
 
   /**
    * DELETE /api/projects/:id
-   * Remove project registration. Does NOT delete files on disk.
+   * Remove the project registration and its tasks. Does NOT delete files on disk.
    */
   router.delete("/:id", (req, res) => {
     const { id } = req.params;
@@ -522,7 +439,8 @@ export function createProjectsRouter(store: MessageStore, proposalStore?: Propos
       );
     }
 
-    return res.json(success(result.data));
+    const tasksDeleted = taskService?.deleteProjectTasks(id) ?? 0;
+    return res.json(success({ ...result.data, tasksDeleted }));
   });
 
   return router;

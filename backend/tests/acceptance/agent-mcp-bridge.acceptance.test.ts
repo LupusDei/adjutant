@@ -82,33 +82,6 @@ describe("Acceptance: Agent MCP Bridge", () => {
 
   });
 
-  describe("US3 - Agent Bead Operations via MCP (P2)", () => {
-    it.skip("should create a bead in Dolt database and the dashboard kanban updates.", () => {
-      // AUTO-GENERATED
-      // Requires agent simulation — not API-testable
-      // Given an agent connected to MCP
-      // When it calls `create_bead(title: "...", type: "task")`
-      // Then a bead is created in the Dolt database and the dashboard Kanban updates.
-    });
-
-    it.skip("should bead status changes and the dashboard reflects it in real-time.", () => {
-      // AUTO-GENERATED
-      // Requires agent simulation — not API-testable
-      // Given an open bead
-      // When an agent calls `update_bead(id: "adj-009.3.1", status: "in_progress")`
-      // Then the bead status changes and the dashboard reflects it in real-time.
-    });
-
-    it.skip("should bead closes and parent epic progress updates.", () => {
-      // AUTO-GENERATED
-      // Requires agent simulation — not API-testable
-      // Given a completed task
-      // When an agent calls `close_bead(id: "adj-009.3.1", reason: "Tests passing")`
-      // Then the bead closes and parent epic progress updates.
-    });
-
-  });
-
   describe("US4 - Dashboard Queries for Agents (P2)", () => {
     it.skip("should receive data for all 3 agents with name, status, current task, and...", () => {
       // AUTO-GENERATED
@@ -116,22 +89,6 @@ describe("Acceptance: Agent MCP Bridge", () => {
       // Given 3 agents running
       // When agent A calls `list_agents()`
       // Then it receives data for all 3 agents with name, status, current task, and session info.
-    });
-
-    it.skip("should receive the filtered bead list with ids, titles, and assignees.", () => {
-      // AUTO-GENERATED
-      // Requires agent simulation — not API-testable
-      // Given open beads in the project
-      // When an agent calls `list_beads(status: "open", type: "task")`
-      // Then it receives the filtered bead list with IDs, titles, and assignees.
-    });
-
-    it.skip("should receive a summary with open bead count, active agents, recent activity.", () => {
-      // AUTO-GENERATED
-      // Requires agent simulation — not API-testable
-      // Given an agent that needs context
-      // When it calls `get_project_state()`
-      // Then it receives a summary with open bead count, active agents, recent activity.
     });
 
   });

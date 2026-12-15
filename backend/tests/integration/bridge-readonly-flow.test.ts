@@ -10,14 +10,15 @@
  *   POST /api/bridge/session            → managed session create → one-shot creds (no secret)
  *   POST /api/bridge/tool get_project_state → AUTHORITATIVE structured shape (grounding source
  *                                              of truth: project-scoped vs fleet-wide split)
- *   POST /api/bridge/tool create_bead   → whitelist reject (403, fail-closed)
+ *   POST /api/bridge/tool create_task   → whitelist reject (403, fail-closed)
  *   POST /api/bridge/session (ceiling)  → structured 429, NO Runway session created
  *
  * The LIVE avatar render/audio smoke stays MANUAL (documented in
  * specs/060-the-bridge-voice-coordinator/research.md) — this test never calls Runway.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import Database from "better-sqlite3";
 import express from "express";
 import request from "supertest";
 
@@ -50,13 +51,6 @@ vi.mock("../../src/services/projects-service.js", () => ({
   getProject: (...args: unknown[]) => mockGetProject(...args),
 }));
 
-const mockExecBd = vi.fn();
-const mockResolveBeadsDir = vi.fn();
-vi.mock("../../src/services/bd-client.js", () => ({
-  execBd: (...args: unknown[]) => mockExecBd(...args),
-  resolveBeadsDir: (...args: unknown[]) => mockResolveBeadsDir(...args),
-}));
-
 const mockGetAgents = vi.fn();
 vi.mock("../../src/services/agents-service.js", () => ({
   getAgents: (...args: unknown[]) => mockGetAgents(...args),
@@ -75,6 +69,9 @@ import {
 } from "../../src/services/bridge-session-broker.js";
 import { BridgeCostGuard, computeSessionMeter } from "../../src/services/bridge-cost-guard.js";
 import { createBridgeToolBridge, type BridgeToolDeps } from "../../src/services/bridge-tool-bridge.js";
+import { runMigrations } from "../../src/services/database.js";
+import { createTaskService, type TaskService } from "../../src/services/task-service.js";
+import { createTaskStore } from "../../src/services/task-store.js";
 import type { ProposalStore } from "../../src/services/proposal-store.js";
 import type { RealtimeSessionRow } from "../../src/services/runway-client.js";
 
@@ -94,41 +91,6 @@ const PROJECT = {
   autoDevelopProductOwner: null,
 };
 
-// Real `bd list --json` shape — 1 open + 1 closed ⇒ openBeads = 1 (project-scoped).
-const REAL_BD_LIST_OUTPUT = [
-  {
-    id: "adj-202.3",
-    title: "Phase 1: Fleet Briefing MVP",
-    description: "Read-only briefing flow.",
-    status: "open",
-    priority: 1,
-    issue_type: "epic",
-    owner: "lupusdei108@gmail.com",
-    created_at: "2026-06-27T14:10:19Z",
-    updated_at: "2026-06-27T14:10:19Z",
-    dependencies: [],
-    dependency_count: 0,
-    dependent_count: 1,
-    comment_count: 0,
-  },
-  {
-    id: "adj-202.3.5",
-    title: "routes/bridge.ts (TDD)",
-    description: "Bridge HTTP surface.",
-    status: "closed",
-    priority: 1,
-    issue_type: "task",
-    owner: "lupusdei108@gmail.com",
-    created_at: "2026-06-27T14:10:30Z",
-    updated_at: "2026-06-27T18:00:00Z",
-    closed_at: "2026-06-27T18:00:00Z",
-    dependencies: [],
-    dependency_count: 0,
-    dependent_count: 1,
-    comment_count: 0,
-  },
-];
-
 // Real READY session row (sessionKey "stk_…" appears only once READY).
 const READY_ROW: RealtimeSessionRow = {
   id: "sess-int-1",
@@ -137,7 +99,10 @@ const READY_ROW: RealtimeSessionRow = {
   sessionKey: "stk_integration",
 };
 
-/** Minimal tool-bridge deps; only messageStore is touched by get_project_state. */
+let db: Database.Database;
+let tasks: TaskService;
+
+/** Minimal tool-bridge deps; get_project_state reads messageStore and tasks. */
 function makeToolDeps(): BridgeToolDeps {
   return {
     messageStore: {
@@ -147,6 +112,7 @@ function makeToolDeps(): BridgeToolDeps {
     proposalStore: {} as ProposalStore,
     autoDevelopStore: undefined,
     questionService: { listQuestions: vi.fn().mockReturnValue([]) },
+    tasks,
   };
 }
 
@@ -170,13 +136,21 @@ function mountApp(broker: BridgeSessionBroker) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockResolveBeadsDir.mockReturnValue("/Users/x/code/adjutant/.beads");
+  db = new Database(":memory:");
+  runMigrations(db);
+  tasks = createTaskService({ taskStore: createTaskStore(db), wsBroadcast: vi.fn() });
+  tasks.createTask({ projectId: PROJECT_ID, title: "Read-only briefing flow" });
+  tasks.createTask({ projectId: PROJECT_ID, title: "Bridge HTTP surface", status: "done" });
+  tasks.createTask({ projectId: "other-uuid", title: "Another project's work" });
   mockGetProject.mockReturnValue({ success: true, data: PROJECT });
-  mockExecBd.mockResolvedValue({ success: true, exitCode: 0, data: REAL_BD_LIST_OUTPUT });
   mockGetConnectedAgents.mockReturnValue([
     { agentId: "adjutant/Raynor", sessionId: "s1", connectedAt: new Date(), projectContext: { projectId: PROJECT_ID } },
     { agentId: "other/Kerrigan", sessionId: "s2", connectedAt: new Date(), projectContext: { projectId: "other-uuid" } },
   ]);
+});
+
+afterEach(() => {
+  db.close();
 });
 
 describe("Bridge read-only flow (integration, in-process)", () => {
@@ -219,7 +193,7 @@ describe("Bridge read-only flow (integration, in-process)", () => {
     const data = toolRes.body.data.data;
     // Grounding contract: project-scoped vs fleet-wide are explicitly separated.
     expect(data.projectId).toBe(PROJECT_ID);
-    expect(data.project).toEqual({ connectedAgents: 1, openBeads: 1 });
+    expect(data.project).toEqual({ connectedAgents: 1, openTasks: 1 });
     expect(data.fleet.recentMessages).toBe(3);
     expect(data.fleet.unreadCounts).toHaveLength(1);
     // No flat fleet-wide field leaks at the top level.
@@ -240,13 +214,13 @@ describe("Bridge read-only flow (integration, in-process)", () => {
     const res = await request(app)
       .post("/api/bridge/tool")
       .set("Authorization", `Bearer ${FLOW_TEST_KEY}`)
-      .send({ tool: "create_bead", projectId: PROJECT_ID });
+      .send({ tool: "create_task", projectId: PROJECT_ID, args: { title: "Sneaky" } });
 
     expect(res.status).toBe(403);
     expect(res.body.success).toBe(false);
     expect(res.body.error.code).toBe("TOOL_NOT_ALLOWED");
     // Fail-closed: a write tool never reaches the service layer.
-    expect(mockExecBd).not.toHaveBeenCalled();
+    expect(tasks.listTasks({ projectId: PROJECT_ID, status: "all" })).toHaveLength(2);
   });
 
   it("returns a structured 429 and creates NO Runway session when the daily ceiling is tripped", async () => {

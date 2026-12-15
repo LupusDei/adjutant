@@ -43,13 +43,13 @@ describe("Deduplication + Confidence Scoring (adj-053.2.3)", () => {
     it("should match learnings with overlapping content terms", () => {
       store.insertLearning({
         category: "operational",
-        topic: "bead-workflow",
-        content: "Always assign yourself to a bead before starting work on it",
+        topic: "task-workflow",
+        content: "Always assign yourself to a task before starting work on it",
         sourceType: "user_correction",
       });
 
       // Use a contiguous phrase from the content (FTS5 phrase match after sanitization)
-      const similar = store.findSimilarLearnings("bead-workflow", "assign yourself");
+      const similar = store.findSimilarLearnings("task-workflow", "assign yourself");
       expect(similar.length).toBeGreaterThan(0);
     });
 
@@ -103,7 +103,7 @@ describe("Deduplication + Confidence Scoring (adj-053.2.3)", () => {
     it("should require topic match for dedup", () => {
       store.insertLearning({
         category: "operational",
-        topic: "bead-workflow",
+        topic: "task-workflow",
         content: "Always commit after completing a task",
         sourceType: "user_correction",
       });

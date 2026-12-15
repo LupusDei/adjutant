@@ -42,7 +42,7 @@ interface AgentQuestionRow {
   answer_body: string | null;
   chosen_option: string | null;
   answered_by: string | null;
-  bead_id: string | null;
+  task_id: string | null;
   conversation_id: string | null;
   created_at: string;
   answered_at: string | null;
@@ -73,7 +73,7 @@ function rowToQuestion(row: AgentQuestionRow): AgentQuestion {
     answerBody: row.answer_body ?? undefined,
     chosenOption: row.chosen_option ?? undefined,
     answeredBy: row.answered_by ?? undefined,
-    beadId: row.bead_id ?? undefined,
+    taskId: row.task_id ?? undefined,
     conversationId: row.conversation_id ?? undefined,
     createdAt: row.created_at,
     answeredAt: row.answered_at ?? undefined,
@@ -175,7 +175,7 @@ export function createQuestionStore(db: Database.Database): QuestionStore {
       db.prepare(`
         INSERT INTO agent_questions
           (id, project_id, agent_id, body, context, category, suggested_options,
-           urgency, status, bead_id, conversation_id, created_at, updated_at)
+           urgency, status, task_id, conversation_id, created_at, updated_at)
         VALUES
           (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)
       `).run(
@@ -187,7 +187,7 @@ export function createQuestionStore(db: Database.Database): QuestionStore {
         validated.category ?? null,
         suggestedOptionsJson,
         validated.urgency,
-        validated.beadId ?? null,
+        validated.taskId ?? null,
         validated.conversationId ?? null,
         now,
         now,

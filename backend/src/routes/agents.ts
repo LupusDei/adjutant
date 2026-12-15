@@ -33,7 +33,7 @@ function buildAgentIdentityPrompt(agentName: string, projectName: string): strin
   return [
     `## Your Role (Layer 3: Squad Leader)`,
     `You are ${agentName}, a Squad Leader spawned via the Adjutant dashboard.`,
-    `- Your name (for --assignee and set_status): ${agentName}`,
+    `- Your name (tasks assigned to you carry it): ${agentName}`,
     `- Your project: ${projectName}`,
     `- You report UP to the General (user) via MCP messages (send_message, set_status, announce)`,
     `- You may spawn DOWN native Claude Code teammates with isolation: "worktree" for parallel work`,
@@ -42,12 +42,12 @@ function buildAgentIdentityPrompt(agentName: string, projectName: string): strin
     `## On Startup`,
     `1. Call set_status({ status: "working", task: "Starting as ${agentName}: awaiting orders" })`,
     `2. Call read_messages({ agentId: "${agentName}", limit: 5 }) to check for pending instructions`,
-    `3. If you have assigned beads, run: bd update <id> --assignee=${agentName} --status=in_progress`,
+    `3. Call list_tasks({ assignee: "me" }) to see the tasks assigned to you`,
     ``,
     `## Task Tracking`,
-    `Use the \`bd\` CLI for ALL task tracking. Do NOT use TaskCreate or TaskUpdate.`,
-    `Before starting work: bd update <id> --assignee=${agentName} --status=in_progress`,
-    `After completing work: npm run build && npm test && git commit && bd close <id>`,
+    `Track work with the Adjutant task tools (list_tasks, get_task, create_task, update_task, complete_task).`,
+    `Before starting a task: update_task({ id: "T-12", status: "in_progress", assignee: "me" })`,
+    `When it is built, tested and committed: complete_task({ id: "T-12" })`,
   ].join("\n");
 }
 

@@ -51,7 +51,7 @@ describe("Acceptance: Persistent Self-Correcting Memory System", () => {
     it("should structured retro is written with accurate metrics and actionable insights", async () => {
       // AUTO-GENERATED
       // TODO: implement step definitions
-      // Given a day's work with N beads closed, M corrections
+      // Given a day's work with N tasks completed, M corrections
       // When the daily retrospective runs
       // Then a structured retro is written with accurate metrics and actionable insights
     });

@@ -100,7 +100,7 @@ export const ESCALATION_TIMEOUT_MS = 3_600_000;
 /** Auto-develop concurrency limits */
 export const AUTO_DEVELOP_LIMITS = {
   maxProposalsInReview: 3,
-  maxEpicsInExecution: 2,
+  maxProposalsInExecution: 2,
   proposalCooldownMs: 600_000, // 10 minutes
   heartbeatIntervalMs: 900_000, // 15 minutes
   escalationTimeoutMs: 86_400_000, // 24 hours
@@ -124,7 +124,6 @@ export interface AutoDevelopStatus {
     escalated: number;
     dismissed: number;
   };
-  epicsInExecution: number;
   cycleStats: {
     totalCycles: number;
     completedCycles: number;

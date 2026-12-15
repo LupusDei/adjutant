@@ -124,7 +124,6 @@ const TEST_PROJECT_CONTEXT = {
   projectId: "f1e8f895-0000-4000-8000-000000000000",
   projectName: "adjutant",
   projectPath: "/path/to/adjutant",
-  beadsDir: "/path/to/adjutant/.beads",
 };
 
 // =============================================================================
@@ -209,7 +208,6 @@ describe("get_project_style MCP tool (adj-201.3.1)", () => {
       projectId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
       projectName: "bloomfolio",
       projectPath: "/p/bloom",
-      beadsDir: "/p/bloom/.beads",
     };
     const store = createMockStore();
     mockGetProjectContextBySession.mockReturnValue(TEST_PROJECT_CONTEXT);

@@ -141,39 +141,39 @@ describe("StimulusEngine", () => {
 
   describe("registerWatch", () => {
     it("returns a watch ID", () => {
-      const id = engine.registerWatch("bead:closed");
+      const id = engine.registerWatch("task:completed");
       expect(typeof id).toBe("string");
     });
 
     it("fires wake on matching event via triggerWatch", () => {
-      engine.registerWatch("bead:closed", undefined, undefined, "Wait for bead close");
-      engine.triggerWatch("bead:closed", { id: "adj-100" });
+      engine.registerWatch("task:completed", undefined, undefined, "Wait for the task");
+      engine.triggerWatch("task:completed", { id: "T-100" });
 
       expect(wakeSpy).toHaveBeenCalledOnce();
       const reason: WakeReason = wakeSpy.mock.calls[0]![0];
       expect(reason.type).toBe("watch");
-      expect(reason.reason).toBe("Wait for bead close");
+      expect(reason.reason).toBe("Wait for the task");
     });
 
     it("does not fire on non-matching event", () => {
-      engine.registerWatch("bead:closed");
+      engine.registerWatch("task:completed");
       engine.triggerWatch("build:passed", { agentId: "w1" });
       expect(wakeSpy).not.toHaveBeenCalled();
     });
 
     it("applies filter when provided", () => {
-      engine.registerWatch("bead:closed", { id: "adj-100" });
+      engine.registerWatch("task:completed", { id: "T-100" });
       // Non-matching filter
-      engine.triggerWatch("bead:closed", { id: "adj-200" });
+      engine.triggerWatch("task:completed", { id: "T-200" });
       expect(wakeSpy).not.toHaveBeenCalled();
 
       // Matching filter
-      engine.triggerWatch("bead:closed", { id: "adj-100" });
+      engine.triggerWatch("task:completed", { id: "T-100" });
       expect(wakeSpy).toHaveBeenCalledOnce();
     });
 
     it("times out after specified duration", () => {
-      engine.registerWatch("bead:closed", undefined, 60_000, "Watch with timeout");
+      engine.registerWatch("task:completed", undefined, 60_000, "Watch with timeout");
       vi.advanceTimersByTime(60_000);
       expect(wakeSpy).toHaveBeenCalledOnce();
       const reason: WakeReason = wakeSpy.mock.calls[0]![0];
@@ -181,19 +181,19 @@ describe("StimulusEngine", () => {
     });
 
     it("can be cancelled", () => {
-      const id = engine.registerWatch("bead:closed", undefined, 60_000, "test");
+      const id = engine.registerWatch("task:completed", undefined, 60_000, "test");
       engine.cancelWatch(id);
       vi.advanceTimersByTime(60_000);
       expect(wakeSpy).not.toHaveBeenCalled();
     });
 
     it("is removed after it fires", () => {
-      engine.registerWatch("bead:closed");
-      engine.triggerWatch("bead:closed", {});
+      engine.registerWatch("task:completed");
+      engine.triggerWatch("task:completed", {});
       expect(wakeSpy).toHaveBeenCalledTimes(1);
 
       // Second trigger should not fire again
-      engine.triggerWatch("bead:closed", {});
+      engine.triggerWatch("task:completed", {});
       expect(wakeSpy).toHaveBeenCalledTimes(1);
     });
   });
@@ -205,7 +205,7 @@ describe("StimulusEngine", () => {
   describe("getPendingSchedule", () => {
     it("returns pending checks and watches", () => {
       engine.scheduleCheck(60_000, "Check A");
-      engine.registerWatch("bead:closed", undefined, 120_000, "Watch B");
+      engine.registerWatch("task:completed", undefined, 120_000, "Watch B");
 
       const pending = engine.getPendingSchedule();
       expect(pending.checks).toHaveLength(1);
@@ -216,7 +216,7 @@ describe("StimulusEngine", () => {
 
     it("excludes cancelled items", () => {
       const checkId = engine.scheduleCheck(60_000, "Check A");
-      const watchId = engine.registerWatch("bead:closed", undefined, 120_000, "Watch B");
+      const watchId = engine.registerWatch("task:completed", undefined, 120_000, "Watch B");
       engine.cancelCheck(checkId);
       engine.cancelWatch(watchId);
 
@@ -257,14 +257,14 @@ describe("StimulusEngine", () => {
 
   describe("edge cases", () => {
     it("triggerWatch with null data skips watches with filters", () => {
-      engine.registerWatch("bead:closed", { id: "adj-100" });
-      engine.triggerWatch("bead:closed", null);
+      engine.registerWatch("task:completed", { id: "T-100" });
+      engine.triggerWatch("task:completed", null);
       expect(wakeSpy).not.toHaveBeenCalled();
     });
 
     it("triggerWatch with null data fires watches without filters", () => {
-      engine.registerWatch("bead:closed", undefined, undefined, "No filter watch");
-      engine.triggerWatch("bead:closed", null);
+      engine.registerWatch("task:completed", undefined, undefined, "No filter watch");
+      engine.triggerWatch("task:completed", null);
       expect(wakeSpy).toHaveBeenCalledOnce();
     });
 
@@ -303,7 +303,7 @@ describe("StimulusEngine", () => {
     });
 
     it("destroy clears all watches with timeout timers", () => {
-      engine.registerWatch("bead:closed", undefined, 60_000, "Watch A");
+      engine.registerWatch("task:completed", undefined, 60_000, "Watch A");
       engine.destroy();
 
       vi.advanceTimersByTime(60_000);
@@ -317,10 +317,10 @@ describe("StimulusEngine", () => {
     });
 
     it("multiple watches for same event fire independently", () => {
-      engine.registerWatch("bead:closed", { id: "adj-100" }, undefined, "Watch 1");
-      engine.registerWatch("bead:closed", { id: "adj-100" }, undefined, "Watch 2");
+      engine.registerWatch("task:completed", { id: "T-100" }, undefined, "Watch 1");
+      engine.registerWatch("task:completed", { id: "T-100" }, undefined, "Watch 2");
 
-      engine.triggerWatch("bead:closed", { id: "adj-100" });
+      engine.triggerWatch("task:completed", { id: "T-100" });
       // Both should fire (though second may be queued by cooldown)
       // First fires immediately, second is queued
       expect(wakeSpy).toHaveBeenCalledTimes(1);
@@ -363,8 +363,8 @@ describe("buildSituationPrompt", () => {
         workingAgents: 2,
         blockedAgents: 0,
         idleAgents: 1,
-        inProgressBeads: 5,
-        readyBeads: 2,
+        tasksInProgress: 5,
+        tasksTodo: 2,
       },
       pendingSchedule: { checks: [], watches: [] },
       recentDecisions: [],
@@ -384,8 +384,8 @@ describe("buildSituationPrompt", () => {
         workingAgents: 1,
         blockedAgents: 0,
         idleAgents: 0,
-        inProgressBeads: 1,
-        readyBeads: 0,
+        tasksInProgress: 1,
+        tasksTodo: 0,
       },
       pendingSchedule: { checks: [], watches: [] },
       recentDecisions: [],
@@ -396,10 +396,10 @@ describe("buildSituationPrompt", () => {
 
   it("includes context signals section", () => {
     const contextSnapshot: SignalSnapshot = {
-      "bead:closed": [{
+      "task:completed": [{
         id: "s1",
-        event: "bead:closed",
-        data: { id: "adj-100", title: "done" },
+        event: "task:completed",
+        data: { id: "T-100", title: "done" },
         urgency: "context",
         timestamp: new Date(),
         count: 1,
@@ -414,14 +414,14 @@ describe("buildSituationPrompt", () => {
         workingAgents: 1,
         blockedAgents: 0,
         idleAgents: 0,
-        inProgressBeads: 1,
-        readyBeads: 0,
+        tasksInProgress: 1,
+        tasksTodo: 0,
       },
       pendingSchedule: { checks: [], watches: [] },
       recentDecisions: [],
     });
     expect(prompt).toContain("context");
-    expect(prompt).toContain("bead:closed");
+    expect(prompt).toContain("task:completed");
   });
 
   it("includes state snapshot", () => {
@@ -434,8 +434,8 @@ describe("buildSituationPrompt", () => {
         workingAgents: 3,
         blockedAgents: 1,
         idleAgents: 1,
-        inProgressBeads: 8,
-        readyBeads: 4,
+        tasksInProgress: 8,
+        tasksTodo: 4,
       },
       pendingSchedule: { checks: [], watches: [] },
       recentDecisions: [],
@@ -443,6 +443,7 @@ describe("buildSituationPrompt", () => {
     expect(prompt).toContain("5");
     expect(prompt).toContain("3 working");
     expect(prompt).toContain("1 blocked");
+    expect(prompt).toContain("Tasks: 8 in progress, 4 to do");
   });
 
   it("includes pending schedule", () => {
@@ -455,17 +456,17 @@ describe("buildSituationPrompt", () => {
         workingAgents: 1,
         blockedAgents: 0,
         idleAgents: 0,
-        inProgressBeads: 1,
-        readyBeads: 0,
+        tasksInProgress: 1,
+        tasksTodo: 0,
       },
       pendingSchedule: {
         checks: [{ id: "c1", reason: "Check worker-5", firesAt: Date.now() + 720_000, scheduledAt: Date.now() - 180_000 }],
-        watches: [{ id: "w1", event: "bead:closed", reason: "Watch adj-042", registeredAt: Date.now() }],
+        watches: [{ id: "w1", event: "task:completed", reason: "Watch T-42", registeredAt: Date.now() }],
       },
       recentDecisions: [],
     });
     expect(prompt).toContain("Check worker-5");
-    expect(prompt).toContain("Watch adj-042");
+    expect(prompt).toContain("Watch T-42");
   });
 
   it("includes recent decisions", () => {
@@ -478,8 +479,8 @@ describe("buildSituationPrompt", () => {
         workingAgents: 1,
         blockedAgents: 0,
         idleAgents: 0,
-        inProgressBeads: 1,
-        readyBeads: 0,
+        tasksInProgress: 1,
+        tasksTodo: 0,
       },
       pendingSchedule: { checks: [], watches: [] },
       recentDecisions: [
@@ -500,8 +501,8 @@ describe("buildSituationPrompt", () => {
         workingAgents: 1,
         blockedAgents: 0,
         idleAgents: 0,
-        inProgressBeads: 1,
-        readyBeads: 0,
+        tasksInProgress: 1,
+        tasksTodo: 0,
       },
       pendingSchedule: { checks: [], watches: [] },
       recentDecisions: [],
@@ -513,14 +514,14 @@ describe("buildSituationPrompt", () => {
     const prompt = buildSituationPrompt({
       wakeReason: "test",
       signals: [makeSignal()],
-      contextSnapshot: { "bead:closed": [{ id: "s1", event: "bead:closed", data: {}, urgency: "context", timestamp: new Date(), count: 1 }] },
+      contextSnapshot: { "task:completed": [{ id: "s1", event: "task:completed", data: {}, urgency: "context", timestamp: new Date(), count: 1 }] },
       stateSnapshot: {
         activeAgents: 1,
         workingAgents: 1,
         blockedAgents: 0,
         idleAgents: 0,
-        inProgressBeads: 1,
-        readyBeads: 0,
+        tasksInProgress: 1,
+        tasksTodo: 0,
       },
       pendingSchedule: { checks: [], watches: [] },
       recentDecisions: [],
@@ -535,10 +536,10 @@ describe("buildBootstrapPrompt", () => {
     expect(prompt).toContain("BOOTSTRAP");
   });
 
-  it("instructs to call list_agents and list_beads", () => {
+  it("instructs to call list_agents and list_tasks", () => {
     const prompt = buildBootstrapPrompt();
     expect(prompt).toContain("list_agents");
-    expect(prompt).toContain("list_beads");
+    expect(prompt).toContain("list_tasks");
   });
 
   it("mentions schedule_check for follow-ups", () => {

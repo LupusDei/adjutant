@@ -92,16 +92,16 @@ describe("SignalAggregator", () => {
   });
 
   describe("context events buffer correctly", () => {
-    it("should classify bead:updated as context and buffer it", () => {
+    it("should classify task:updated as context and buffer it", () => {
       const criticalSignals: Signal[] = [];
       aggregator.onCritical((signal) => criticalSignals.push(signal));
 
-      aggregator.ingest("bead:updated", { id: "adj-001", status: "in_progress" });
+      aggregator.ingest("task:updated", { id: "T-1", status: "in_progress" });
 
       expect(criticalSignals).toHaveLength(0);
       const snapshot = aggregator.snapshot();
-      expect(snapshot["bead:updated"]).toHaveLength(1);
-      expect(snapshot["bead:updated"][0].urgency).toBe("context");
+      expect(snapshot["task:updated"]).toHaveLength(1);
+      expect(snapshot["task:updated"][0].urgency).toBe("context");
     });
 
     it("should classify non-blocked agent:status_changed as context", () => {

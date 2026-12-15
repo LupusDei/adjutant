@@ -87,7 +87,7 @@ describe("set_status write-through (adj-pyhm4)", () => {
     registerStatusTools(server as never, createMessageStore(db));
 
     await server.getTool("set_status")!.handler(
-      { status: "working", task: "Fixing adj-ibcy6", beadId: "adj-ibcy6" },
+      { status: "working", task: "Fixing adj-ibcy6", taskId: "T-7" },
       fakeExtra(),
     );
 
@@ -95,7 +95,7 @@ describe("set_status write-through (adj-pyhm4)", () => {
     expect(row).not.toBeNull();
     expect(row?.status).toBe("working");
     expect(row?.currentTask).toBe("Fixing adj-ibcy6");
-    expect(row?.beadId).toBe("adj-ibcy6");
+    expect(row?.taskId).toBe("T-7");
   });
 
   // adj-xugvt: a status row for a placeholder identity is immortal — nothing
@@ -158,7 +158,7 @@ describe("set_status write-through (adj-pyhm4)", () => {
 
 describe("hydrateStatusesFromStore (adj-pyhm4)", () => {
   it("should populate the in-memory Map from persisted snapshots on boot", () => {
-    statusStore.upsert({ agentId: "a", status: "working", currentTask: "t", beadId: "adj-9", projectId: "p", updatedAt: "2026-07-08T21:00:00.000Z" });
+    statusStore.upsert({ agentId: "a", status: "working", currentTask: "t", taskId: "T-9", projectId: "p", updatedAt: "2026-07-08T21:00:00.000Z" });
     statusStore.upsert({ agentId: "b", status: "blocked", updatedAt: "2026-07-08T21:00:00.000Z" });
     setAgentStatusStore(statusStore);
 
@@ -168,7 +168,7 @@ describe("hydrateStatusesFromStore (adj-pyhm4)", () => {
     const map = getAgentStatuses();
     expect(map.get("a")?.status).toBe("working");
     expect(map.get("a")?.task).toBe("t");
-    expect(map.get("a")?.beadId).toBe("adj-9");
+    expect(map.get("a")?.taskId).toBe("T-9");
     expect(map.get("b")?.status).toBe("blocked");
   });
 

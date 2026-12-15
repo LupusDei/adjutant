@@ -1,7 +1,5 @@
 /**
  * Tests for MCP memory tools.
- *
- * Beads: adj-053.4.2, adj-053.6.1, adj-053.6.2, adj-053.6.3
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -38,11 +36,9 @@ function makeRetrospective(overrides: Partial<Retrospective> & { id: number }): 
   return {
     id: overrides.id,
     sessionDate: overrides.sessionDate ?? "2026-03-08",
-    beadsClosed: overrides.beadsClosed ?? 5,
-    beadsFailed: overrides.beadsFailed ?? 1,
+    tasksCompleted: overrides.tasksCompleted ?? 5,
     correctionsReceived: overrides.correctionsReceived ?? 2,
     agentsUsed: overrides.agentsUsed ?? 3,
-    avgBeadTimeMins: overrides.avgBeadTimeMins ?? 30,
     wentWell: overrides.wentWell ?? '["Good test coverage"]',
     wentWrong: overrides.wentWrong ?? '["Build failures"]',
     actionItems: overrides.actionItems ?? '["Add more tests"]',
@@ -197,10 +193,10 @@ describe("MCP Memory Tools", () => {
       vi.mocked(mockStore.queryLearnings).mockReturnValue([]);
 
       const handler = handlers.get("query_memories")!;
-      await handler({ topic: "bead-assignment" }, {});
+      await handler({ topic: "task-assignment" }, {});
 
       expect(mockStore.queryLearnings).toHaveBeenCalledWith(
-        expect.objectContaining({ topic: "bead-assignment" }),
+        expect.objectContaining({ topic: "task-assignment" }),
       );
     });
 
@@ -324,11 +320,9 @@ describe("MCP Memory Tools", () => {
       const retro = makeRetrospective({
         id: 1,
         sessionDate: "2026-03-08",
-        beadsClosed: 10,
-        beadsFailed: 2,
+        tasksCompleted: 10,
         correctionsReceived: 3,
         agentsUsed: 4,
-        avgBeadTimeMins: 25.5,
         wentWell: '["Fast iteration", "Good coordination"]',
         wentWrong: '["Build failures", "Stale agents"]',
         actionItems: '["Add pre-commit hooks", "Improve nudger threshold"]',
@@ -340,8 +334,7 @@ describe("MCP Memory Tools", () => {
 
       const parsed = JSON.parse(result.content[0].text);
       const r = parsed.retrospectives[0];
-      expect(r.beadsClosed).toBe(10);
-      expect(r.beadsFailed).toBe(2);
+      expect(r.tasksCompleted).toBe(10);
     });
 
     it("should return empty array when no retrospectives exist", async () => {

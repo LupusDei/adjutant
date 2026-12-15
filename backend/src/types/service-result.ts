@@ -1,7 +1,7 @@
 /**
  * Unified service result type for all service operations.
  *
- * Replaces per-service result wrappers (BeadsServiceResult, AgentsServiceResult, etc.)
+ * Replaces per-service result wrappers (AgentsServiceResult, ProjectsServiceResult, etc.)
  * that all shared the same `{ success, data?, error? }` shape.
  */
 

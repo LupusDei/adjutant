@@ -50,7 +50,7 @@ export const ARTIFACT_DOCUMENT_CSP = [
   // THE containment. A script may run but may NOT talk: no fetch, XHR, WebSocket, EventSource or
   // sendBeacon. This is load-bearing rather than belt-and-braces, because origin isolation does
   // not hold on this deployment — the API runs wildcard CORS in open mode, so any script able to
-  // call fetch() could read the fleet's messages, agents and beads.
+  // call fetch() could read the fleet's messages, agents and tasks.
   "connect-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",

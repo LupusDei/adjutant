@@ -125,19 +125,19 @@ describe("Self-Improver Behavior (adj-053.5.1)", () => {
       for (let i = 0; i < 5; i++) {
         memoryStore.insertLearning({
           category: "operational",
-          topic: "bead-workflow",
-          content: `Learning about bead workflow ${i}`,
+          topic: "task-workflow",
+          content: `Learning about task workflow ${i}`,
           sourceType: "user_correction",
           confidence: 0.7,
         });
       }
 
-      const event = makeLearningCreatedEvent(5, "bead-workflow");
+      const event = makeLearningCreatedEvent(5, "task-workflow");
       await behavior.act(event, state, comm);
 
       const proposals = proposalStore.getProposals();
       expect(proposals.length).toBeGreaterThanOrEqual(1);
-      expect(proposals[0].title).toContain("bead-workflow");
+      expect(proposals[0].title).toContain("task-workflow");
     });
 
     it("should debounce — only 1 proposal per topic per week", async () => {

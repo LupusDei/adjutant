@@ -27,7 +27,7 @@ export interface AgentStatus {
   agentId: string;
   status: "working" | "blocked" | "idle" | "done";
   task?: string | undefined;
-  beadId?: string | undefined;
+  taskId?: string | undefined;
   /** Project this agent is scoped to (undefined = legacy/unscoped) */
   projectId?: string | undefined;
   updatedAt: string;
@@ -87,7 +87,7 @@ function persistStatus(s: AgentStatus): void {
     agentId: s.agentId,
     status: s.status,
     currentTask: s.task,
-    beadId: s.beadId,
+    taskId: s.taskId,
     projectId: s.projectId,
     updatedAt: s.updatedAt,
   });
@@ -107,7 +107,7 @@ export function hydrateStatusesFromStore(): number {
       agentId: snap.agentId,
       status: snap.status as AgentStatus["status"],
       task: snap.currentTask,
-      beadId: snap.beadId,
+      taskId: snap.taskId,
       projectId: snap.projectId,
       updatedAt: snap.updatedAt,
     });
@@ -209,25 +209,25 @@ export function registerStatusTools(server: McpServer, store: MessageStore, even
     {
       status: z.enum(["working", "blocked", "idle", "done"]).describe("Agent status"),
       task: z.string().optional().describe("Current task description"),
-      beadId: z.string().optional().describe("Bead ID being worked on"),
+      taskId: z.string().optional().describe("Id of the task being worked on, e.g. T-42"),
     },
-    async ({ status, task, beadId }, extra) => {
+    async ({ status, task, taskId }, extra) => {
       const agentId = resolveAgent(extra);
       if (!agentId) return unknownAgentError();
 
       const projectId = resolveProjectId(extra);
       const now = new Date().toISOString();
 
-      // Preserve previous task/beadId when not explicitly provided
+      // Preserve previous task/taskId when not explicitly provided
       const previous = agentStatuses.get(agentId);
       const resolvedTask = task ?? previous?.task;
-      const resolvedBeadId = beadId ?? previous?.beadId;
+      const resolvedTaskId = taskId ?? previous?.taskId;
 
       const snapshot: AgentStatus = {
         agentId,
         status,
         task: resolvedTask,
-        beadId: resolvedBeadId,
+        taskId: resolvedTaskId,
         projectId,
         updatedAt: now,
       };
@@ -243,7 +243,7 @@ export function registerStatusTools(server: McpServer, store: MessageStore, even
         type: "typing",
         from: agentId,
         state: status,
-        metadata: { type: "agent_status", status, task: resolvedTask, beadId: resolvedBeadId, projectId },
+        metadata: { type: "agent_status", status, task: resolvedTask, taskId: resolvedTaskId, projectId },
       });
 
       // Emit timeline event
@@ -251,9 +251,9 @@ export function registerStatusTools(server: McpServer, store: MessageStore, even
         eventType: "status_change",
         agentId,
         action: resolvedTask ? `Status: ${status} — ${resolvedTask}` : `Status: ${status}`,
-        detail: { status, task: resolvedTask, beadId: resolvedBeadId },
+        detail: { status, task: resolvedTask, taskId: resolvedTaskId },
       };
-      if (resolvedBeadId) statusEventInput.beadId = resolvedBeadId;
+      if (resolvedTaskId) statusEventInput.taskId = resolvedTaskId;
       eventStore?.insertEvent(statusEventInput);
 
       // Emit real-time EventBus event for subscribers (e.g., cost extraction)
@@ -261,7 +261,7 @@ export function registerStatusTools(server: McpServer, store: MessageStore, even
         agent: agentId,
         agentId,
         status,
-        beadId: resolvedBeadId,
+        taskId: resolvedTaskId,
         task: resolvedTask,
       });
 
@@ -317,9 +317,9 @@ export function registerStatusTools(server: McpServer, store: MessageStore, even
       type: z.enum(["completion", "blocker", "question"]).describe("Announcement type"),
       title: z.string().describe("Announcement title"),
       body: z.string().describe("Announcement body"),
-      beadId: z.string().optional().describe("Related bead ID"),
+      taskId: z.string().optional().describe("Related task id, e.g. T-42"),
     },
-    async ({ type, title, body, beadId }, extra) => {
+    async ({ type, title, body, taskId }, extra) => {
       const agentId = resolveAgent(extra);
       if (!agentId) return unknownAgentError();
 
@@ -335,7 +335,7 @@ export function registerStatusTools(server: McpServer, store: MessageStore, even
         // Scope announcements to the announcing agent's DM so they remain
         // visible under the strict conversation read (adj-164 regression fix).
         conversationId: dmConversationId(agentId, "user"),
-        metadata: { announcementType: type, beadId, projectId },
+        metadata: { announcementType: type, taskId, projectId },
       });
 
       // Broadcast via WebSocket so real-time clients receive announcements
@@ -354,10 +354,10 @@ export function registerStatusTools(server: McpServer, store: MessageStore, even
         eventType: "announcement",
         agentId,
         action: `${type}: ${title}`,
-        detail: { type, title, body, beadId },
+        detail: { type, title, body, taskId },
         messageId: message.id,
       };
-      if (beadId) announceEventInput.beadId = beadId;
+      if (taskId) announceEventInput.taskId = taskId;
       eventStore?.insertEvent(announceEventInput);
 
       // Send APNS push for announcements
@@ -375,7 +375,7 @@ export function registerStatusTools(server: McpServer, store: MessageStore, even
             agentId,
             body: truncatedBody,
             announcementType: type,
-            beadId,
+            taskId,
           },
         }).catch((err) => {
           logWarn("Failed to send APNS for announcement", { error: String(err) });

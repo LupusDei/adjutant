@@ -1,7 +1,7 @@
 /**
  * adj-j7az6.2.1 — MCP tools for agent authoring of global/personal Artifacts.
  *
- * Artifacts are self-contained, standalone HTML pages decoupled from proposals and beads —
+ * Artifacts are self-contained, standalone HTML pages decoupled from proposals and tasks —
  * a single fleet-wide library owned by the Commander with NO project scoping. These tools
  * let an agent author, publish, and list them:
  *   - create_artifact — write an artifact (caller resolved server-side as created_by);

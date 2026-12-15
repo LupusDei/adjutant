@@ -1,7 +1,5 @@
 /**
  * Tests for REST memory routes (/api/memory/*).
- *
- * Bead: adj-053.4.3
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -40,11 +38,9 @@ function makeRetrospective(overrides: Partial<Retrospective> & { id: number }): 
   return {
     id: overrides.id,
     sessionDate: overrides.sessionDate ?? "2026-03-08",
-    beadsClosed: overrides.beadsClosed ?? 5,
-    beadsFailed: overrides.beadsFailed ?? 1,
+    tasksCompleted: overrides.tasksCompleted ?? 5,
     correctionsReceived: overrides.correctionsReceived ?? 2,
     agentsUsed: overrides.agentsUsed ?? 3,
-    avgBeadTimeMins: overrides.avgBeadTimeMins ?? 30,
     wentWell: overrides.wentWell ?? '["Good test coverage"]',
     wentWrong: overrides.wentWrong ?? '["Build failures"]',
     actionItems: overrides.actionItems ?? '["Add more tests"]',
@@ -299,7 +295,7 @@ describe("Memory Routes", () => {
       vi.mocked(mockStore.queryLearnings).mockReturnValue(learnings);
       vi.mocked(mockStore.getTopicFrequency).mockReturnValue([
         { topic: "worktree", count: 8 },
-        { topic: "bead-assignment", count: 5 },
+        { topic: "task-assignment", count: 5 },
       ]);
       vi.mocked(mockStore.getUnresolvedCorrections).mockReturnValue([
         makeCorrection({ id: 1 }),

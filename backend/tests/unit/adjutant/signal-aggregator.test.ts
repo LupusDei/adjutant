@@ -65,23 +65,18 @@ describe("SignalAggregator", () => {
       expect(onCriticalSpy).not.toHaveBeenCalled();
     });
 
-    it("classifies bead:created with priority 0 as critical (via metadata)", () => {
-      aggregator.ingest("bead:created", { id: "adj-100", title: "P0 bug", status: "open", type: "bug", priority: 0 });
+    it("classifies a high-priority task:created as critical", () => {
+      aggregator.ingest("task:created", { id: "T-100", title: "Outage", status: "todo", priority: "high" });
       expect(onCriticalSpy).toHaveBeenCalledOnce();
     });
 
-    it("classifies bead:created with priority 1 as critical", () => {
-      aggregator.ingest("bead:created", { id: "adj-101", title: "P1 task", status: "open", type: "task", priority: 1 });
-      expect(onCriticalSpy).toHaveBeenCalledOnce();
-    });
-
-    it("classifies bead:created with priority 2 as context", () => {
-      aggregator.ingest("bead:created", { id: "adj-102", title: "P2 task", status: "open", type: "task", priority: 2 });
+    it.each(["normal", "low"])("classifies a %s-priority task:created as context", (priority) => {
+      aggregator.ingest("task:created", { id: "T-101", title: "Routine", status: "todo", priority });
       expect(onCriticalSpy).not.toHaveBeenCalled();
     });
 
-    it("classifies bead:closed as context", () => {
-      aggregator.ingest("bead:closed", { id: "adj-100", title: "done", closedAt: "2026-01-01" });
+    it("classifies task:completed as context", () => {
+      aggregator.ingest("task:completed", { id: "T-100", title: "done", status: "done" });
       expect(onCriticalSpy).not.toHaveBeenCalled();
     });
 
@@ -143,11 +138,11 @@ describe("SignalAggregator", () => {
     it("returns accumulated context signals grouped by event", () => {
       aggregator.ingest("build:passed", { agentId: "w1", streamId: "s1" });
       aggregator.ingest("build:passed", { agentId: "w2", streamId: "s2" });
-      aggregator.ingest("bead:closed", { id: "adj-100", title: "done", closedAt: "2026-01-01" });
+      aggregator.ingest("task:completed", { id: "T-100", title: "done", status: "done" });
 
       const snap = aggregator.snapshot();
       expect(snap["build:passed"]).toHaveLength(2);
-      expect(snap["bead:closed"]).toHaveLength(1);
+      expect(snap["task:completed"]).toHaveLength(1);
     });
 
     it("does NOT drain the buffer", () => {
@@ -167,11 +162,11 @@ describe("SignalAggregator", () => {
   describe("drain()", () => {
     it("returns and clears accumulated context signals", () => {
       aggregator.ingest("build:passed", { agentId: "w1", streamId: "s1" });
-      aggregator.ingest("bead:closed", { id: "adj-100", title: "done", closedAt: "2026-01-01" });
+      aggregator.ingest("task:completed", { id: "T-100", title: "done", status: "done" });
 
       const drained = aggregator.drain();
       expect(drained["build:passed"]).toHaveLength(1);
-      expect(drained["bead:closed"]).toHaveLength(1);
+      expect(drained["task:completed"]).toHaveLength(1);
 
       // Buffer is now empty
       const snap = aggregator.snapshot();
@@ -265,11 +260,11 @@ describe("SignalAggregator", () => {
       vi.advanceTimersByTime(31 * 60 * 1000);
 
       // Next ingest triggers pruning
-      aggregator.ingest("bead:closed", { id: "adj-100", title: "done", closedAt: "2026-01-01" });
+      aggregator.ingest("task:completed", { id: "T-100", title: "done", status: "done" });
 
       const snap = aggregator.snapshot();
       expect(snap["build:passed"]).toBeUndefined();
-      expect(snap["bead:closed"]).toHaveLength(1);
+      expect(snap["task:completed"]).toHaveLength(1);
       expect(aggregator.bufferSize()).toBe(1);
     });
 
@@ -277,7 +272,7 @@ describe("SignalAggregator", () => {
       aggregator.ingest("build:passed", { agentId: "w1", streamId: "s1" });
       // Advance 29 minutes — just under expiry
       vi.advanceTimersByTime(29 * 60 * 1000);
-      aggregator.ingest("bead:closed", { id: "adj-100", title: "done", closedAt: "2026-01-01" });
+      aggregator.ingest("task:completed", { id: "T-100", title: "done", status: "done" });
 
       expect(aggregator.bufferSize()).toBe(2);
     });
@@ -292,7 +287,7 @@ describe("SignalAggregator", () => {
       expect(aggregator.bufferSize()).toBe(0);
       aggregator.ingest("build:passed", { agentId: "w1", streamId: "s1" });
       expect(aggregator.bufferSize()).toBe(1);
-      aggregator.ingest("bead:closed", { id: "adj-100", title: "done", closedAt: "2026-01-01" });
+      aggregator.ingest("task:completed", { id: "T-100", title: "done", status: "done" });
       expect(aggregator.bufferSize()).toBe(2);
     });
 
@@ -349,13 +344,8 @@ describe("SignalAggregator", () => {
       expect(onCriticalSpy).not.toHaveBeenCalled();
     });
 
-    it("classifies bead:created with non-numeric priority as context", () => {
-      aggregator.ingest("bead:created", { id: "adj-100", priority: "high" });
-      expect(onCriticalSpy).not.toHaveBeenCalled();
-    });
-
-    it("classifies bead:created with missing priority as context", () => {
-      aggregator.ingest("bead:created", { id: "adj-100" });
+    it("classifies task:created with missing priority as context", () => {
+      aggregator.ingest("task:created", { id: "T-100" });
       expect(onCriticalSpy).not.toHaveBeenCalled();
     });
 

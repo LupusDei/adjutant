@@ -143,7 +143,6 @@ const TEST_PROJECT_CONTEXT = {
   projectId: "f1e8f895-0000-4000-8000-000000000000",
   projectName: "adjutant",
   projectPath: "/path/to/adjutant",
-  beadsDir: "/path/to/adjutant/.beads",
 };
 
 // =============================================================================
@@ -930,8 +929,8 @@ describe("Proposal project scoping", () => {
         };
       });
 
-      const projectA = { projectId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", projectName: "proj-a", projectPath: "/a", beadsDir: "/a/.beads" };
-      const projectB = { projectId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", projectName: "proj-b", projectPath: "/b", beadsDir: "/b/.beads" };
+      const projectA = { projectId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", projectName: "proj-a", projectPath: "/a" };
+      const projectB = { projectId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", projectName: "proj-b", projectPath: "/b" };
 
       // Simulate two agents with different project contexts
       mockGetAgentBySession.mockImplementation((sid: string) => {
@@ -1101,7 +1100,6 @@ describe("Proposal project scoping", () => {
       projectId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
       projectName: "bloomfolio",
       projectPath: "/path/to/bloomfolio",
-      beadsDir: "/path/to/bloomfolio/.beads",
     };
 
     // resolveToolProjectContext returns the TARGET project when an explicit

@@ -125,9 +125,6 @@ describe("projects-service", () => {
       const project = createMockProject();
       insertProject(testDb, project);
 
-      // existsSync for hasBeadsDb check
-      vi.mocked(existsSync).mockReturnValue(false);
-
       const result = listProjects();
       expect(result.success).toBe(true);
       expect(result.data).toHaveLength(1);
@@ -433,20 +430,16 @@ describe("projects-service", () => {
   describe("discoverLocalProjects", () => {
     const PROJECT_ROOT = resolve(process.env["ADJUTANT_PROJECT_ROOT"] ?? process.cwd());
 
-    function mockDiscoverFs(dirs: Record<string, { hasGit?: boolean; hasBeads?: boolean; children?: string[] }>) {
+    function mockDiscoverFs(dirs: Record<string, { hasGit?: boolean; children?: string[] }>) {
       vi.mocked(existsSync).mockImplementation((p: unknown) => {
         const ps = String(p);
         if (ps === PROJECT_ROOT) return true;
-        // Check .git and .beads/beads.db
         for (const [dir, opts] of Object.entries(dirs)) {
           const absDir = join(PROJECT_ROOT, dir);
           if (ps === absDir) return true;
           if (ps === join(absDir, ".git") && opts.hasGit) return true;
-          if (ps === join(absDir, ".beads", "beads.db") && opts.hasBeads) return true;
         }
-        // Root git and beads
         if (ps === join(PROJECT_ROOT, ".git")) return true;
-        if (ps === join(PROJECT_ROOT, ".beads", "beads.db")) return false;
         return false;
       });
 
@@ -477,32 +470,6 @@ describe("projects-service", () => {
       const names = result.data!.map((p) => p.name);
       expect(names).toContain("project-a");
       expect(names).not.toContain("not-a-project");
-    });
-
-    it("should discover directories with .beads/beads.db", () => {
-      mockDiscoverFs({
-        "beads-only-project": { hasBeads: true },
-      });
-
-      const result = discoverLocalProjects();
-      expect(result.success).toBe(true);
-      const names = result.data!.map((p) => p.name);
-      expect(names).toContain("beads-only-project");
-    });
-
-    it("should compute hasBeads on discovered projects", () => {
-      mockDiscoverFs({
-        "with-beads": { hasGit: true, hasBeads: true },
-        "without-beads": { hasGit: true },
-      });
-
-      const result = discoverLocalProjects();
-      expect(result.success).toBe(true);
-
-      const withBeads = result.data!.find((p) => p.name === "with-beads");
-      const withoutBeads = result.data!.find((p) => p.name === "without-beads");
-      expect(withBeads?.hasBeads).toBe(true);
-      expect(withoutBeads?.hasBeads).toBe(false);
     });
 
     it("should respect maxDepth option", () => {
@@ -571,7 +538,6 @@ describe("projects-service", () => {
       expect(result.data!.status).toBe("healthy");
       expect(result.data!.pathExists).toBe(true);
       expect(result.data!.hasGit).toBe(true);
-      expect(result.data!.hasBeads).toBe(false);
     });
 
     it("should return stale for project with missing path", () => {
@@ -590,14 +556,12 @@ describe("projects-service", () => {
         const ps = String(p);
         if (ps === "/Users/test/code/no-git") return true;
         if (ps === "/Users/test/code/no-git/.git") return false;
-        if (ps === join("/Users/test/code/no-git", ".beads", "beads.db")) return true;
         return false;
       });
 
       const result = checkProjectHealth("d1");
       expect(result.success).toBe(true);
       expect(result.data!.status).toBe("degraded");
-      expect(result.data!.hasBeads).toBe(true);
     });
 
     it("should return NOT_FOUND for unknown project", () => {
@@ -606,20 +570,6 @@ describe("projects-service", () => {
       expect(result.error!.code).toBe("NOT_FOUND");
     });
 
-    it("should compute hasBeads on read (not stored)", () => {
-      insertProject(testDb, createMockProject({ id: "u1", name: "proj", path: "/Users/test/code/proj" }));
-      vi.mocked(existsSync).mockImplementation((p: unknown) => {
-        const ps = String(p);
-        if (ps === "/Users/test/code/proj") return true;
-        if (ps === "/Users/test/code/proj/.git") return true;
-        if (ps === join("/Users/test/code/proj", ".beads", "beads.db")) return true;
-        return false;
-      });
-
-      const result = checkProjectHealth("u1");
-      expect(result.success).toBe(true);
-      expect(result.data!.hasBeads).toBe(true);
-    });
   });
 
   // ===========================================================================

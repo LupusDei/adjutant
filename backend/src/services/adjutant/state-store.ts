@@ -15,11 +15,9 @@ export interface AgentProfile {
   lastStatusAt: string;
   lastActivity: string | null;
   currentTask: string | null;
-  currentBeadId: string | null;
   connectedAt: string | null;
   disconnectedAt: string | null;
   assignmentCount: number;
-  lastEpicId: string | null;
   role: AgentRole;
 }
 
@@ -39,7 +37,7 @@ export interface SpawnRecord {
   agentId: string;
   spawnedAt: string;
   reason: string | null;
-  beadId: string | null;
+  taskId: string | null;
   decommissionedAt: string | null;
 }
 
@@ -56,7 +54,7 @@ export interface AdjutantState {
   /** Delete decisions older than the given number of days. Returns count of deleted rows. */
   pruneOldDecisions(olderThanDays: number): number;
   /** Log a new agent spawn. Returns the spawn record ID. */
-  logSpawn(agentId: string, reason?: string, beadId?: string): number;
+  logSpawn(agentId: string, reason?: string, taskId?: string): number;
   /** Get spawn history ordered newest first. */
   getSpawnHistory(limit?: number): SpawnRecord[];
   /** Get spawn history for a specific agent, ordered newest first. */
@@ -73,7 +71,7 @@ export interface AdjutantState {
   recordOutcome(decisionId: number, outcome: string): void;
   /** Get recent decisions that have outcomes (for feedback in prompts). */
   getRecentDecisionsWithOutcomes(limit: number): DecisionEntry[];
-  /** Find decisions targeting a specific bead/agent (for linking outcomes). */
+  /** Find decisions targeting a specific task/agent (for linking outcomes). */
   getDecisionsForTarget(target: string, limit?: number): DecisionEntry[];
   /** Check if an agent is a coordinator (by profile role or known ID fallback). */
   isCoordinator(agentId: string): boolean;
@@ -87,11 +85,9 @@ interface AgentProfileRow {
   last_status_at: string;
   last_activity: string | null;
   current_task: string | null;
-  current_bead_id: string | null;
   connected_at: string | null;
   disconnected_at: string | null;
   assignment_count: number;
-  last_epic_id: string | null;
   role: string;
 }
 
@@ -117,7 +113,7 @@ interface SpawnHistoryRow {
   agent_id: string;
   spawned_at: string;
   reason: string | null;
-  bead_id: string | null;
+  task_id: string | null;
   decommissioned_at: string | null;
 }
 
@@ -128,11 +124,9 @@ function rowToProfile(row: AgentProfileRow): AgentProfile {
     lastStatusAt: row.last_status_at,
     lastActivity: row.last_activity,
     currentTask: row.current_task,
-    currentBeadId: row.current_bead_id,
     connectedAt: row.connected_at,
     disconnectedAt: row.disconnected_at,
     assignmentCount: row.assignment_count,
-    lastEpicId: row.last_epic_id,
     role: (row.role as AgentRole) ?? "worker",
   };
 }
@@ -156,7 +150,7 @@ function rowToSpawnRecord(row: SpawnHistoryRow): SpawnRecord {
     agentId: row.agent_id,
     spawnedAt: row.spawned_at,
     reason: row.reason,
-    beadId: row.bead_id,
+    taskId: row.task_id,
     decommissionedAt: row.decommissioned_at,
   };
 }
@@ -171,15 +165,15 @@ export function createAdjutantState(db: Database.Database): AdjutantState {
   );
 
   const insertProfileStmt = db.prepare(`
-    INSERT INTO adjutant_agent_profiles (agent_id, last_status, last_status_at, last_activity, current_task, current_bead_id, connected_at, disconnected_at, assignment_count, last_epic_id, role)
-    VALUES (?, ?, datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO adjutant_agent_profiles (agent_id, last_status, last_status_at, last_activity, current_task, connected_at, disconnected_at, assignment_count, role)
+    VALUES (?, ?, datetime('now'), ?, ?, ?, ?, ?, ?)
   `);
 
   const updateProfileStmt = db.prepare(`
     UPDATE adjutant_agent_profiles
     SET last_status = ?, last_status_at = datetime('now'), last_activity = ?,
-        current_task = ?, current_bead_id = ?, connected_at = ?, disconnected_at = ?,
-        assignment_count = ?, last_epic_id = ?, role = ?
+        current_task = ?, connected_at = ?, disconnected_at = ?,
+        assignment_count = ?, role = ?
     WHERE agent_id = ?
   `);
 
@@ -206,7 +200,7 @@ export function createAdjutantState(db: Database.Database): AdjutantState {
   `);
 
   const logSpawnStmt = db.prepare(`
-    INSERT INTO adjutant_spawn_history (agent_id, reason, bead_id)
+    INSERT INTO adjutant_spawn_history (agent_id, reason, task_id)
     VALUES (?, ?, ?)
   `);
 
@@ -267,11 +261,9 @@ export function createAdjutantState(db: Database.Database): AdjutantState {
           last_status: profile.lastStatus ?? existing.last_status,
           last_activity: profile.lastActivity !== undefined ? profile.lastActivity : existing.last_activity,
           current_task: profile.currentTask !== undefined ? profile.currentTask : existing.current_task,
-          current_bead_id: profile.currentBeadId !== undefined ? profile.currentBeadId : existing.current_bead_id,
           connected_at: profile.connectedAt !== undefined ? profile.connectedAt : existing.connected_at,
           disconnected_at: profile.disconnectedAt !== undefined ? profile.disconnectedAt : existing.disconnected_at,
           assignment_count: profile.assignmentCount !== undefined ? profile.assignmentCount : existing.assignment_count,
-          last_epic_id: profile.lastEpicId !== undefined ? profile.lastEpicId : existing.last_epic_id,
           role: profile.role !== undefined ? profile.role : existing.role,
         };
 
@@ -279,11 +271,9 @@ export function createAdjutantState(db: Database.Database): AdjutantState {
           merged.last_status,
           merged.last_activity,
           merged.current_task,
-          merged.current_bead_id,
           merged.connected_at,
           merged.disconnected_at,
           merged.assignment_count,
-          merged.last_epic_id,
           merged.role,
           profile.agentId,
         );
@@ -293,11 +283,9 @@ export function createAdjutantState(db: Database.Database): AdjutantState {
           profile.lastStatus ?? "unknown",
           profile.lastActivity ?? null,
           profile.currentTask ?? null,
-          profile.currentBeadId ?? null,
           profile.connectedAt ?? null,
           profile.disconnectedAt ?? null,
           profile.assignmentCount ?? 0,
-          profile.lastEpicId ?? null,
           profile.role ?? "worker",
         );
       }
@@ -339,8 +327,8 @@ export function createAdjutantState(db: Database.Database): AdjutantState {
       return result.changes;
     },
 
-    logSpawn(agentId: string, reason?: string, beadId?: string): number {
-      const result = logSpawnStmt.run(agentId, reason ?? null, beadId ?? null);
+    logSpawn(agentId: string, reason?: string, taskId?: string): number {
+      const result = logSpawnStmt.run(agentId, reason ?? null, taskId ?? null);
       return Number(result.lastInsertRowid);
     },
 

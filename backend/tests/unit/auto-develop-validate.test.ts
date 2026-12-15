@@ -4,19 +4,11 @@
  * Covers:
  * - buildValidateReason content (acceptance criteria, integration gaps, end-to-end)
  * - QA_SENTINEL_PROMPT_TEMPLATE structure
- * - advance_auto_develop_phase P0/P1 bug gating
+ *
+ * The gate that keeps the loop in VALIDATE while high-priority tasks are open is
+ * covered with its tool, in mcp-auto-develop.test.ts.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-
-// Mock bd-client before importing modules that use it
-const { mockExecBd } = vi.hoisted(() => ({
-  mockExecBd: vi.fn().mockResolvedValue({ success: true, data: [], exitCode: 0 }),
-}));
-
-vi.mock("../../src/services/bd-client.js", () => ({
-  execBd: mockExecBd,
-  resolveBeadsDir: () => "/tmp/beads",
-}));
 
 // Mock projects-service
 vi.mock("../../src/services/projects-service.js", () => ({
@@ -76,7 +68,6 @@ import {
   buildPhaseReason,
   QA_SENTINEL_PROMPT_TEMPLATE,
 } from "../../src/services/adjutant/behaviors/auto-develop-loop.js";
-import { checkOpenCriticalBugs } from "../../src/services/mcp-tools/auto-develop.js";
 import type { ProposalStore } from "../../src/services/proposal-store.js";
 import type { AutoDevelopStore, AutoDevelopCycle } from "../../src/services/auto-develop-store.js";
 import type { AdjutantState } from "../../src/services/adjutant/state-store.js";
@@ -134,7 +125,6 @@ function createMockState(): AdjutantState {
 describe("VALIDATE phase behavior", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockExecBd.mockResolvedValue({ success: true, data: [], exitCode: 0 });
   });
 
   // =========================================================================
@@ -214,10 +204,10 @@ describe("VALIDATE phase behavior", () => {
 
       expect(reason).toContain("QA_SENTINEL_PROMPT_TEMPLATE");
       expect(reason).toContain("{{acceptance_criteria}}");
-      expect(reason).toContain("{{epic_id}}");
+      expect(reason).toContain("{{task_id}}");
     });
 
-    it("should mention P0/P1 bug gating for advancement", () => {
+    it("should say that open high-priority tasks block advancement", () => {
       const proposalStore = createMockProposalStore();
       const autoDevelopStore = createMockAutoDevelopStore();
       const state = createMockState();
@@ -231,8 +221,7 @@ describe("VALIDATE phase behavior", () => {
         state,
       );
 
-      expect(reason).toContain("P0/P1");
-      expect(reason).toContain("BLOCK");
+      expect(reason).toContain("BLOCK while the project has open high-priority tasks");
     });
   });
 
@@ -245,18 +234,18 @@ describe("VALIDATE phase behavior", () => {
       expect(QA_SENTINEL_PROMPT_TEMPLATE).toContain("{{acceptance_criteria}}");
     });
 
-    it("should contain epic ID placeholder", () => {
-      expect(QA_SENTINEL_PROMPT_TEMPLATE).toContain("{{epic_id}}");
+    it("should contain task ID placeholder", () => {
+      expect(QA_SENTINEL_PROMPT_TEMPLATE).toContain("{{task_id}}");
     });
 
     it("should include instructions for running the app", () => {
       expect(QA_SENTINEL_PROMPT_TEMPLATE).toContain("Run the app");
     });
 
-    it("should include instructions for creating bug beads", () => {
-      expect(QA_SENTINEL_PROMPT_TEMPLATE).toContain("bd create");
-      expect(QA_SENTINEL_PROMPT_TEMPLATE).toContain("--type=bug");
-      expect(QA_SENTINEL_PROMPT_TEMPLATE).toContain("--priority=1");
+    it("should tell QA to file each failure as a high-priority subtask", () => {
+      expect(QA_SENTINEL_PROMPT_TEMPLATE).toContain("create_task(");
+      expect(QA_SENTINEL_PROMPT_TEMPLATE).toContain('parentId: "{{task_id}}"');
+      expect(QA_SENTINEL_PROMPT_TEMPLATE).toContain('priority: "high"');
     });
 
     it("should include instructions for reporting findings via send_message", () => {
@@ -267,57 +256,6 @@ describe("VALIDATE phase behavior", () => {
 
     it("should include integration gap check instructions", () => {
       expect(QA_SENTINEL_PROMPT_TEMPLATE).toContain("integration gap");
-    });
-  });
-
-  // =========================================================================
-  // adj-152.2.3 — checkOpenCriticalBugs
-  // =========================================================================
-
-  describe("checkOpenCriticalBugs", () => {
-    it("should return empty array when no bugs exist", async () => {
-      mockExecBd.mockResolvedValue({ success: true, data: [], exitCode: 0 });
-      const result = await checkOpenCriticalBugs("proj-123");
-      expect(result).toEqual([]);
-    });
-
-    it("should return P0 and P1 bugs only", async () => {
-      // Real bd list --json output shape
-      mockExecBd.mockResolvedValue({
-        success: true,
-        data: [
-          { id: "adj-100.1.1.1", title: "Bug: API broken", status: "open", priority: 1, issue_type: "bug", description: "", created_at: "2026-03-26" },
-          { id: "adj-100.1.1.2", title: "Bug: Minor typo", status: "open", priority: 3, issue_type: "bug", description: "", created_at: "2026-03-26" },
-          { id: "adj-100.1.1.3", title: "Bug: Critical crash", status: "open", priority: 0, issue_type: "bug", description: "", created_at: "2026-03-26" },
-        ],
-        exitCode: 0,
-      });
-
-      const result = await checkOpenCriticalBugs("proj-123");
-      expect(result).toHaveLength(2);
-      expect(result.map(b => b.id)).toContain("adj-100.1.1.1");
-      expect(result.map(b => b.id)).toContain("adj-100.1.1.3");
-      expect(result.map(b => b.id)).not.toContain("adj-100.1.1.2");
-    });
-
-    it("should return empty array when bd command fails", async () => {
-      mockExecBd.mockResolvedValue({
-        success: false,
-        error: { code: "EXEC_FAIL", message: "bd not found" },
-        exitCode: 1,
-      });
-
-      const result = await checkOpenCriticalBugs("proj-123");
-      expect(result).toEqual([]);
-    });
-
-    it("should call execBd with correct arguments", async () => {
-      await checkOpenCriticalBugs("proj-123");
-
-      expect(mockExecBd).toHaveBeenCalledWith(
-        ["list", "--status=open", "--type=bug", "--json"],
-        {}, // no cwd when getProject returns failure
-      );
     });
   });
 });

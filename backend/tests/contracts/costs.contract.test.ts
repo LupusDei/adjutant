@@ -27,8 +27,7 @@ vi.mock("../../src/services/cost-tracker.js", () => ({
   getBudgets: vi.fn(),
   deleteBudget: vi.fn(),
   getBurnRate: vi.fn(),
-  getBeadCost: vi.fn(),
-  getEpicCost: vi.fn(),
+  getTaskCost: vi.fn(),
 }));
 
 vi.mock("../../src/services/cost-reconciler.js", () => ({
@@ -46,8 +45,7 @@ import {
   getBudgets,
   deleteBudget,
   getBurnRate,
-  getBeadCost,
-  getEpicCost,
+  getTaskCost,
 } from "../../src/services/cost-tracker.js";
 import {
   reconcileSession,
@@ -61,7 +59,7 @@ import {
   BudgetListResponseSchema,
   BudgetCreateResponseSchema,
   BudgetDeleteResponseSchema,
-  BeadCostResponseSchema,
+  TaskCostResponseSchema,
   ReconcileAllResponseSchema,
   ReconcileSessionResponseSchema,
   ThresholdGetResponseSchema,
@@ -118,8 +116,8 @@ const MOCK_BUDGET = {
   updatedAt: "2026-03-10T00:00:00.000Z",
 };
 
-const MOCK_BEAD_COST = {
-  beadId: "adj-064",
+const MOCK_TASK_COST = {
+  taskId: "T-64",
   totalCost: 1.25,
   sessions: [
     {
@@ -398,38 +396,26 @@ describe("Cost API contracts", () => {
   });
 
   // ==========================================================================
-  // GET /api/costs/by-bead/:id — Bead cost
+  // GET /api/costs/by-task/:id — Task cost
   // ==========================================================================
 
-  describe("GET /api/costs/by-bead/:id", () => {
-    it("response matches BeadCostResponseSchema", async () => {
-      vi.mocked(getBeadCost).mockReturnValue(MOCK_BEAD_COST);
+  describe("GET /api/costs/by-task/:id", () => {
+    it("response matches TaskCostResponseSchema", async () => {
+      vi.mocked(getTaskCost).mockReturnValue(MOCK_TASK_COST);
 
-      const res = await request(app).get("/api/costs/by-bead/adj-064");
+      const res = await request(app).get("/api/costs/by-task/T-64");
 
+      expect(getTaskCost).toHaveBeenCalledWith("T-64");
       expect(res.status).toBe(200);
-      const parsed = BeadCostResponseSchema.safeParse(res.body);
+      const parsed = TaskCostResponseSchema.safeParse(res.body);
       expect(parsed.success).toBe(true);
       if (!parsed.success) console.error(parsed.error.issues);
     });
 
-    it("epic cost with children matches BeadCostResponseSchema", async () => {
-      vi.mocked(getEpicCost).mockReturnValue(MOCK_BEAD_COST);
+    it("returns 404 with error schema when nothing was recorded for the task", async () => {
+      vi.mocked(getTaskCost).mockReturnValue(null);
 
-      const res = await request(app)
-        .get("/api/costs/by-bead/adj-064")
-        .query({ children: "adj-064.1,adj-064.2" });
-
-      expect(res.status).toBe(200);
-      const parsed = BeadCostResponseSchema.safeParse(res.body);
-      expect(parsed.success).toBe(true);
-      if (!parsed.success) console.error(parsed.error.issues);
-    });
-
-    it("returns 404 with error schema when bead not found", async () => {
-      vi.mocked(getBeadCost).mockReturnValue(undefined);
-
-      const res = await request(app).get("/api/costs/by-bead/adj-999");
+      const res = await request(app).get("/api/costs/by-task/T-999");
 
       expect(res.status).toBe(404);
       const parsed = ApiErrorSchema.safeParse(res.body);

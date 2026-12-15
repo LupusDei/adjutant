@@ -8,8 +8,6 @@
  *
  * 2. Weekly Review: Prune stale learnings, decay confidence for unreinforced
  *    learnings, escalate recurring corrections, and generate a weekly summary.
- *
- * Bead: adj-053.4.1
  */
 
 import type { AdjutantBehavior, BehaviorEvent } from "../behavior-registry.js";

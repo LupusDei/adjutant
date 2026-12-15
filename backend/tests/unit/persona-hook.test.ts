@@ -104,8 +104,8 @@ describe(".claude/settings.json hook registration", () => {
     expect(content.hooks).toBeDefined();
     expect(content.hooks.SessionStart).toBeDefined();
     // Two persona-inject hooks (initial + compact). Other SessionStart hooks may
-    // legitimately co-exist (e.g. the beads `bd prime` hook), so scope the count to
-    // the persona-inject script rather than asserting the total SessionStart count.
+    // legitimately co-exist, so scope the count to the persona-inject script rather
+    // than asserting the total SessionStart count.
     const personaHooks = content.hooks.SessionStart.filter(
       (h: { hooks: { command: string }[] }) =>
         h.hooks[0].command === "scripts/hooks/persona-inject.sh",

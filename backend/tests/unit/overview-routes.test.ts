@@ -1,16 +1,13 @@
+/**
+ * Tests for `GET /api/overview` — the landing screen's data: projects, agents and
+ * unread messages across the whole fleet.
+ */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import express from "express";
 import request from "supertest";
 
-// Mock dependencies before importing the router
 vi.mock("../../src/services/projects-service.js", () => ({
   listProjects: vi.fn(),
-}));
-
-vi.mock("../../src/services/beads/index.js", () => ({
-  getProjectOverview: vi.fn(),
-  computeEpicProgress: vi.fn(),
-  getRecentlyCompletedEpics: vi.fn(),
 }));
 
 vi.mock("../../src/services/agents-service.js", () => ({
@@ -18,197 +15,150 @@ vi.mock("../../src/services/agents-service.js", () => ({
 }));
 
 import { createOverviewRouter } from "../../src/routes/overview.js";
-import { listProjects } from "../../src/services/projects-service.js";
-import type { Project } from "../../src/services/projects-service.js";
-import {
-  getProjectOverview,
-  computeEpicProgress,
-  getRecentlyCompletedEpics,
-} from "../../src/services/beads/index.js";
 import { getAgents } from "../../src/services/agents-service.js";
 import type { MessageStore } from "../../src/services/message-store.js";
+import { listProjects, type Project } from "../../src/services/projects-service.js";
+import type { CrewMember } from "../../src/types/index.js";
+import { fail, ok } from "../../src/types/service-result.js";
 
-const mockStore = {
-  getUnreadCounts: vi.fn().mockReturnValue([]),
-  getUnreadSummaries: vi.fn().mockReturnValue([]),
-} as unknown as MessageStore;
+const store = {
+  getUnreadCounts: vi.fn<MessageStore["getUnreadCounts"]>(),
+  getUnreadSummaries: vi.fn<MessageStore["getUnreadSummaries"]>(),
+};
 
-function createTestApp() {
-  const app = express();
-  app.use(express.json());
-  app.use("/api/overview", createOverviewRouter(mockStore));
-  return app;
-}
+const app = express();
+// Safe: the route only reads the two unread accessors.
+app.use("/api/overview", createOverviewRouter(store as unknown as MessageStore));
 
-function createMockProject(overrides: Partial<Project> = {}): Project {
-  return {
-    id: "abcd1234",
-    name: "test-project",
-    path: "/Users/test/code/test-project",
-    mode: "swarm",
-    sessions: [],
-    createdAt: "2026-01-01T00:00:00.000Z",
-    hasBeads: true,
-    ...overrides,
-  };
-}
+const PROJECT: Project = {
+  id: "a1b2c3d4-0000-4000-8000-000000000001",
+  name: "alpha",
+  path: "/code/alpha",
+  mode: "swarm",
+  sessions: ["sess-1"],
+  createdAt: "2026-01-01T00:00:00.000Z",
+  autoDevelop: false,
+};
 
-describe("overview routes", () => {
-  let app: express.Express;
+const AGENT: CrewMember = {
+  id: "raynor",
+  name: "raynor",
+  type: "agent",
+  project: "alpha",
+  status: "working",
+  currentTask: "Fixing the login form",
+  sessionId: "sess-1",
+  cost: 1.25,
+  contextPercent: 45,
+};
 
-  beforeEach(() => {
-    app = createTestApp();
-    vi.clearAllMocks();
+beforeEach(() => {
+  vi.mocked(listProjects).mockReturnValue(ok([PROJECT]));
+  vi.mocked(getAgents).mockResolvedValue(ok([AGENT]));
+  store.getUnreadCounts.mockReturnValue([]);
+  store.getUnreadSummaries.mockReturnValue([]);
+});
+
+describe("GET /api/overview", () => {
+  it("should return projects, agents and unread messages, and nothing else", async () => {
+    const summary = {
+      agentId: "raynor",
+      unreadCount: 2,
+      latestBody: "Done.",
+      latestCreatedAt: "2026-12-15 10:00:00",
+    };
+    store.getUnreadCounts.mockReturnValue([{ agentId: "raynor", count: 2 }]);
+    store.getUnreadSummaries.mockReturnValue([summary]);
+
+    const res = await request(app).get("/api/overview");
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data).toEqual({
+      projects: [{ id: PROJECT.id, name: "alpha", path: "/code/alpha" }],
+      agents: [
+        {
+          id: "raynor",
+          name: "raynor",
+          status: "working",
+          project: "alpha",
+          currentTask: "Fixing the login form",
+          unreadCount: 2,
+          sessionId: "sess-1",
+          cost: 1.25,
+          contextPercent: 45,
+        },
+      ],
+      unreadMessages: [summary],
+    });
   });
 
-  // ===========================================================================
-  // GET /api/overview
-  // ===========================================================================
+  it("should send explicit nulls for what an agent has not reported", async () => {
+    vi.mocked(getAgents).mockResolvedValue(
+      ok([{ id: "kerrigan", name: "kerrigan", type: "agent", project: null, status: "idle" }]),
+    );
 
-  describe("GET /api/overview", () => {
-    it("should return overview for a specific project via projectId param", async () => {
-      const projects = [
-        createMockProject({ id: "p1", name: "proj-a", hasBeads: true }),
-        createMockProject({ id: "p2", name: "proj-b", hasBeads: true }),
-      ];
-      vi.mocked(listProjects).mockReturnValue({ success: true, data: projects });
+    const res = await request(app).get("/api/overview");
 
-      vi.mocked(getProjectOverview).mockResolvedValue({
-        success: true,
-        data: {
-          open: [{ id: "t1", title: "Task 1", description: "", status: "open", priority: 1, type: "task", assignee: null, project: null, source: "proj-a", labels: [], createdAt: "2026-01-01", updatedAt: null }],
-          inProgress: [],
-          recentlyClosed: [],
-        },
-      });
+    expect(res.body.data.agents[0]).toEqual({
+      id: "kerrigan",
+      name: "kerrigan",
+      status: "idle",
+      project: null,
+      currentTask: null,
+      unreadCount: 0,
+      sessionId: null,
+      cost: null,
+      contextPercent: null,
+    });
+  });
 
-      vi.mocked(computeEpicProgress).mockResolvedValue({
-        success: true,
-        data: [{ id: "e1", title: "Epic 1", status: "in_progress", totalChildren: 3, closedChildren: 1, completionPercent: 33, assignee: null }],
-      });
+  it("should include the persona when the agent has one", async () => {
+    vi.mocked(getAgents).mockResolvedValue(
+      ok([{ ...AGENT, personaId: "persona-1", personaSource: "hand-crafted" }]),
+    );
 
-      vi.mocked(getRecentlyCompletedEpics).mockResolvedValue({
-        success: true,
-        data: [],
-      });
+    const res = await request(app).get("/api/overview");
 
-      vi.mocked(getAgents).mockResolvedValue({
-        success: true,
-        data: [{ id: "agent-1", name: "agent-1", type: "crew", project: "", status: "working" }],
-      });
+    expect(res.body.data.agents[0]).toMatchObject({ personaId: "persona-1", personaSource: "hand-crafted" });
+  });
 
-      (mockStore.getUnreadCounts as ReturnType<typeof vi.fn>).mockReturnValue([]);
-      (mockStore.getUnreadSummaries as ReturnType<typeof vi.fn>).mockReturnValue([]);
+  it("should return empty lists when there is nothing to show", async () => {
+    vi.mocked(listProjects).mockReturnValue(ok([]));
+    vi.mocked(getAgents).mockResolvedValue(ok([]));
 
-      const response = await request(app).get("/api/overview?projectId=p1");
+    const res = await request(app).get("/api/overview");
 
-      expect(response.status).toBe(200);
-      expect(response.body.success).toBe(true);
-      expect(response.body.data.projects).toHaveLength(2);
-      expect(response.body.data.beads).toBeDefined();
-      expect(response.body.data.epics).toBeDefined();
-      expect(response.body.data.agents).toBeDefined();
-      expect(response.body.data.unreadMessages).toBeDefined();
-      // Only the requested project should be queried
-      expect(getProjectOverview).toHaveBeenCalledTimes(1);
+    expect(res.body.data).toEqual({ projects: [], agents: [], unreadMessages: [] });
+  });
+
+  it("should still return projects and messages when the agents cannot be read", async () => {
+    vi.mocked(getAgents).mockResolvedValue(fail("INTERNAL_ERROR", "tmux is not running"));
+
+    const res = await request(app).get("/api/overview");
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.agents).toEqual([]);
+    expect(res.body.data.projects).toHaveLength(1);
+  });
+
+  it("should return 500 when the projects cannot be listed", async () => {
+    vi.mocked(listProjects).mockReturnValue(fail("INTERNAL_ERROR", "disk read failed"));
+
+    const res = await request(app).get("/api/overview");
+
+    expect(res.status).toBe(500);
+    expect(res.body).toMatchObject({ success: false, error: { message: "disk read failed" } });
+  });
+
+  it("should return 500 when something unexpected throws", async () => {
+    vi.mocked(listProjects).mockImplementation(() => {
+      throw new Error("unexpected crash");
     });
 
-    it("should only query the requested project via projectId, not others (adj-109, adj-162)", async () => {
-      const projects = [
-        createMockProject({ id: "p1", name: "requested-proj", hasBeads: true }),
-        createMockProject({ id: "p2", name: "other-proj", hasBeads: true }),
-        createMockProject({ id: "p3", name: "no-beads", hasBeads: false }),
-      ];
-      vi.mocked(listProjects).mockReturnValue({ success: true, data: projects });
+    const res = await request(app).get("/api/overview");
 
-      vi.mocked(getProjectOverview).mockResolvedValue({
-        success: true,
-        data: { open: [], inProgress: [], recentlyClosed: [] },
-      });
-      vi.mocked(computeEpicProgress).mockResolvedValue({ success: true, data: [] });
-      vi.mocked(getRecentlyCompletedEpics).mockResolvedValue({ success: true, data: [] });
-      vi.mocked(getAgents).mockResolvedValue({ success: true, data: [] });
-
-      const response = await request(app).get("/api/overview?projectId=p1");
-
-      expect(response.status).toBe(200);
-      // Only the requested project with beads should trigger calls
-      expect(getProjectOverview).toHaveBeenCalledTimes(1);
-      expect(getProjectOverview).toHaveBeenCalledWith("/Users/test/code/test-project");
-    });
-
-    it("should return empty beads when no projectId is specified", async () => {
-      const projects = [
-        createMockProject({ id: "p1", name: "proj-a", hasBeads: true }),
-      ];
-      vi.mocked(listProjects).mockReturnValue({ success: true, data: projects });
-      vi.mocked(getAgents).mockResolvedValue({ success: true, data: [] });
-
-      const response = await request(app).get("/api/overview");
-
-      expect(response.status).toBe(200);
-      expect(response.body.data.beads).toEqual({ open: [], inProgress: [], recentlyClosed: [] });
-      // No beads service calls when no projectId param
-      expect(getProjectOverview).not.toHaveBeenCalled();
-    });
-
-    it("should return empty data when no projects exist", async () => {
-      vi.mocked(listProjects).mockReturnValue({ success: true, data: [] });
-      vi.mocked(getAgents).mockResolvedValue({ success: true, data: [] });
-
-      const response = await request(app).get("/api/overview");
-
-      expect(response.status).toBe(200);
-      expect(response.body.data.projects).toEqual([]);
-      expect(response.body.data.beads).toEqual({ open: [], inProgress: [], recentlyClosed: [] });
-      expect(response.body.data.epics).toEqual({ inProgress: [], recentlyCompleted: [] });
-    });
-
-    it("should return 500 when listProjects fails", async () => {
-      vi.mocked(listProjects).mockReturnValue({
-        success: false,
-        error: { code: "INTERNAL_ERROR", message: "Disk read failed" },
-      });
-
-      const response = await request(app).get("/api/overview");
-
-      expect(response.status).toBe(500);
-      expect(response.body.success).toBe(false);
-    });
-
-    it("should include agents with unread counts", async () => {
-      vi.mocked(listProjects).mockReturnValue({ success: true, data: [] });
-      vi.mocked(getAgents).mockResolvedValue({
-        success: true,
-        data: [
-          { id: "agent-1", name: "agent-1", type: "crew", project: "", status: "working", currentTask: "building stuff" },
-        ],
-      });
-
-      (mockStore.getUnreadCounts as ReturnType<typeof vi.fn>).mockReturnValue([
-        { agentId: "agent-1", count: 5 },
-      ]);
-      (mockStore.getUnreadSummaries as ReturnType<typeof vi.fn>).mockReturnValue([
-        { agentId: "agent-1", unreadCount: 5, latestBody: "hello" },
-      ]);
-
-      const response = await request(app).get("/api/overview");
-
-      expect(response.status).toBe(200);
-      expect(response.body.data.agents).toHaveLength(1);
-      expect(response.body.data.agents[0].unreadCount).toBe(5);
-      expect(response.body.data.agents[0].currentBead).toBe("building stuff");
-    });
-
-    it("should handle unexpected errors with 500", async () => {
-      vi.mocked(listProjects).mockImplementation(() => {
-        throw new Error("Unexpected crash");
-      });
-
-      const response = await request(app).get("/api/overview");
-
-      expect(response.status).toBe(500);
-      expect(response.body.success).toBe(false);
-    });
+    expect(res.status).toBe(500);
+    expect(res.body.success).toBe(false);
   });
 });

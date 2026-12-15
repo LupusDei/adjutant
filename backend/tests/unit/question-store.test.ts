@@ -52,7 +52,7 @@ describe("QuestionStore.fileQuestion", () => {
     expect(q.context).toBeUndefined();
     expect(q.category).toBeUndefined();
     expect(q.suggestedOptions).toBeUndefined();
-    expect(q.beadId).toBeUndefined();
+    expect(q.taskId).toBeUndefined();
     expect(q.conversationId).toBeUndefined();
   });
 
@@ -65,7 +65,7 @@ describe("QuestionStore.fileQuestion", () => {
       category: "decision",
       urgency: "high",
       suggestedOptions: ["redis", "memcached", "local-cache"],
-      beadId: "adj-999",
+      taskId: "T-999",
       conversationId: "dm_conv_xyz",
     });
 
@@ -73,7 +73,7 @@ describe("QuestionStore.fileQuestion", () => {
     expect(q.category).toBe("decision");
     expect(q.context).toBe("We have a 200ms latency budget");
     expect(q.suggestedOptions).toEqual(["redis", "memcached", "local-cache"]);
-    expect(q.beadId).toBe("adj-999");
+    expect(q.taskId).toBe("T-999");
     expect(q.conversationId).toBe("dm_conv_xyz");
   });
 

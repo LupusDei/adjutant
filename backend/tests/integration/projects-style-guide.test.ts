@@ -26,19 +26,11 @@ vi.mock("../../src/services/database.js", () => ({
 }));
 
 import { createProjectsRouter } from "../../src/routes/projects.js";
-import type { MessageStore } from "../../src/services/message-store.js";
-
-// The style-guide routes never touch the message store; a minimal stub suffices
-// for the router factory.
-const mockStore = {
-  getUnreadCounts: vi.fn().mockReturnValue([]),
-  getUnreadSummaries: vi.fn().mockReturnValue([]),
-} as unknown as MessageStore;
 
 function createTestApp(): Express {
   const app = express();
   app.use(express.json());
-  app.use("/api/projects", createProjectsRouter(mockStore));
+  app.use("/api/projects", createProjectsRouter());
   return app;
 }
 

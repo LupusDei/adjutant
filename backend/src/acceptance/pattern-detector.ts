@@ -221,10 +221,10 @@ const PRECONDITION_PATTERNS: PreconditionPattern[] = [
     regex: /persona/i,
     extract: () => ({ type: "persona" }),
   },
-  // "a bead exists" / "beads exist"
+  // "a task exists" / "tasks exist"
   {
-    regex: /beads?\s+exist/i,
-    extract: () => ({ type: "agent", params: { entity: "bead" } }),
+    regex: /tasks?\s+exist/i,
+    extract: () => ({ type: "agent", params: { entity: "task" } }),
   },
   // "events exist"
   {

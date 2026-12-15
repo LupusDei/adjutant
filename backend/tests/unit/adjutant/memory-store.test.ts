@@ -129,11 +129,9 @@ describe("Memory Store Migration (011-memory-store.sql)", () => {
 
       expect(colNames).toContain("id");
       expect(colNames).toContain("session_date");
-      expect(colNames).toContain("beads_closed");
-      expect(colNames).toContain("beads_failed");
+      expect(colNames).toContain("tasks_completed");
       expect(colNames).toContain("corrections_received");
       expect(colNames).toContain("agents_used");
-      expect(colNames).toContain("avg_bead_time_mins");
       expect(colNames).toContain("went_well");
       expect(colNames).toContain("went_wrong");
       expect(colNames).toContain("action_items");
@@ -145,14 +143,12 @@ describe("Memory Store Migration (011-memory-store.sql)", () => {
       db.prepare(
         "INSERT INTO adjutant_retrospectives (session_date) VALUES (?)"
       ).run("2026-03-08");
-      const row = db.prepare("SELECT beads_closed, beads_failed, corrections_received, agents_used FROM adjutant_retrospectives WHERE id = 1").get() as {
-        beads_closed: number;
-        beads_failed: number;
+      const row = db.prepare("SELECT tasks_completed, corrections_received, agents_used FROM adjutant_retrospectives WHERE id = 1").get() as {
+        tasks_completed: number;
         corrections_received: number;
         agents_used: number;
       };
-      expect(row.beads_closed).toBe(0);
-      expect(row.beads_failed).toBe(0);
+      expect(row.tasks_completed).toBe(0);
       expect(row.corrections_received).toBe(0);
       expect(row.agents_used).toBe(0);
     });

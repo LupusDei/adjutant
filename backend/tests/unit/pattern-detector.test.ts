@@ -437,8 +437,8 @@ describe("detectPrecondition — extended entity types (adj-058.17)", () => {
     expect(result.type).not.toBe("none");
   });
 
-  it("should detect bead preconditions", () => {
-    const result = detectPrecondition("a bead exists with status open");
+  it("should detect task preconditions", () => {
+    const result = detectPrecondition("a task exists with status todo");
     expect(result.type).not.toBe("none");
   });
 

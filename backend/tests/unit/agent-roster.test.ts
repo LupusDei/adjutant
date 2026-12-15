@@ -147,7 +147,7 @@ describe("getFleetRoster", () => {
 
   it("should still report connected agents when the tmux roster cannot be read", async () => {
     // Losing the tmux listing must not erase the fleet: an infrastructure blip
-    // reported as "these agents do not exist" is the failure this bead is about.
+    // reported as "these agents do not exist" is the failure this guards against.
     mockGetAgents.mockResolvedValue({ success: false, error: { message: "tmux down" } });
     mockGetConnectedAgents.mockReturnValue([connection("Adjudicator")]);
 

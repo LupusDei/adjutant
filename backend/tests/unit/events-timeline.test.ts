@@ -110,25 +110,25 @@ describe("GET /api/events/timeline", () => {
     expect(res.body.events[0].eventType).toBe("announcement");
   });
 
-  it("should filter by beadId", async () => {
+  it("should filter by taskId", async () => {
     const { createEventStore } = await import("../../src/services/event-store.js");
     const { createEventsRouter } = await import("../../src/routes/events.js");
     const express = (await import("express")).default;
 
     const eventStore = createEventStore(db);
-    eventStore.insertEvent({ eventType: "bead_updated", agentId: "system", action: "U1", beadId: "adj-1" });
-    eventStore.insertEvent({ eventType: "bead_updated", agentId: "system", action: "U2", beadId: "adj-2" });
+    eventStore.insertEvent({ eventType: "task_updated", agentId: "system", action: "U1", taskId: "T-1" });
+    eventStore.insertEvent({ eventType: "task_updated", agentId: "system", action: "U2", taskId: "T-2" });
 
     const app = express();
     app.use(express.json());
     app.use("/api/events", createEventsRouter(eventStore));
 
     const { default: request } = await import("supertest");
-    const res = await request(app).get("/api/events/timeline?beadId=adj-1");
+    const res = await request(app).get("/api/events/timeline?taskId=T-1");
 
     expect(res.status).toBe(200);
     expect(res.body.events).toHaveLength(1);
-    expect(res.body.events[0].beadId).toBe("adj-1");
+    expect(res.body.events[0].taskId).toBe("T-1");
   });
 
   it("should filter by after timestamp", async () => {

@@ -233,15 +233,15 @@ describe("bridge-routes: POST /api/bridge/tool", () => {
   it("should reject a non-whitelisted tool with 403 TOOL_NOT_ALLOWED", async () => {
     const result: BridgeToolResult = {
       ok: false,
-      tool: "create_bead",
+      tool: "create_task",
       projectId: null,
-      error: { code: "TOOL_NOT_ALLOWED", message: "Tool 'create_bead' is not in the read-only Bridge whitelist." },
+      error: { code: "TOOL_NOT_ALLOWED", message: "Tool 'create_task' is not in the read-only Bridge whitelist." },
     };
     const executeTool = vi.fn().mockResolvedValue(result);
     const { app } = makeApp({ executeTool });
 
     const res = await request(app).post("/api/bridge/tool")
-      .set("Authorization", `Bearer ${VALID_TEST_KEY}`).send({ tool: "create_bead" });
+      .set("Authorization", `Bearer ${VALID_TEST_KEY}`).send({ tool: "create_task" });
 
     expect(res.status).toBe(403);
     expect(res.body.success).toBe(false);
@@ -263,7 +263,7 @@ describe("bridge-routes: POST /api/bridge/tool", () => {
   it("should map PROJECT_NOT_FOUND to 404", async () => {
     const result: BridgeToolResult = {
       ok: false,
-      tool: "list_beads",
+      tool: "list_tasks",
       projectId: "missing",
       error: { code: "PROJECT_NOT_FOUND", message: "Project 'missing' not found." },
     };
@@ -271,7 +271,7 @@ describe("bridge-routes: POST /api/bridge/tool", () => {
     const { app } = makeApp({ executeTool });
 
     const res = await request(app).post("/api/bridge/tool")
-      .set("Authorization", `Bearer ${VALID_TEST_KEY}`).send({ tool: "list_beads", projectId: "missing" });
+      .set("Authorization", `Bearer ${VALID_TEST_KEY}`).send({ tool: "list_tasks", projectId: "missing" });
 
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe("PROJECT_NOT_FOUND");
@@ -280,15 +280,15 @@ describe("bridge-routes: POST /api/bridge/tool", () => {
   it("should map a TOOL_FAILED execution error to 500", async () => {
     const result: BridgeToolResult = {
       ok: false,
-      tool: "list_beads",
+      tool: "list_tasks",
       projectId: "p1",
-      error: { code: "TOOL_FAILED", message: "bd exec failed" },
+      error: { code: "TOOL_FAILED", message: "database is locked" },
     };
     const executeTool = vi.fn().mockResolvedValue(result);
     const { app } = makeApp({ executeTool });
 
     const res = await request(app).post("/api/bridge/tool")
-      .set("Authorization", `Bearer ${VALID_TEST_KEY}`).send({ tool: "list_beads", projectId: "p1" });
+      .set("Authorization", `Bearer ${VALID_TEST_KEY}`).send({ tool: "list_tasks", projectId: "p1" });
 
     expect(res.status).toBe(500);
     expect(res.body.error.code).toBe("TOOL_FAILED");

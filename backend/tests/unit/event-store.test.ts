@@ -55,12 +55,12 @@ describe("EventStore", () => {
       expect(event.agentId).toBe("agent-1");
       expect(event.action).toBe("Status: working");
       expect(event.detail).toEqual({ status: "working", task: "Building feature" });
-      expect(event.beadId).toBeNull();
+      expect(event.taskId).toBeNull();
       expect(event.messageId).toBeNull();
       expect(event.createdAt).toBeTruthy();
     });
 
-    it("should store optional beadId and messageId", async () => {
+    it("should store optional taskId and messageId", async () => {
       const { createEventStore } = await import("../../src/services/event-store.js");
       const store = createEventStore(db);
 
@@ -69,11 +69,11 @@ describe("EventStore", () => {
         agentId: "agent-1",
         action: "completion: Done",
         detail: { type: "completion" },
-        beadId: "adj-42",
+        taskId: "T-42",
         messageId: "msg-abc",
       });
 
-      expect(event.beadId).toBe("adj-42");
+      expect(event.taskId).toBe("T-42");
       expect(event.messageId).toBe("msg-abc");
     });
 
@@ -82,9 +82,9 @@ describe("EventStore", () => {
       const store = createEventStore(db);
 
       const event = store.insertEvent({
-        eventType: "bead_closed",
+        eventType: "task_completed",
         agentId: "system",
-        action: "Closed bead adj-1",
+        action: "Completed T-1",
       });
 
       expect(event.detail).toBeNull();
@@ -152,16 +152,16 @@ describe("EventStore", () => {
       expect(events[0]!.eventType).toBe("announcement");
     });
 
-    it("should filter by beadId", async () => {
+    it("should filter by taskId", async () => {
       const { createEventStore } = await import("../../src/services/event-store.js");
       const store = createEventStore(db);
 
-      store.insertEvent({ eventType: "bead_updated", agentId: "system", action: "Updated adj-1", beadId: "adj-1" });
-      store.insertEvent({ eventType: "bead_updated", agentId: "system", action: "Updated adj-2", beadId: "adj-2" });
+      store.insertEvent({ eventType: "task_updated", agentId: "system", action: "Updated T-1", taskId: "T-1" });
+      store.insertEvent({ eventType: "task_updated", agentId: "system", action: "Updated T-2", taskId: "T-2" });
 
-      const events = store.getEvents({ beadId: "adj-1" });
+      const events = store.getEvents({ taskId: "T-1" });
       expect(events).toHaveLength(1);
-      expect(events[0]!.beadId).toBe("adj-1");
+      expect(events[0]!.taskId).toBe("T-1");
     });
 
     it("should support before cursor for pagination", async () => {

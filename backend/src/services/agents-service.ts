@@ -2,7 +2,7 @@
  * Agents service for Adjutant.
  *
  * Retrieves and transforms agent information into CrewMember format
- * for the dashboard display using bd/tmux data.
+ * for the dashboard display, from tmux sessions and MCP status.
  */
 
 import { getEventBus } from "./event-bus.js";
@@ -201,7 +201,6 @@ function enrichWithMcpStatus(members: CrewMember[]): void {
     if (mapped) {
       member.status = mapped;
     }
-    // MCP task always takes priority (more current than hookBead)
     if (mcpStatus.task) {
       member.currentTask = mcpStatus.task;
     }

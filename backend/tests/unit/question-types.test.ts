@@ -84,7 +84,7 @@ describe("AgentQuestionSchema", () => {
     answerBody: null,
     chosenOption: null,
     answeredBy: null,
-    beadId: "adj-123",
+    taskId: "T-123",
     conversationId: "dm_conv_abc",
     createdAt: "2026-05-31T10:00:00.000Z",
     answeredAt: null,
@@ -171,7 +171,7 @@ describe("FileQuestionSchema", () => {
       category: "decision",
       urgency: "high",
       suggestedOptions: ["yes", "no", "defer"],
-      beadId: "adj-42",
+      taskId: "T-42",
       conversationId: "dm_abc",
     });
     expect(result.success).toBe(true);

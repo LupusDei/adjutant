@@ -8,7 +8,7 @@
  * The containment that replaces "no scripts" is NOT origin isolation, because origin isolation
  * does not hold here: the backend runs `app.use(cors())` (wildcard Access-Control-Allow-Origin)
  * and apiKeyAuth is in open mode with zero keys configured, so ANY script — even one in an
- * opaque-origin sandboxed iframe — could fetch the fleet API and read messages, agents and beads.
+ * opaque-origin sandboxed iframe — could fetch the fleet API and read messages, agents and tasks.
  *
  * So the rule is: SCRIPTS MAY RUN, SCRIPTS MAY NOT TALK. `connect-src 'none'` plus
  * `default-src 'none'` removes fetch/XHR/WebSocket/beacon and outbound image loads, which is the

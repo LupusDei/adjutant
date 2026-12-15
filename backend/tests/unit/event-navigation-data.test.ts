@@ -44,7 +44,7 @@ describe("Event Navigation Data", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Task 1: proposal_completed events include proposalId in detail
+  // proposal_completed events include proposalId in detail
   // -------------------------------------------------------------------------
   describe("proposal_completed events", () => {
     it("should include proposalId in detail", () => {
@@ -82,61 +82,7 @@ describe("Event Navigation Data", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Task 2: bead_closed events have beadId set on the event itself
-  // -------------------------------------------------------------------------
-  describe("bead_closed events", () => {
-    it("should have beadId set at the event level", () => {
-      // Mirrors the insertEvent call in backend/src/services/mcp-tools/beads.ts:234-241
-      const input: InsertEventInput = {
-        eventType: "bead_closed",
-        agentId: "engineer-1",
-        action: "Closed bead adj-175.1.1",
-        detail: { id: "adj-175.1.1", reason: "completed" },
-        beadId: "adj-175.1.1",
-      };
-
-      const event = eventStore.insertEvent(input);
-
-      expect(event.beadId).toBe("adj-175.1.1");
-      expect(event.detail!["id"]).toBe("adj-175.1.1");
-    });
-
-    it("should have beadId set even when reason is undefined", () => {
-      // close_bead can be called without a reason
-      const input: InsertEventInput = {
-        eventType: "bead_closed",
-        agentId: "system",
-        action: "Closed bead adj-100",
-        detail: { id: "adj-100", reason: undefined },
-        beadId: "adj-100",
-      };
-
-      const event = eventStore.insertEvent(input);
-
-      expect(event.beadId).toBe("adj-100");
-    });
-  });
-
-  describe("bead_updated events", () => {
-    it("should have beadId set at the event level", () => {
-      // Mirrors the insertEvent call in backend/src/services/mcp-tools/beads.ts:183-190
-      const input: InsertEventInput = {
-        eventType: "bead_updated",
-        agentId: "engineer-1",
-        action: "Updated bead adj-175.1.2",
-        detail: { id: "adj-175.1.2", status: "in_progress", assignee: "engineer-1" },
-        beadId: "adj-175.1.2",
-      };
-
-      const event = eventStore.insertEvent(input);
-
-      expect(event.beadId).toBe("adj-175.1.2");
-      expect(event.detail!["id"]).toBe("adj-175.1.2");
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // Task 3: coordinator_action events for agent targets include agentId/target
+  // coordinator_action events for agent targets include agentId/target
   // -------------------------------------------------------------------------
   describe("coordinator_action events", () => {
     it("should include target agent name for spawn_worker", () => {
@@ -170,7 +116,7 @@ describe("Event Navigation Data", () => {
           behavior: "adjutant",
           action: "nudge_agent",
           target: "engineer-3",
-          reason: "Nudge: Please check your bead status...",
+          reason: "Nudge: Please check your task status...",
         },
       };
 
@@ -202,54 +148,17 @@ describe("Event Navigation Data", () => {
       expect(event.detail!["action"]).toBe("decommission_agent");
     });
 
-    it("should include both beadId and agentId for assign_bead", () => {
-      // Mirrors emitCoordinatorAction for assign_bead in coordination.ts:263-270
-      // After adj-175.1.3 fix: agentId is now included via extraDetail
-      const input: InsertEventInput = {
+    it("should carry the task a worker was spawned for", () => {
+      const event = eventStore.insertEvent({
         eventType: "coordinator_action",
         agentId: "adjutant-coordinator",
-        action: "assign_bead: adj-175.1.1",
-        detail: {
-          behavior: "adjutant",
-          action: "assign_bead",
-          target: "adj-175.1.1",
-          reason: "Best fit for this task",
-          agentId: "engineer-1",  // Added by adj-175.1.3 fix
-        },
-        beadId: "adj-175.1.1",  // Set by emitCoordinatorAction when target starts with "adj-"
-      };
+        action: "spawn_worker: engineer-5",
+        detail: { behavior: "adjutant", action: "spawn_worker", target: "engineer-5", reason: null },
+        taskId: "T-12",
+      });
 
-      const event = eventStore.insertEvent(input);
-
-      expect(event.detail).not.toBeNull();
-      // The iOS app needs both the bead target and the assigned agent
-      expect(event.detail!["target"]).toBe("adj-175.1.1");
-      expect(event.detail!["agentId"]).toBe("engineer-1");
-      expect(event.beadId).toBe("adj-175.1.1");
-    });
-
-    it("should set beadId on event when target is a bead ID", () => {
-      // emitCoordinatorAction sets beadId when target starts with "adj-" (coordination.ts:137-139)
-      const input: InsertEventInput = {
-        eventType: "coordinator_action",
-        agentId: "adjutant-coordinator",
-        action: "assign_bead: adj-200",
-        detail: {
-          behavior: "adjutant",
-          action: "assign_bead",
-          target: "adj-200",
-          reason: "Reassignment",
-          agentId: "engineer-2",
-        },
-      };
-      // Replicate the beadId logic from emitCoordinatorAction
-      if (input.detail?.["target"] && String(input.detail["target"]).startsWith("adj-")) {
-        input.beadId = String(input.detail["target"]);
-      }
-
-      const event = eventStore.insertEvent(input);
-
-      expect(event.beadId).toBe("adj-200");
+      expect(event.taskId).toBe("T-12");
+      expect(event.detail!["target"]).toBe("engineer-5");
     });
   });
 });

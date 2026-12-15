@@ -7,8 +7,7 @@
  * on session end, distills the session's DOMINANT usage pattern into the SAME adjutant
  * {@link MemoryStore} the rest of the self-improvement loop already reads (memory-reviewer,
  * self-improver). It is NOT a parallel memory system — it writes one learning to the existing
- * store, exactly like the memory-collector behavior writes learnings from bead outcomes
- * (Constitution Rules 4 + 9).
+ * store (Constitution Rules 4 + 9).
  *
  * Why a usage PATTERN and not a transcript: server-side we have the avatar's tool calls, not
  * the Commander's spoken words (the Runway SDK exposes no transcript stream — see avatar.ts).
@@ -61,13 +60,13 @@ const TOOL_PATTERN: Readonly<Record<string, BridgeUsagePattern>> = {
   list_questions: "triage",
   answer_question: "triage",
   // Planning / dispatching work.
-  create_bead: "plan",
+  create_task: "plan",
   spawn_worker: "plan",
   // Checking live fleet status / recalling context.
   list_agents: "monitor",
   get_agent_detail: "monitor",
   get_project_state: "monitor",
-  list_beads: "monitor",
+  list_tasks: "monitor",
   get_auto_develop_status: "monitor",
   read_messages: "monitor",
   query_memories: "monitor",
@@ -77,7 +76,7 @@ const TOOL_PATTERN: Readonly<Record<string, BridgeUsagePattern>> = {
 const PATTERN_PHRASE: Readonly<Record<BridgeUsagePattern, string>> = {
   direct: "direct agents by name to dispatch and steer work",
   triage: "review and answer the open question queue",
-  plan: "plan work — filing beads and spawning workers",
+  plan: "plan work — filing tasks and spawning workers",
   monitor: "check live fleet status and recent activity",
 };
 

@@ -68,7 +68,7 @@ describe("MCP Tool Service Integration", () => {
 
     it("should handle message metadata round-trip", () => {
       const metadata = {
-        beadId: "adj-042",
+        taskId: "T-42",
         progress: 75,
         tags: ["urgent", "frontend"],
       };
@@ -174,19 +174,19 @@ describe("MCP Tool Service Integration", () => {
       expect(found!.action).toBe("Status changed to working");
     });
 
-    it("should insert events with bead context", () => {
+    it("should insert events with task context", () => {
       const event = eventStore.insertEvent({
-        eventType: "bead_update",
+        eventType: "task_updated",
         agentId: "agent-hotel",
-        action: "Bead closed",
-        beadId: "adj-042",
+        action: "Task completed",
+        taskId: "T-42",
         detail: { status: "done" },
       });
 
-      expect(event.beadId).toBe("adj-042");
+      expect(event.taskId).toBe("T-42");
 
       const events = eventStore.getEvents({ agentId: "agent-hotel" });
-      const found = events.find((e) => e.beadId === "adj-042");
+      const found = events.find((e) => e.taskId === "T-42");
       expect(found).toBeDefined();
     });
 
@@ -194,7 +194,7 @@ describe("MCP Tool Service Integration", () => {
       // Insert an event with a manually backdated timestamp
       const id = "prune-test-event";
       db.prepare(`
-        INSERT INTO events (id, event_type, agent_id, action, detail, bead_id, message_id, created_at)
+        INSERT INTO events (id, event_type, agent_id, action, detail, task_id, message_id, created_at)
         VALUES (?, 'test_prune', 'agent-india', 'Old event', NULL, NULL, NULL, datetime('now', '-10 days'))
       `).run(id);
 

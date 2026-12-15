@@ -26,7 +26,7 @@ describe("BRIDGE_RPC_TOOLS descriptors", () => {
         "send_message",
         "nudge_agent",
         "answer_question",
-        "create_bead",
+        "create_task",
         "spawn_worker",
         "store_memory",
         "reinforce_memory",
@@ -96,7 +96,7 @@ describe("BRIDGE_RPC_TOOLS descriptors", () => {
     expect(spawn).toBeDefined();
     const paramNames = spawn!.parameters.map((p) => p.name).sort();
     expect(paramNames).toEqual(["agentType", "confirm", "project", "task"]);
-    // No project/epic/bead id — at most a project NAME — and a confirm requirement.
+    // No project or task id — at most a project NAME — and a confirm requirement.
     expect(spawn!.description.toLowerCase()).toMatch(/confirm/);
     expect(spawn!.description.toLowerCase()).toMatch(/name/);
   });
@@ -111,12 +111,12 @@ describe("BRIDGE_RPC_TOOLS descriptors", () => {
     }
   });
 
-  it("should describe send_message with { to, body } and state NO project/epic/bead id is needed", () => {
+  it("should describe send_message with { to, body } and state NO project or task id is needed", () => {
     const send = BRIDGE_RPC_TOOLS.find((t) => t.name === "send_message");
     expect(send).toBeDefined();
     const paramNames = send!.parameters.map((p) => p.name).sort();
     expect(paramNames).toEqual(["body", "to"]);
-    expect(send!.description.toLowerCase()).toMatch(/do not need|don't need|no .*(project|epic|bead)/);
+    expect(send!.description.toLowerCase()).toMatch(/do not need|don't need|no .*(project|task)/);
   });
 
   it("should NOT expose a projectId parameter (it is injected server-side from session context)", () => {
@@ -152,13 +152,13 @@ describe("composeBridgePersonality", () => {
     expect(text).toContain("send_message");
     // Tells the avatar it can direct agents by name...
     expect(text).toMatch(/by name/);
-    // ...and that no project/epic/bead id is required.
-    expect(text).toMatch(/do not need|don't need|no .*(project|epic|bead) id/);
+    // ...and that no project or task id is required.
+    expect(text).toMatch(/do not need|don't need|no .*(project|task) id/);
   });
 
   it("should name the full safe-write command toolset in the persona", () => {
     const text = BRIDGE_RPC_PERSONALITY.toLowerCase();
-    for (const tool of ["send_message", "nudge_agent", "answer_question", "create_bead", "spawn_worker"]) {
+    for (const tool of ["send_message", "nudge_agent", "answer_question", "create_task", "spawn_worker"]) {
       expect(text).toContain(tool);
     }
   });
@@ -187,12 +187,12 @@ describe("composeBridgePersonality", () => {
     expect(text).toMatch(/spawn_worker[^.]*\b(except|exception|not|never)\b|\b(except|exception|not|never)\b[^.]*spawn_worker/);
   });
 
-  it("should require stating role, project, and task/bead and WAITING for an explicit affirmative (adj-202.5.3 P1)", () => {
+  it("should require stating role, project, and task and WAITING for an explicit affirmative (adj-202.5.3 P1)", () => {
     const text = BRIDGE_RPC_PERSONALITY.toLowerCase();
-    // The read-back must enumerate what will be spawned: role/persona, target project, the task/bead.
+    // The read-back must enumerate what will be spawned: role/persona, target project, the task.
     expect(text).toMatch(/role|persona/);
     expect(text).toMatch(/project/);
-    expect(text).toMatch(/task|bead/);
+    expect(text).toMatch(/the task/);
     // And it must WAIT for an explicit affirmative before firing (not just "confirm" generically).
     expect(text).toMatch(/wait/);
     expect(text).toMatch(/explicit/);

@@ -5,7 +5,7 @@
  * GET /api/events/timeline - Paginated timeline of agent events.
  *
  * Event types (SSE):
- * - bead_update: Bead created/updated/closed
+ * - task_update: Task created/updated/completed/assigned/deleted
  * - agent_status: Agent status changes
  * - power_state: Power state transitions
  * - mode_changed: Deployment mode switch
@@ -25,10 +25,11 @@ import { TimelineQuerySchema } from "../types/events.js";
  *  Not every EventName needs an SSE mapping — some events (e.g. stream:output)
  *  are delivered only via dedicated WebSocket channels. */
 const EVENT_TYPE_MAP: Partial<Record<EventName, string>> = {
-  "bead:created": "bead_update",
-  "bead:updated": "bead_update",
-  "bead:closed": "bead_update",
-  "bead:assigned": "bead_update",
+  "task:created": "task_update",
+  "task:updated": "task_update",
+  "task:completed": "task_update",
+  "task:assigned": "task_update",
+  "task:deleted": "task_update",
   "agent:status_changed": "agent_status",
   "stream:status": "stream_status",
   "session:cost": "session_cost",
@@ -104,7 +105,7 @@ export function createEventsRouter(eventStore?: EventStore): Router {
       const sseEventType = EVENT_TYPE_MAP[eventName];
       if (!sseEventType) return;
 
-      // Add action field to disambiguate within event type (e.g., bead_update can be create/update/close)
+      // Add action field to disambiguate within event type (e.g., task_update can be created/updated/completed)
       const payload = {
         ...(data as Record<string, unknown>),
         action: eventName.split(":")[1],

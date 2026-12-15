@@ -28,8 +28,6 @@ export interface Project {
   mode: "swarm";
   sessions: string[];
   createdAt: string;
-  /** Whether this project has a .beads/ directory */
-  hasBeads?: boolean | undefined;
   /** Whether auto-develop mode is enabled for this project */
   autoDevelop: boolean;
   /** ISO timestamp when auto-develop was paused, if paused */
@@ -87,7 +85,6 @@ export interface ProjectHealth {
   projectId: string;
   pathExists: boolean;
   hasGit: boolean;
-  hasBeads: boolean;
   /** Git remote URL, if available */
   gitRemote?: string | undefined;
   /** Overall health: "healthy" if path + git exist, "stale" if path missing, "degraded" if path exists but git missing */
@@ -137,25 +134,8 @@ export function isValidHexColor(value: string): boolean {
 const DEFAULT_PROJECTS_BASE = join(homedir(), "projects");
 const DEFAULT_SCAN_DEPTH = 1;
 const MAX_SCAN_DEPTH = 3;
-const SKIP_DIRS = new Set(["node_modules", ".git", ".beads", "dist", "build", ".next", "__pycache__"]);
-
-// ============================================================================
-// hasBeads Cache (adj-110.2.6)
-// ============================================================================
-
-/** TTL cache for hasBeadsDb() to avoid O(3N) blocking existsSync per listProjects call. */
-const hasBeadsCache = new Map<string, { value: boolean; expires: number }>();
-const HAS_BEADS_TTL_MS = 10_000; // 10 seconds
-
-function hasBeadsCached(dirPath: string): boolean {
-  const now = Date.now();
-  const cached = hasBeadsCache.get(dirPath);
-  if (cached && cached.expires > now) return cached.value;
-
-  const value = hasBeadsDb(dirPath);
-  hasBeadsCache.set(dirPath, { value, expires: now + HAS_BEADS_TTL_MS });
-  return value;
-}
+/** Never descended into while scanning. Hidden directories are skipped as well. */
+const SKIP_DIRS = new Set(["node_modules", "dist", "build", "__pycache__"]);
 
 // ============================================================================
 // Row Mapping
@@ -163,7 +143,6 @@ function hasBeadsCached(dirPath: string): boolean {
 
 /**
  * Map a SQLite row to the Project interface.
- * hasBeads is computed on read (with TTL cache), not stored.
  * sessions is always [] — the column was removed in migration 023.
  */
 function rowToProject(row: ProjectRow): Project {
@@ -175,7 +154,6 @@ function rowToProject(row: ProjectRow): Project {
     mode: "swarm",
     sessions: [],
     createdAt: row.created_at,
-    hasBeads: hasBeadsCached(row.path),
     autoDevelop: row.auto_develop === 1,
     autoDevelopPausedAt: row.auto_develop_paused_at ?? undefined,
     visionContext: row.vision_context ?? undefined,
@@ -230,25 +208,9 @@ function nameFromCloneUrl(url: string): string {
 // Project Detection Helpers
 // ============================================================================
 
-/**
- * Check if a directory contains a beads database.
- * Accepts: beads.db (SQLite), dolt/ (Dolt backend), or config.yaml (minimal signal).
- */
-function hasBeadsDb(dirPath: string): boolean {
-  const beadsDir = join(dirPath, ".beads");
-  return (
-    existsSync(join(beadsDir, "beads.db")) ||
-    existsSync(join(beadsDir, "dolt")) ||
-    existsSync(join(beadsDir, "config.yaml"))
-  );
-}
-
-/**
- * Check if a directory qualifies as a project.
- * A directory is a project if it has a `.git/` directory OR a `.beads/beads.db`.
- */
+/** A directory is a project if it is a git checkout (`.git` is a file in a worktree). */
 function isProjectDir(dirPath: string): boolean {
-  return existsSync(join(dirPath, ".git")) || hasBeadsDb(dirPath);
+  return existsSync(join(dirPath, ".git"));
 }
 
 /**
@@ -303,12 +265,9 @@ function scanForProjects(
  *
  * Auto-registers:
  * 1. The project root itself (marked as active)
- * 2. Child directories that contain a `.git/` directory or `.beads/beads.db`
+ * 2. Child directories that are git checkouts
  *
- * Detection criteria: A directory is a project if it has `.git/` OR `.beads/beads.db`.
- * The `hasBeads` field is computed on read via `hasBeadsDb(path)`.
- *
- * Skips: node_modules, .git, .beads, dist, build, hidden dirs (`.` prefix), non-directories.
+ * Skips: node_modules, dist, build, hidden dirs (`.` prefix), non-directories.
  * De-duplicates against already-registered paths.
  *
  * @param options.maxDepth - How deep to scan (default 1, max 3). Depth 0 = root only.
@@ -342,15 +301,15 @@ export function discoverLocalProjects(options?: DiscoverOptions): ProjectsServic
 
       const rootProject: Project = {
         id, name, path: projectRoot, gitRemote, mode: "swarm",
-        sessions: [], createdAt, hasBeads: hasBeadsDb(projectRoot),
+        sessions: [], createdAt,
         autoDevelop: false,
       };
       discovered.push(rootProject);
-      logInfo("discovered project root", { id, name, path: projectRoot, hasBeads: rootProject.hasBeads });
+      logInfo("discovered project root", { id, name, path: projectRoot });
     }
     // adj-162: removed "mark root project as active" logic — no active concept
 
-    // Scan child directories for projects (git repos or beads repos)
+    // Scan child directories for projects
     // maxDepth 0 = root only, no child scan
     if (maxDepth > 0 && existsSync(projectRoot)) {
       const projectPaths = scanForProjects(projectRoot, maxDepth - 1);
@@ -370,11 +329,11 @@ export function discoverLocalProjects(options?: DiscoverOptions): ProjectsServic
 
           const project: Project = {
             id, name, path: childPath, gitRemote, mode: "swarm",
-            sessions: [], createdAt, hasBeads: hasBeadsDb(childPath),
+            sessions: [], createdAt,
             autoDevelop: false,
           };
           discovered.push(project);
-          logInfo("discovered child project", { id, name, path: childPath, hasBeads: project.hasBeads });
+          logInfo("discovered child project", { id, name, path: childPath });
         }
       });
       insertBatch();
@@ -618,7 +577,7 @@ export function deleteProject(id: string): ProjectsServiceResult<{ id: string; d
 /**
  * Check the health of a registered project.
  *
- * Verifies: path exists, .git/ valid, .beads/ present.
+ * Verifies that its path exists and is a git checkout.
  * Returns a health status: "healthy", "degraded", or "stale".
  */
 export function checkProjectHealth(id: string): ProjectsServiceResult<ProjectHealth> {
@@ -631,7 +590,6 @@ export function checkProjectHealth(id: string): ProjectsServiceResult<ProjectHea
 
     const pathExists = existsSync(row.path);
     const hasGit = pathExists && existsSync(join(row.path, ".git"));
-    const beads = pathExists && hasBeadsDb(row.path);
 
     let status: ProjectHealth["status"];
     if (!pathExists) {
@@ -646,7 +604,7 @@ export function checkProjectHealth(id: string): ProjectsServiceResult<ProjectHea
 
     return {
       success: true,
-      data: { projectId: id, pathExists, hasGit, hasBeads: beads, gitRemote, status },
+      data: { projectId: id, pathExists, hasGit, gitRemote, status },
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to check project health";

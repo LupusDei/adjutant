@@ -134,13 +134,13 @@ export class SessionBridge {
             const session = this.registry.get(sessionId);
             const projectPath = session?.projectPath ?? "";
             const agentId = session?.name;
-            const beadId = agentId ? getAgentStatuses().get(agentId)?.beadId : undefined;
+            const taskId = agentId ? getAgentStatuses().get(agentId)?.taskId : undefined;
             recordCostUpdate(sessionId, projectPath, {
               ...(event.tokens ? { tokens: event.tokens } : {}),
               ...(event.cost !== undefined ? { cost: event.cost } : {}),
               ...(event.contextPercent !== undefined ? { contextPercent: event.contextPercent } : {}),
               ...(agentId ? { agentId } : {}),
-              ...(beadId ? { beadId } : {}),
+              ...(taskId ? { taskId } : {}),
             });
           }
         }

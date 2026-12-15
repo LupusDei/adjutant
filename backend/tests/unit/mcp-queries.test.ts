@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import Database from "better-sqlite3";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { MessageStore } from "../../src/services/message-store.js";
 
@@ -15,30 +16,27 @@ vi.mock("../../src/utils/index.js", () => ({
 // ============================================================================
 
 // Capture tool registrations so we can invoke them in tests
-const registeredTools = new Map<string, { schema: unknown; handler: Function }>();
+const registeredTools = new Map<string, { handler: Function }>();
 
 const mockServer = {
-  tool: vi.fn((name: string, schema: unknown, handler: Function) => {
-    registeredTools.set(name, { schema, handler });
+  // The handler is always last: tool(name, [description], schema, handler)
+  tool: vi.fn((name: string, ...rest: unknown[]) => {
+    registeredTools.set(name, { handler: rest[rest.length - 1] as Function });
   }),
 } as unknown as McpServer;
 
 // Mock mcp-server module
 const mockGetConnectedAgents = vi.fn();
+const mockGetProjectContextBySession = vi.fn();
 vi.mock("../../src/services/mcp-server.js", () => ({
   getConnectedAgents: (...args: unknown[]) => mockGetConnectedAgents(...args),
+  getProjectContextBySession: (...args: unknown[]) => mockGetProjectContextBySession(...args),
 }));
 
 // Mock agents-service module
 const mockGetAgents = vi.fn();
 vi.mock("../../src/services/agents-service.js", () => ({
   getAgents: (...args: unknown[]) => mockGetAgents(...args),
-}));
-
-// Mock bd-client module
-const mockExecBd = vi.fn();
-vi.mock("../../src/services/bd-client.js", () => ({
-  execBd: (...args: unknown[]) => mockExecBd(...args),
 }));
 
 // Mock event-bus
@@ -63,16 +61,18 @@ function createMockStore(overrides: Partial<MessageStore> = {}): MessageStore {
 }
 
 // Import after mocks are set up
+import { runMigrations } from "../../src/services/database.js";
+import { createTaskStore, type TaskStore } from "../../src/services/task-store.js";
 import { registerQueryTools } from "../../src/services/mcp-tools/queries.js";
 
 // ============================================================================
 // Helper to invoke a registered tool
 // ============================================================================
 
-async function invokeTool(name: string, args: Record<string, unknown> = {}) {
+async function invokeTool(name: string, args: Record<string, unknown> = {}, extra: { sessionId?: string } = {}) {
   const tool = registeredTools.get(name);
   if (!tool) throw new Error(`Tool "${name}" not registered`);
-  return tool.handler(args);
+  return tool.handler(args, extra);
 }
 
 // ============================================================================
@@ -81,12 +81,21 @@ async function invokeTool(name: string, args: Record<string, unknown> = {}) {
 
 describe("Query MCP Tools", () => {
   let mockStore: MessageStore;
+  let db: Database.Database;
+  let tasks: TaskStore;
 
   beforeEach(() => {
     vi.clearAllMocks();
     registeredTools.clear();
     mockStore = createMockStore();
-    registerQueryTools(mockServer, mockStore);
+    db = new Database(":memory:");
+    runMigrations(db);
+    tasks = createTaskStore(db);
+    registerQueryTools(mockServer, mockStore, tasks);
+  });
+
+  afterEach(() => {
+    db.close();
   });
 
   describe("registerQueryTools", () => {
@@ -230,20 +239,22 @@ describe("Query MCP Tools", () => {
   // ==========================================================================
 
   describe("get_project_state", () => {
-    it("should return aggregate project state", async () => {
+    beforeEach(() => {
+      mockGetConnectedAgents.mockReturnValue([]);
+      mockGetProjectContextBySession.mockReturnValue(undefined);
+    });
+
+    it("should count the open tasks of the session's project", async () => {
       mockGetConnectedAgents.mockReturnValue([
         { agentId: "researcher", sessionId: "sess-1", connectedAt: new Date() },
         { agentId: "builder", sessionId: "sess-2", connectedAt: new Date() },
       ]);
-
-      mockExecBd.mockResolvedValue({
-        success: true,
-        data: [
-          { id: "bead-1", status: "open", title: "Task 1" },
-          { id: "bead-2", status: "open", title: "Task 2" },
-          { id: "bead-3", status: "closed", title: "Task 3" },
-        ],
-      });
+      mockGetProjectContextBySession.mockReturnValue({ projectId: "proj-a" });
+      tasks.createTask({ projectId: "proj-a", title: "To do" });
+      tasks.createTask({ projectId: "proj-a", title: "Also to do" });
+      tasks.createTask({ projectId: "proj-a", title: "Under way", status: "in_progress" });
+      tasks.createTask({ projectId: "proj-a", title: "Finished", status: "done" });
+      tasks.createTask({ projectId: "proj-b", title: "Someone else's" });
 
       (mockStore.getMessages as ReturnType<typeof vi.fn>).mockReturnValue(
         Array(5).fill({
@@ -254,59 +265,46 @@ describe("Query MCP Tools", () => {
           createdAt: new Date().toISOString(),
         }),
       );
-
       (mockStore.getUnreadCounts as ReturnType<typeof vi.fn>).mockReturnValue([
         { agentId: "researcher", count: 3 },
         { agentId: "builder", count: 1 },
       ]);
 
-      const result = await invokeTool("get_project_state");
-      const data = JSON.parse(result.content[0].text);
+      const result = await invokeTool("get_project_state", {}, { sessionId: "sess-1" });
 
-      expect(data.connectedAgents).toBe(2);
-      expect(data.openBeads).toBe(2);
-      expect(data.recentMessages).toBe(5);
-      expect(data.unreadCounts).toEqual([
-        { agentId: "researcher", count: 3 },
-        { agentId: "builder", count: 1 },
-      ]);
-    });
-
-    it("should handle bd-client failure gracefully", async () => {
-      mockGetConnectedAgents.mockReturnValue([]);
-      mockExecBd.mockResolvedValue({
-        success: false,
-        error: { code: "COMMAND_FAILED", message: "bd not found" },
-      });
-      (mockStore.getMessages as ReturnType<typeof vi.fn>).mockReturnValue([]);
-      (mockStore.getUnreadCounts as ReturnType<typeof vi.fn>).mockReturnValue([]);
-
-      const result = await invokeTool("get_project_state");
-      const data = JSON.parse(result.content[0].text);
-
-      expect(data.connectedAgents).toBe(0);
-      expect(data.openBeads).toBe(0);
-      expect(data.recentMessages).toBe(0);
-    });
-
-    it("should count only open beads", async () => {
-      mockGetConnectedAgents.mockReturnValue([]);
-      mockExecBd.mockResolvedValue({
-        success: true,
-        data: [
-          { id: "b-1", status: "open", title: "Open" },
-          { id: "b-2", status: "closed", title: "Closed" },
-          { id: "b-3", status: "in_progress", title: "In Progress" },
+      expect(mockGetProjectContextBySession).toHaveBeenCalledWith("sess-1");
+      expect(JSON.parse(result.content[0].text)).toEqual({
+        projectId: "proj-a",
+        openTasks: { todo: 2, inProgress: 1 },
+        connectedAgents: 2,
+        recentMessages: 5,
+        unreadCounts: [
+          { agentId: "researcher", count: 3 },
+          { agentId: "builder", count: 1 },
         ],
       });
-      (mockStore.getMessages as ReturnType<typeof vi.fn>).mockReturnValue([]);
-      (mockStore.getUnreadCounts as ReturnType<typeof vi.fn>).mockReturnValue([]);
+    });
 
-      const result = await invokeTool("get_project_state");
+    it("should count every project's open tasks when the session has no project", async () => {
+      tasks.createTask({ projectId: "proj-a", title: "A" });
+      tasks.createTask({ projectId: "proj-b", title: "B", status: "in_progress" });
+
+      const result = await invokeTool("get_project_state", {}, { sessionId: "sess-1" });
+
       const data = JSON.parse(result.content[0].text);
+      expect(data.projectId).toBeNull();
+      expect(data.openTasks).toEqual({ todo: 1, inProgress: 1 });
+    });
 
-      // open + in_progress should count as open beads
-      expect(data.openBeads).toBe(2);
+    it("should report zero when the project has no open tasks", async () => {
+      mockGetProjectContextBySession.mockReturnValue({ projectId: "proj-a" });
+      tasks.createTask({ projectId: "proj-b", title: "Someone else's" });
+
+      const result = await invokeTool("get_project_state", {}, { sessionId: "sess-1" });
+
+      const data = JSON.parse(result.content[0].text);
+      expect(data.openTasks).toEqual({ todo: 0, inProgress: 0 });
+      expect(data.recentMessages).toBe(0);
     });
   });
 

@@ -25,7 +25,7 @@ function createSchema(database: Database.Database): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       session_id TEXT NOT NULL,
       agent_id TEXT,
-      bead_id TEXT,
+      task_id TEXT,
       project_path TEXT,
       input_tokens INTEGER DEFAULT 0,
       output_tokens INTEGER DEFAULT 0,
@@ -37,7 +37,7 @@ function createSchema(database: Database.Database): void {
       finalized_at DATETIME
     );
     CREATE INDEX IF NOT EXISTS idx_agent_costs_session ON agent_costs(session_id);
-    CREATE INDEX IF NOT EXISTS idx_agent_costs_bead ON agent_costs(bead_id);
+    CREATE INDEX IF NOT EXISTS idx_agent_costs_task ON agent_costs(task_id);
     CREATE INDEX IF NOT EXISTS idx_agent_costs_recorded ON agent_costs(recorded_at);
 
     CREATE TABLE IF NOT EXISTS cost_budgets (
@@ -75,7 +75,7 @@ describe("getCostExportRows", () => {
       tokens: { input: 1000, output: 500, cacheRead: 100, cacheWrite: 50 },
       cost: 2.50,
       agentId: "nova",
-      beadId: "adj-001",
+      taskId: "T-1",
     });
 
     const rows = getCostExportRows();
@@ -83,7 +83,7 @@ describe("getCostExportRows", () => {
     expect(rows[0]).toMatchObject({
       sessionId: "session-1",
       agentId: "nova",
-      beadId: "adj-001",
+      taskId: "T-1",
       projectPath: "/project/a",
       inputTokens: 1000,
       outputTokens: 500,
@@ -108,19 +108,19 @@ describe("getCostExportRows", () => {
     expect(rows[0]!.agentId).toBe("nova");
   });
 
-  it("should filter by beadId", () => {
+  it("should filter by taskId", () => {
     recordCostUpdate("session-1", "/project", {
       cost: 1.0,
-      beadId: "adj-001",
+      taskId: "T-1",
     });
     recordCostUpdate("session-2", "/project", {
       cost: 2.0,
-      beadId: "adj-002",
+      taskId: "T-2",
     });
 
-    const rows = getCostExportRows({ beadId: "adj-001" });
+    const rows = getCostExportRows({ taskId: "T-1" });
     expect(rows.length).toBe(1);
-    expect(rows[0]!.beadId).toBe("adj-001");
+    expect(rows[0]!.taskId).toBe("T-1");
   });
 });
 

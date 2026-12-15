@@ -101,14 +101,12 @@ export const ProjectSchema = z.object({
   name: z.string(),
   path: z.string(),
   createdAt: z.string().optional(),
-  hasBeads: z.boolean().optional(),
 });
 
 export const ProjectHealthSchema = z.object({
   path: z.string(),
   exists: z.boolean(),
   isGit: z.boolean(),
-  hasBeads: z.boolean(),
   status: z.string(),
 });
 
@@ -116,6 +114,39 @@ export const DiscoverResponseDataSchema = z.object({
   discovered: z.number(),
   projects: z.array(ProjectSchema),
 });
+
+// ============================================================================
+// Overview (GET /api/overview)
+// ============================================================================
+
+export const AgentOverviewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: z.string(),
+  project: z.string().nullable(),
+  /** What the agent says it is doing, from its last `set_status`. */
+  currentTask: z.string().nullable(),
+  unreadCount: z.number(),
+  sessionId: z.string().nullable(),
+  cost: z.number().nullable(),
+  contextPercent: z.number().nullable(),
+  personaId: z.string().optional(),
+  personaSource: z.string().optional(),
+});
+
+export const OverviewResponseDataSchema = z.object({
+  projects: z.array(z.object({ id: z.string(), name: z.string(), path: z.string() })),
+  agents: z.array(AgentOverviewSchema),
+  unreadMessages: z.array(
+    z.object({
+      agentId: z.string(),
+      unreadCount: z.number(),
+      latestBody: z.string(),
+      latestCreatedAt: z.string(),
+    }),
+  ),
+});
+export const OverviewResponseSchema = apiSuccessSchema(OverviewResponseDataSchema);
 
 // ============================================================================
 // Proposals

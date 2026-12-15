@@ -113,7 +113,7 @@ export interface ChatMessagePayload {
  *   - body → userInfo["body"]
  *   - messageId → userInfo["messageId"]
  *   - announcementType → userInfo["announcementType"]
- *   - beadId → userInfo["beadId"] (optional)
+ *   - taskId → userInfo["taskId"] (optional)
  */
 export interface AnnouncementPayload {
   type: "announcement";
@@ -125,8 +125,8 @@ export interface AnnouncementPayload {
   body: string;
   /** Announcement category */
   announcementType: "completion" | "blocker" | "question";
-  /** Related bead ID (optional) */
-  beadId?: string | undefined;
+  /** Related task ID (optional) */
+  taskId?: string | undefined;
 }
 
 /**

@@ -25,7 +25,7 @@ export interface AgentStatusSnapshot {
   agentId: string;
   status: string;
   currentTask?: string | undefined;
-  beadId?: string | undefined;
+  taskId?: string | undefined;
   projectId?: string | undefined;
   /** ISO timestamp of the last status transition — doubles as "last seen". */
   updatedAt: string;
@@ -36,7 +36,7 @@ interface AgentStatusRow {
   agent_id: string;
   status: string;
   current_task: string | null;
-  bead_id: string | null;
+  task_id: string | null;
   project_id: string | null;
   updated_at: string;
 }
@@ -61,7 +61,7 @@ function rowToSnapshot(row: AgentStatusRow): AgentStatusSnapshot {
     agentId: row.agent_id,
     status: row.status,
     currentTask: row.current_task ?? undefined,
-    beadId: row.bead_id ?? undefined,
+    taskId: row.task_id ?? undefined,
     projectId: row.project_id ?? undefined,
     updatedAt: row.updated_at,
   };
@@ -80,13 +80,13 @@ export function createAgentStatusStore(db: Database.Database): AgentStatusStore 
       db.prepare(
         `
         INSERT INTO agent_status
-          (agent_id, status, current_task, bead_id, project_id, updated_at)
+          (agent_id, status, current_task, task_id, project_id, updated_at)
         VALUES
           (?, ?, ?, ?, ?, ?)
         ON CONFLICT(agent_id) DO UPDATE SET
           status       = excluded.status,
           current_task = excluded.current_task,
-          bead_id      = excluded.bead_id,
+          task_id      = excluded.task_id,
           project_id   = excluded.project_id,
           updated_at   = excluded.updated_at
       `,
@@ -94,7 +94,7 @@ export function createAgentStatusStore(db: Database.Database): AgentStatusStore 
         snapshot.agentId,
         snapshot.status,
         snapshot.currentTask ?? null,
-        snapshot.beadId ?? null,
+        snapshot.taskId ?? null,
         snapshot.projectId ?? null,
         snapshot.updatedAt,
       );

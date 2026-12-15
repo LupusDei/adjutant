@@ -5,11 +5,10 @@
  * - Always "running" power state (no power control)
  * - No infrastructure agents
  * - No project hierarchy
- * - Simple agent list from beads
  */
 
 import { basename } from "path";
-import { resolveWorkspaceRoot, loadWorkspaceConfig } from "../workspace/index.js";
+import { resolveWorkspaceRoot, loadWorkspaceConfig } from "../workspace.js";
 import { getAgents } from "../agents-service.js";
 import type { CrewMember } from "../../types/index.js";
 import type {
@@ -53,7 +52,6 @@ export class SwarmStatusProvider implements StatusProvider {
       const config = await loadWorkspaceConfig();
       const workspaceName = config.name ?? basename(workspaceRoot);
 
-      // Get agents from beads
       const agentsResult = await getAgents();
       const crewMembers: CrewMember[] = agentsResult.success && agentsResult.data ? agentsResult.data : [];
 

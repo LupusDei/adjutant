@@ -243,87 +243,6 @@ describe("AgentSteps", () => {
 });
 
 // ============================================================================
-// Tests — Bead Steps (adj-058.5)
-// ============================================================================
-
-describe("BeadSteps", () => {
-  beforeAll(async () => {
-    clearSteps();
-    await import("../../src/acceptance/steps/bead-steps.js");
-  });
-
-  it("should register Given step for 'a bead exists with title <title>'", () => {
-    const result = findStep("given", "a bead exists with title Fix bug");
-    expect(result).not.toBeNull();
-    expect(result!.args).toEqual(["Fix bug"]);
-  });
-
-  it("should register When step for 'a bead is created via POST /api/beads'", () => {
-    const result = findStep("when", "a bead is created via POST /api/beads");
-    expect(result).not.toBeNull();
-  });
-
-  it("should register Then step for 'the bead status is <status>'", () => {
-    const result = findStep("then", "the bead status is open");
-    expect(result).not.toBeNull();
-    expect(result!.args).toEqual(["open"]);
-  });
-
-  it("should execute Given 'a bead exists with title <title>' and seed bead", async () => {
-    const seededBeads: Record<string, unknown>[] = [];
-    const fakeHarness = {
-      seedBead: async (opts: Record<string, unknown>) => {
-        seededBeads.push(opts);
-        return { id: "bead-1", ...opts };
-      },
-    };
-
-    const result = findStep("given", "a bead exists with title My Task");
-    expect(result).not.toBeNull();
-    await result!.step.fn(fakeHarness, ...result!.args);
-
-    expect(seededBeads).toHaveLength(1);
-    expect(seededBeads[0]!.title).toBe("My Task");
-  });
-
-  it("should execute When 'a bead is created via POST /api/beads' and store response", async () => {
-    const fakeHarness = {
-      lastResponse: null as { status: number; body: unknown } | null,
-      post: async (_path: string, _body: Record<string, unknown>) => {
-        return { status: 201, body: { data: { id: "bead-1" } } };
-      },
-    };
-
-    const result = findStep("when", "a bead is created via POST /api/beads");
-    expect(result).not.toBeNull();
-    await result!.step.fn(fakeHarness, ...result!.args);
-
-    expect(fakeHarness.lastResponse).not.toBeNull();
-    expect(fakeHarness.lastResponse!.status).toBe(201);
-  });
-
-  it("should execute Then 'the bead status is <status>' and assert status", async () => {
-    const fakeHarness = {
-      lastResponse: { status: 200, body: { data: { status: "open" } } },
-    };
-
-    const result = findStep("then", "the bead status is open");
-    expect(result).not.toBeNull();
-    await result!.step.fn(fakeHarness, ...result!.args);
-  });
-
-  it("should throw when bead status does not match", async () => {
-    const fakeHarness = {
-      lastResponse: { status: 200, body: { data: { status: "closed" } } },
-    };
-
-    const result = findStep("then", "the bead status is open");
-    expect(result).not.toBeNull();
-    await expect(result!.step.fn(fakeHarness, ...result!.args)).rejects.toThrow();
-  });
-});
-
-// ============================================================================
 // Tests — Barrel Export (adj-058.5)
 // ============================================================================
 
@@ -346,24 +265,18 @@ describe("StepsBarrelExport", () => {
     defineGiven(/^an agent with status (\S+)$/, async () => { /* stub */ });
     defineThen(/^agent status is (\S+)$/, async () => { /* stub */ });
 
-    // bead-steps patterns
-    defineGiven(/^a bead exists with title (.+)$/, async () => { /* stub */ });
-    defineWhen(/^a bead is created via POST \/api\/beads$/, async () => { /* stub */ });
-    defineThen(/^the bead status is (\S+)$/, async () => { /* stub */ });
-
     // common-steps patterns (subset)
     defineGiven("the database is initialized", async () => { /* stub */ });
   });
 
   it("should have steps from all modules registered", () => {
     const steps = getRegisteredSteps();
-    // 6 messaging + 3 agent + 3 bead + 1 common = 13
-    expect(steps.length).toBeGreaterThanOrEqual(12);
+    // 6 messaging + 3 agent + 1 common = 10
+    expect(steps.length).toBeGreaterThanOrEqual(10);
 
     // Verify at least one from each module
     expect(findStep("given", "a message exists from test-agent")).not.toBeNull();
     expect(findStep("given", "an agent kerrigan is connected")).not.toBeNull();
-    expect(findStep("given", "a bead exists with title test")).not.toBeNull();
     expect(findStep("given", "the database is initialized")).not.toBeNull();
   });
 

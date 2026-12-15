@@ -131,16 +131,16 @@ async function runExtraction(agentId: string): Promise<void> {
     return;
   }
 
-  // Look up the agent's current beadId from MCP status
+  // Look up the agent's current task from MCP status
   const agentStatuses = getAgentStatuses();
   const agentStatus = agentStatuses.get(agentId);
-  const beadId = agentStatus?.beadId;
+  const taskId = agentStatus?.taskId;
 
   recordCostUpdate(session.id, session.projectPath, {
     ...(result.cost !== undefined ? { cost: result.cost } : {}),
     ...(result.contextPercent !== undefined ? { contextPercent: result.contextPercent } : {}),
     ...(result.tokens ? { tokens: result.tokens } : {}),
     agentId,
-    ...(beadId ? { beadId } : {}),
+    ...(taskId ? { taskId } : {}),
   });
 }

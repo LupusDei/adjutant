@@ -35,6 +35,7 @@ import type {
   BridgeToolResult,
 } from "./bridge-tool-bridge.js";
 import { BRIDGE_READONLY_TOOLS } from "./bridge-tool-bridge.js";
+import { TaskPrioritySchema, type TaskPriority } from "../types/tasks.js";
 import { logError, logInfo } from "../utils/logger.js";
 
 // ============================================================================
@@ -108,13 +109,13 @@ export type BridgeAnswerQuestionFn = (input: {
   chosenOption?: string | undefined;
 }) => Promise<{ questionId: string; status: string }>;
 
-/** create_bead write path — file a work item in the (defaulted) project. */
-export type BridgeCreateBeadFn = (input: {
+/** create_task write path — file a task in the (defaulted) project. */
+export type BridgeCreateTaskFn = (input: {
   title: string;
   description?: string | undefined;
-  type?: "epic" | "task" | "bug" | undefined;
+  priority?: TaskPriority | undefined;
   projectId?: string | undefined;
-}) => Promise<{ beadId: string; title: string; projectId: string }>;
+}) => Promise<{ taskId: string; title: string; projectId: string }>;
 
 /**
  * spawn_worker write path (adj-202.4.5) — START a new agent. HEAVY + confirm-gated:
@@ -175,7 +176,7 @@ export interface BridgeToolDispatchDeps {
   sendMessage?: BridgeSendMessageFn | undefined;
   nudgeAgent?: BridgeNudgeAgentFn | undefined;
   answerQuestion?: BridgeAnswerQuestionFn | undefined;
-  createBead?: BridgeCreateBeadFn | undefined;
+  createTask?: BridgeCreateTaskFn | undefined;
   /** spawn_worker — HEAVY + confirm-gated (adj-202.4.5); registered only when provided. */
   spawnWorker?: BridgeSpawnWorkerFn | undefined;
   /** Memory write paths (adj-202.6.1); each registered only when its write path is provided. */
@@ -259,7 +260,7 @@ export function buildBridgeToolDispatch(deps: BridgeToolDispatchDeps): Record<st
     dispatch["send_message"] = async (args: Record<string, unknown>): Promise<Record<string, unknown>> => {
       const to = typeof args["to"] === "string" ? args["to"].trim() : "";
       const body = typeof args["body"] === "string" ? args["body"] : "";
-      // The avatar directs agents by NAME — no project/epic/bead id is ever required.
+      // The avatar directs agents by NAME — no project or task id is ever required.
       if (!to || !body) {
         return {
           ok: false,
@@ -328,29 +329,28 @@ export function buildBridgeToolDispatch(deps: BridgeToolDispatchDeps): Record<st
     };
   }
 
-  // create_bead — file a work item; defaults to the session's selected project (adj-202.4.4).
-  const createBead = deps.createBead;
-  if (createBead) {
-    dispatch["create_bead"] = (args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+  // create_task — file a task; defaults to the session's selected project (adj-202.4.4).
+  const createTask = deps.createTask;
+  if (createTask) {
+    dispatch["create_task"] = (args: Record<string, unknown>): Promise<Record<string, unknown>> => {
       const title = typeof args["title"] === "string" ? args["title"].trim() : "";
       const description = typeof args["description"] === "string" && args["description"].length > 0 ? args["description"] : undefined;
-      const rawType = typeof args["type"] === "string" ? args["type"] : undefined;
+      // The avatar sends JSON null for an argument it means to omit.
+      const priority = TaskPrioritySchema.optional().safeParse(args["priority"] ?? undefined);
       if (!title) {
-        return Promise.resolve(invalidArgs("create_bead", "create_bead requires a 'title'."));
+        return Promise.resolve(invalidArgs("create_task", "create_task requires a 'title'."));
       }
-      if (rawType !== undefined && rawType !== "epic" && rawType !== "task" && rawType !== "bug") {
-        return Promise.resolve(invalidArgs("create_bead", "create_bead 'type' must be one of: epic, task, bug."));
+      if (!priority.success) {
+        return Promise.resolve(invalidArgs("create_task", "create_task 'priority' must be one of: high, normal, low."));
       }
-      return runCommand("create_bead", async () => {
-        const input: { title: string; description?: string; type?: "epic" | "task" | "bug"; projectId?: string } = {
-          title,
-        };
+      return runCommand("create_task", async () => {
+        const input: Parameters<BridgeCreateTaskFn>[0] = { title };
         if (description !== undefined) input.description = description;
-        if (rawType !== undefined) input.type = rawType;
+        if (priority.data !== undefined) input.priority = priority.data;
         // The avatar never speaks a UUID — inject the session's selected project.
         if (deps.defaultProjectId !== undefined) input.projectId = deps.defaultProjectId;
-        const result = await createBead(input);
-        return { ok: true, tool: "create_bead", beadId: result.beadId, title: result.title, projectId: result.projectId };
+        const result = await createTask(input);
+        return { ok: true, tool: "create_task", taskId: result.taskId, title: result.title, projectId: result.projectId };
       });
     };
   }
@@ -492,7 +492,7 @@ export interface BridgeRpcManagerConfig {
   sendMessage?: BridgeSendMessageFn | undefined;
   nudgeAgent?: BridgeNudgeAgentFn | undefined;
   answerQuestion?: BridgeAnswerQuestionFn | undefined;
-  createBead?: BridgeCreateBeadFn | undefined;
+  createTask?: BridgeCreateTaskFn | undefined;
   /** spawn_worker — HEAVY + confirm-gated (adj-202.4.5). */
   spawnWorker?: BridgeSpawnWorkerFn | undefined;
   /** Memory write paths (adj-202.6.1) — let the avatar LEARN from the Commander. */
@@ -576,7 +576,7 @@ export function createBridgeRpcManager(config: BridgeRpcManagerConfig): BridgeRp
       sendMessage: config.sendMessage,
       nudgeAgent: config.nudgeAgent,
       answerQuestion: config.answerQuestion,
-      createBead: config.createBead,
+      createTask: config.createTask,
       spawnWorker: config.spawnWorker,
       storeMemory: config.storeMemory,
       reinforceMemory: config.reinforceMemory,

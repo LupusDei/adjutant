@@ -8,7 +8,7 @@
  *      never trusted from client-supplied params.
  *   2. projectId override (adj-146 pattern) works: an explicit projectId in the
  *      tool args routes to the named project, not the session's own project.
- *   3. file_question forwards body/context/category/urgency/suggestedOptions/beadId
+ *   3. file_question forwards body/context/category/urgency/suggestedOptions/taskId
  *      to questionService.fileQuestion with correct server-resolved agentId + projectId.
  *   4. answer_question enforces the one-of rule (answerBody OR chosenOption, at least one).
  *   5. list_questions passes filters (status/projectId/category/agentId/urgency) straight
@@ -111,7 +111,6 @@ const PROJECT_CTX = {
   projectId: "proj-uuid-aaa",
   projectName: "test-project",
   projectPath: "/repo",
-  beadsDir: "/repo/.beads",
 };
 
 beforeEach(() => {
@@ -152,7 +151,7 @@ describe("file_question tool", () => {
         category: "decision",
         urgency: "high",
         suggestedOptions: ["Redis", "SQLite"],
-        beadId: "adj-181",
+        taskId: "T-181",
       },
       { sessionId: "session-001" },
     );
@@ -172,7 +171,7 @@ describe("file_question tool", () => {
         category: "decision",
         urgency: "high",
         suggestedOptions: ["Redis", "SQLite"],
-        beadId: "adj-181",
+        taskId: "T-181",
       }),
     );
 

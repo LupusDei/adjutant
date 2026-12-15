@@ -35,7 +35,7 @@ import {
   determineNextPhase,
 } from "../adjutant/behaviors/auto-develop-loop.js";
 import type { AutoDevelopPhase } from "../../types/auto-develop.js";
-import { execBd, type BeadsIssue } from "../bd-client.js";
+import type { TaskService } from "../task-service.js";
 
 /** Valid phase transition order — each phase can only advance to the next in sequence */
 const PHASE_ORDER: AutoDevelopPhase[] = [
@@ -45,6 +45,7 @@ const PHASE_ORDER: AutoDevelopPhase[] = [
 export interface AutoDevelopToolDeps {
   adjutantState?: AdjutantState;
   stimulusEngine?: StimulusEngine;
+  taskService?: Pick<TaskService, "listTasks">;
 }
 
 export function registerAutoDevelopTools(
@@ -409,7 +410,7 @@ export function registerAutoDevelopTools(
         };
       }
 
-      if (!deps?.adjutantState || !deps?.stimulusEngine || !autoDevelopStore) {
+      if (!deps?.adjutantState || !deps?.stimulusEngine || !deps?.taskService || !autoDevelopStore) {
         return {
           content: [{ type: "text" as const, text: JSON.stringify({ error: "Auto-develop dependencies not available" }) }],
         };
@@ -428,7 +429,7 @@ export function registerAutoDevelopTools(
         };
       }
 
-      const { adjutantState, stimulusEngine } = deps;
+      const { adjutantState, stimulusEngine, taskService } = deps;
       const currentPhase = (adjutantState.getMeta(phaseKey(projectContext.projectId)) ?? "analyze") as AutoDevelopPhase;
 
       // Determine next phase
@@ -465,18 +466,19 @@ export function registerAutoDevelopTools(
         nextPhase = result.nextPhase;
       }
 
-      // Gate: block advancement FROM validate phase if open P0/P1 bugs exist (adj-152.2.3)
+      // Gate: stay in validate while what QA filed as blocking is still open (adj-152.2.3)
       if (currentPhase === "validate") {
-        const openBugs = await checkOpenCriticalBugs(projectContext.projectId);
-        if (openBugs.length > 0) {
-          const bugList = openBugs.map(b => `${b.id}: ${b.title} (P${b.priority})`).join("; ");
+        const openTasks = taskService
+          .listTasks({ projectId: projectContext.projectId, status: "open" })
+          .filter((task) => task.priority === "high");
+        if (openTasks.length > 0) {
           return {
             content: [{
               type: "text" as const,
               text: JSON.stringify({
-                error: `Cannot advance from validate: ${openBugs.length} open P0/P1 bug(s) must be fixed first`,
-                openBugs: openBugs.map(b => ({ id: b.id, title: b.title, priority: b.priority })),
-                hint: `Fix these bugs and close them before advancing: ${bugList}`,
+                error: `Cannot advance from validate: ${openTasks.length} open high-priority task(s) must be done first`,
+                openTasks: openTasks.map(({ id, title, status }) => ({ id, title, status })),
+                hint: "Finish them and call complete_task on each, then advance again.",
               }),
             }],
           };
@@ -531,36 +533,4 @@ export function registerAutoDevelopTools(
       };
     },
   );
-}
-
-// =============================================================================
-// Helpers
-// =============================================================================
-
-/**
- * Check for open P0 (priority=0) or P1 (priority=1) bug beads.
- * Used to gate advancement out of the validate phase — critical bugs
- * must be resolved before validation can pass.
- */
-export async function checkOpenCriticalBugs(
-  projectId: string,
-): Promise<{ id: string; title: string; priority: number }[]> {
-  // Resolve project path so bd operates on the correct project's .beads/ directory
-  const projectResult = getProject(projectId);
-  const cwd = projectResult.success && projectResult.data?.path
-    ? projectResult.data.path
-    : undefined;
-
-  const result = await execBd<BeadsIssue[]>(
-    ["list", "--status=open", "--type=bug", "--json"],
-    cwd ? { cwd } : {},
-  );
-  if (!result.success || !Array.isArray(result.data)) {
-    return [];
-  }
-
-  // Filter to P0 (priority 0) and P1 (priority 1) bugs only
-  return result.data
-    .filter(b => b.priority <= 1)
-    .map(b => ({ id: b.id, title: b.title, priority: b.priority }));
 }

@@ -71,7 +71,6 @@ describe("AdjutantState", () => {
       expect(profile!.lastStatusAt).toBeTruthy();
       expect(profile!.lastActivity).toBeNull();
       expect(profile!.currentTask).toBeNull();
-      expect(profile!.currentBeadId).toBeNull();
       expect(profile!.connectedAt).toBeNull();
       expect(profile!.disconnectedAt).toBeNull();
     });
@@ -144,7 +143,6 @@ describe("AdjutantState", () => {
         agentId: "agent-1",
         lastStatus: "working",
         currentTask: "task A",
-        currentBeadId: "bead-1",
       });
 
       store.upsertAgentProfile({
@@ -157,7 +155,6 @@ describe("AdjutantState", () => {
       expect(profile!.lastStatus).toBe("idle");
       // Merged: fields not provided should retain previous values
       expect(profile!.currentTask).toBe("task A");
-      expect(profile!.currentBeadId).toBe("bead-1");
     });
 
     it("should clear a field when explicitly set to null", async () => {
@@ -302,8 +299,8 @@ describe("AdjutantState", () => {
     });
   });
 
-  describe("assignmentCount and lastEpicId fields", () => {
-    it("should include assignmentCount and lastEpicId in agent profile", async () => {
+  describe("assignmentCount field", () => {
+    it("should include assignmentCount in agent profile", async () => {
       const { createAdjutantState } = await import("../../../src/services/adjutant/state-store.js");
       const store = createAdjutantState(db);
 
@@ -311,13 +308,11 @@ describe("AdjutantState", () => {
         agentId: "agent-assign",
         lastStatus: "working",
         assignmentCount: 3,
-        lastEpicId: "adj-052",
       });
 
       const profile = store.getAgentProfile("agent-assign");
       expect(profile).not.toBeNull();
       expect(profile!.assignmentCount).toBe(3);
-      expect(profile!.lastEpicId).toBe("adj-052");
     });
 
     it("should default assignmentCount to 0 for new profiles", async () => {
@@ -329,17 +324,6 @@ describe("AdjutantState", () => {
       const profile = store.getAgentProfile("agent-default-count");
       expect(profile).not.toBeNull();
       expect(profile!.assignmentCount).toBe(0);
-    });
-
-    it("should default lastEpicId to null for new profiles", async () => {
-      const { createAdjutantState } = await import("../../../src/services/adjutant/state-store.js");
-      const store = createAdjutantState(db);
-
-      store.upsertAgentProfile({ agentId: "agent-default-epic" });
-
-      const profile = store.getAgentProfile("agent-default-epic");
-      expect(profile).not.toBeNull();
-      expect(profile!.lastEpicId).toBeNull();
     });
 
     it("should update assignmentCount via upsert", async () => {
@@ -354,17 +338,6 @@ describe("AdjutantState", () => {
       expect(profile!.assignmentCount).toBe(5);
     });
 
-    it("should update lastEpicId via upsert", async () => {
-      const { createAdjutantState } = await import("../../../src/services/adjutant/state-store.js");
-      const store = createAdjutantState(db);
-
-      store.upsertAgentProfile({ agentId: "agent-epic", lastStatus: "idle" });
-      store.upsertAgentProfile({ agentId: "agent-epic", lastEpicId: "adj-052" });
-
-      const profile = store.getAgentProfile("agent-epic");
-      expect(profile).not.toBeNull();
-      expect(profile!.lastEpicId).toBe("adj-052");
-    });
   });
 
   describe("incrementAssignmentCount", () => {
@@ -392,16 +365,16 @@ describe("AdjutantState", () => {
       expect(id).toBeGreaterThan(0);
     });
 
-    it("should log spawn with reason and beadId", async () => {
+    it("should log spawn with reason and taskId", async () => {
       const { createAdjutantState } = await import("../../../src/services/adjutant/state-store.js");
       const store = createAdjutantState(db);
 
-      store.logSpawn("agent-1", "needed for frontend work", "adj-052");
+      store.logSpawn("agent-1", "needed for frontend work", "T-52");
       const history = store.getSpawnHistory();
       expect(history).toHaveLength(1);
       expect(history[0].agentId).toBe("agent-1");
       expect(history[0].reason).toBe("needed for frontend work");
-      expect(history[0].beadId).toBe("adj-052");
+      expect(history[0].taskId).toBe("T-52");
     });
 
     it("should get spawn history ordered newest first", async () => {
@@ -592,18 +565,18 @@ describe("AdjutantState", () => {
       expect(id).toBeGreaterThan(0);
     });
 
-    it("should log spawn with reason and beadId", async () => {
+    it("should log spawn with reason and taskId", async () => {
       const { createAdjutantState } = await import("../../../src/services/adjutant/state-store.js");
       const store = createAdjutantState(db);
 
-      const id = store.logSpawn("agent-1", "handle feature work", "adj-052");
+      const id = store.logSpawn("agent-1", "handle feature work", "T-52");
       expect(id).toBeGreaterThan(0);
 
       const record = store.getLastSpawn("agent-1");
       expect(record).not.toBeNull();
       expect(record!.agentId).toBe("agent-1");
       expect(record!.reason).toBe("handle feature work");
-      expect(record!.beadId).toBe("adj-052");
+      expect(record!.taskId).toBe("T-52");
       expect(record!.spawnedAt).toBeTruthy();
     });
 
@@ -753,14 +726,14 @@ describe("AdjutantState", () => {
       const { createAdjutantState } = await import("../../../src/services/adjutant/state-store.js");
       const store = createAdjutantState(db);
 
-      store.logDecision({ behavior: "adjutant", action: "spawn_worker", target: "worker-1", reason: "P1 bead ready" });
+      store.logDecision({ behavior: "adjutant", action: "spawn_worker", target: "worker-1", reason: "high-priority task ready" });
       const decisions = store.getRecentDecisions(1);
       expect(decisions[0].outcome).toBeNull();
       expect(decisions[0].outcomeAt).toBeNull();
 
-      store.recordOutcome(decisions[0].id!, "Agent completed bead in 12 minutes");
+      store.recordOutcome(decisions[0].id!, "Agent completed task in 12 minutes");
       const updated = store.getRecentDecisions(1);
-      expect(updated[0].outcome).toBe("Agent completed bead in 12 minutes");
+      expect(updated[0].outcome).toBe("Agent completed task in 12 minutes");
       expect(updated[0].outcomeAt).not.toBeNull();
     });
 
@@ -769,31 +742,31 @@ describe("AdjutantState", () => {
       const store = createAdjutantState(db);
 
       store.logDecision({ behavior: "adjutant", action: "spawn_worker", target: "worker-1", reason: "test" });
-      store.logDecision({ behavior: "adjutant", action: "assign_bead", target: "adj-042", reason: "test" });
+      store.logDecision({ behavior: "adjutant", action: "rebalance_work", target: "T-42", reason: "test" });
 
       const all = store.getRecentDecisions(10);
       // Record outcome on only the first
-      store.recordOutcome(all[1].id!, "Bead completed successfully");
+      store.recordOutcome(all[1].id!, "Task completed successfully");
 
       const withOutcomes = store.getRecentDecisionsWithOutcomes(10);
       expect(withOutcomes).toHaveLength(1);
       expect(withOutcomes[0].action).toBe("spawn_worker");
-      expect(withOutcomes[0].outcome).toBe("Bead completed successfully");
+      expect(withOutcomes[0].outcome).toBe("Task completed successfully");
     });
 
     it("should find decisions for a specific target", async () => {
       const { createAdjutantState } = await import("../../../src/services/adjutant/state-store.js");
       const store = createAdjutantState(db);
 
-      store.logDecision({ behavior: "adjutant", action: "assign_bead", target: "adj-042.1.2", reason: "idle agent" });
+      store.logDecision({ behavior: "adjutant", action: "rebalance_work", target: "T-42", reason: "idle agent" });
       store.logDecision({ behavior: "adjutant", action: "spawn_worker", target: "worker-1", reason: "no idle agents" });
-      store.logDecision({ behavior: "adjutant", action: "nudge_agent", target: "adj-042.1.2", reason: "check progress" });
+      store.logDecision({ behavior: "adjutant", action: "nudge_agent", target: "T-42", reason: "check progress" });
 
-      const decisions = store.getDecisionsForTarget("adj-042.1.2");
+      const decisions = store.getDecisionsForTarget("T-42");
       expect(decisions).toHaveLength(2);
       // Newest first
       expect(decisions[0].action).toBe("nudge_agent");
-      expect(decisions[1].action).toBe("assign_bead");
+      expect(decisions[1].action).toBe("rebalance_work");
     });
 
     it("should default outcome fields to null on new decisions", async () => {

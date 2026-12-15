@@ -58,9 +58,9 @@ describe("ServiceResult", () => {
 
   describe("fail() helper", () => {
     it("should create a failure result", () => {
-      const result = fail("NOT_FOUND", "Bead not found");
+      const result = fail("NOT_FOUND", "Task not found");
       expect(result.success).toBe(false);
-      expect(result.error).toEqual({ code: "NOT_FOUND", message: "Bead not found" });
+      expect(result.error).toEqual({ code: "NOT_FOUND", message: "Task not found" });
       expect(result.data).toBeUndefined();
     });
 

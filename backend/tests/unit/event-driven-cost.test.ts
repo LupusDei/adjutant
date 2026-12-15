@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // ============================================================================
 
 describe("AgentStatusEvent type (adj-066.5.4)", () => {
-  it("should accept events with agentId, beadId, and task fields", async () => {
+  it("should accept events with agentId, taskId, and task fields", async () => {
     const { getEventBus, resetEventBus } = await vi.importActual<
       typeof import("../../src/services/event-bus.js")
     >("../../src/services/event-bus.js");
@@ -27,7 +27,7 @@ describe("AgentStatusEvent type (adj-066.5.4)", () => {
       agent: "engineer-7",
       status: "working",
       agentId: "engineer-7",
-      beadId: "adj-066.5.4",
+      taskId: "T-64",
       task: "Adding event type",
     });
 
@@ -35,7 +35,7 @@ describe("AgentStatusEvent type (adj-066.5.4)", () => {
       expect.objectContaining({
         agent: "engineer-7",
         agentId: "engineer-7",
-        beadId: "adj-066.5.4",
+        taskId: "T-64",
         task: "Adding event type",
       }),
       expect.any(Number),
@@ -184,7 +184,7 @@ describe("set_status EventBus emit (adj-066.5.2)", () => {
     expect(handler).toBeDefined();
 
     await handler!(
-      { status: "working", task: "writing tests", beadId: "adj-066.5.2" },
+      { status: "working", task: "writing tests", taskId: "T-62" },
       { sessionId: "sess-123" },
     );
 
@@ -192,22 +192,22 @@ describe("set_status EventBus emit (adj-066.5.2)", () => {
       agentId: "engineer-7",
       agent: "engineer-7",
       status: "working",
-      beadId: "adj-066.5.2",
+      taskId: "T-62",
       task: "writing tests",
     });
   });
 
-  it("should emit agent:status_changed with resolved task/beadId from previous status", async () => {
+  it("should emit agent:status_changed with resolved task/taskId from previous status", async () => {
     const handler = toolHandlers.get("set_status");
 
-    // First call sets task and beadId
+    // First call sets task and taskId
     await handler!(
-      { status: "working", task: "coding", beadId: "adj-001" },
+      { status: "working", task: "coding", taskId: "T-1" },
       { sessionId: "sess-123" },
     );
     vi.clearAllMocks();
 
-    // Second call without task/beadId should preserve them
+    // Second call without task/taskId should preserve them
     await handler!(
       { status: "idle" },
       { sessionId: "sess-123" },
@@ -217,7 +217,7 @@ describe("set_status EventBus emit (adj-066.5.2)", () => {
       agentId: "engineer-7",
       agent: "engineer-7",
       status: "idle",
-      beadId: "adj-001",
+      taskId: "T-1",
       task: "coding",
     });
   });

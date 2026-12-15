@@ -108,19 +108,19 @@ export const BudgetRecordSchema = z.object({
 });
 
 // ============================================================================
-// Bead Cost (GET /api/costs/by-bead/:id)
+// Task Cost (GET /api/costs/by-task/:id)
 // ============================================================================
 
-export const BeadCostSessionSchema = z.object({
+export const TaskCostSessionSchema = z.object({
   sessionId: z.string(),
   cost: z.number(),
   tokens: TokenBreakdownSchema,
 });
 
-export const BeadCostResultSchema = z.object({
-  beadId: z.string(),
+export const TaskCostResultSchema = z.object({
+  taskId: z.string(),
   totalCost: z.number(),
-  sessions: z.array(BeadCostSessionSchema),
+  sessions: z.array(TaskCostSessionSchema),
   tokenBreakdown: TokenBreakdownSchema,
 });
 
@@ -156,7 +156,7 @@ export const BurnRateResponseSchema = apiSuccessSchema(BurnRateSchema);
 export const BudgetListResponseSchema = apiSuccessSchema(z.array(BudgetRecordSchema));
 export const BudgetCreateResponseSchema = apiSuccessSchema(BudgetRecordSchema);
 export const BudgetDeleteResponseSchema = apiSuccessSchema(z.object({ deleted: z.literal(true) }));
-export const BeadCostResponseSchema = apiSuccessSchema(BeadCostResultSchema);
+export const TaskCostResponseSchema = apiSuccessSchema(TaskCostResultSchema);
 export const ReconcileAllResponseSchema = apiSuccessSchema(z.array(ReconciliationResultSchema));
 export const ReconcileSessionResponseSchema = apiSuccessSchema(ReconciliationResultSchema);
 export const ThresholdGetResponseSchema = apiSuccessSchema(ThresholdResponseSchema);

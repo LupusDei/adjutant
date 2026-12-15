@@ -3,8 +3,6 @@
  *
  * Registers memory read and write tools on the MCP server
  * for the Adjutant's persistent memory system.
- *
- * Beads: adj-053.4.2, adj-053.6.1, adj-053.6.2, adj-053.6.3
  */
 
 import { z } from "zod";

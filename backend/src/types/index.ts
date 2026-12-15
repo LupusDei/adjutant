@@ -41,7 +41,7 @@ export type AgentType =
 
 /** A mail message in the system. */
 export interface Message {
-  /** Unique identifier (beads issue ID format) */
+  /** Unique identifier */
   id: string;
   /** Sender address (e.g., "mayor/", "greenplace/Toast") */
   from: string;
@@ -133,7 +133,7 @@ export interface CrewMember {
   lastActivity?: string;
   /** Git worktree path (swarm agents working in worktrees) */
   worktreePath?: string;
-  /** Task progress for this agent (completed/total from assigned beads) */
+  /** Task progress for this agent (completed/total of its assigned tasks) */
   progress?: { completed: number; total: number };
   /** Which swarm this agent belongs to (swarm mode) */
   swarmId?: string;
@@ -166,8 +166,8 @@ export interface CrewMember {
 
 /**
  * Project context carried through MCP sessions.
- * Enables project-scoped bead operations for multi-project support.
- * Null/undefined means legacy agent — fall back to workspace singleton.
+ * Scopes an agent's tool calls to the project it connected from.
+ * Undefined means the session is not tied to a registered project.
  */
 export interface ProjectContext {
   /** Registered project ID (UUID) */
@@ -176,8 +176,6 @@ export interface ProjectContext {
   projectName: string;
   /** Absolute path to project root */
   projectPath: string;
-  /** Resolved .beads/ directory for this project */
-  beadsDir: string;
 }
 
 // ============================================================================
@@ -308,7 +306,6 @@ export const ProjectContextSchema = z.object({
   projectId: z.string(),
   projectName: z.string(),
   projectPath: z.string(),
-  beadsDir: z.string(),
 });
 
 // ============================================================================
@@ -349,7 +346,8 @@ export interface AgentQuestion {
   answerBody?: string | undefined;
   chosenOption?: string | undefined;
   answeredBy?: string | undefined;
-  beadId?: string | undefined;
+  /** Task the question relates to (`T-<n>`), when there is one. */
+  taskId?: string | undefined;
   conversationId?: string | undefined;
   createdAt: string;
   answeredAt?: string | undefined;
@@ -374,7 +372,7 @@ export const AgentQuestionSchema = z.object({
   answerBody: z.string().nullable().optional(),
   chosenOption: z.string().nullable().optional(),
   answeredBy: z.string().nullable().optional(),
-  beadId: z.string().optional(),
+  taskId: z.string().optional(),
   conversationId: z.string().optional(),
   createdAt: z.string().min(1),
   answeredAt: z.string().nullable().optional(),
@@ -394,7 +392,7 @@ export const FileQuestionSchema = z.object({
   category: z.string().optional(),
   urgency: AgentQuestionUrgencySchema.default("normal"),
   suggestedOptions: z.array(z.string().min(1)).optional(),
-  beadId: z.string().optional(),
+  taskId: z.string().optional(),
   conversationId: z.string().optional(),
 });
 export type FileQuestionInput = z.infer<typeof FileQuestionSchema>;

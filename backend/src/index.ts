@@ -1,18 +1,15 @@
 import "dotenv/config";
 import cors from "cors";
 import express from "express";
-import { agentsRouter, beadsRouter, costsRouter, createArtifactsRouter, createAvatarRouter, createCallsignsRouter, createDashboardRouter, createEventsRouter, createMessagesRouter, createOverviewRouter, createPersonasRouter, createProjectsRouter, createProposalsRouter, createPublicArtifactsRouter, createPublicProposalsRouter, createQuestionsRouter, createSchedulesRouter, createWebhooksRouter, devicesRouter, mcpRouter, permissionsRouter, sessionsRouter, statusRouter, swarmsRouter, tunnelRouter, voiceRouter } from "./routes/index.js";
-import { createDashboardService } from "./services/dashboard-service.js";
+import { agentsRouter, costsRouter, createArtifactsRouter, createAvatarRouter, createCallsignsRouter, createEventsRouter, createMessagesRouter, createOverviewRouter, createPersonasRouter, createProjectsRouter, createProposalsRouter, createPublicArtifactsRouter, createPublicProposalsRouter, createQuestionsRouter, createSchedulesRouter, createTasksRouter, createWebhooksRouter, devicesRouter, mcpRouter, permissionsRouter, sessionsRouter, statusRouter, swarmsRouter, tunnelRouter, voiceRouter } from "./routes/index.js";
 import { apiKeyAuth } from "./middleware/index.js";
-import { logInfo, logWarn } from "./utils/index.js";
+import { logInfo } from "./utils/index.js";
 import { startCacheCleanupScheduler } from "./services/audio-cache.js";
-import { startPrefixMapRefreshScheduler, listAllProjectBeads } from "./services/beads/index.js";
 import { createCoordinationOverviewService } from "./services/coordination-overview-service.js";
 import { startUploadRetentionScheduler } from "./services/upload-retention.js";
 import { initWebSocketServer, setConversationStore, wsBroadcast } from "./services/ws-server.js";
 import { initAgentStatusStream } from "./services/agent-status-stream.js";
 import { initTerminalStream } from "./services/terminal-stream.js";
-import { initStreamingBridge } from "./services/streaming-bridge.js";
 import { getSessionBridge } from "./services/session-bridge.js";
 import { initMcpServer, setToolRegistrar, getAgentBySession, startMcpSessionReaper } from "./services/mcp-server.js";
 import { initDatabase } from "./services/database.js";
@@ -25,7 +22,7 @@ import { registerMessagingTools } from "./services/mcp-tools/messaging.js";
 import { registerChannelTools } from "./services/mcp-tools/channels.js";
 import { registerStatusTools, setAgentStatusStore, hydrateStatusesFromStore } from "./services/mcp-tools/status.js";
 import { createAgentStatusStore } from "./services/agent-status-store.js";
-import { registerBeadTools } from "./services/mcp-tools/beads.js";
+import { registerTaskTools } from "./services/mcp-tools/tasks.js";
 import { registerQueryTools } from "./services/mcp-tools/queries.js";
 import { registerProposalTools } from "./services/mcp-tools/proposals.js";
 import { registerArtifactTools } from "./services/mcp-tools/artifacts.js";
@@ -47,17 +44,19 @@ import { createBridgeTranscriptFetch } from "./services/bridge-transcript-fetch.
 import { buildBridgePersonaEvolution } from "./services/bridge-operating-lessons.js";
 import { BRIDGE_DIRECTIVE_PREFIX } from "./services/bridge-rpc-tools.js";
 import { deliverDirectMessage } from "./services/direct-message-delivery.js";
-import { nudgeAgentViaBridge, answerQuestionViaBridge, createBeadViaBridge, spawnWorkerViaBridge, storeMemoryViaBridge, reinforceMemoryViaBridge, recordCorrectionViaBridge } from "./services/bridge-commands.js";
+import { nudgeAgentViaBridge, answerQuestionViaBridge, createTaskViaBridge, spawnWorkerViaBridge, storeMemoryViaBridge, reinforceMemoryViaBridge, recordCorrectionViaBridge } from "./services/bridge-commands.js";
 import { getAgents } from "./services/agents-service.js";
 import { resolveAgentRecipient, resolveAgentRecipientOrThrow } from "./services/agent-recipient-resolver.js";
 import { createEventStore } from "./services/event-store.js";
+import { createTaskStore } from "./services/task-store.js";
+import { createTaskService } from "./services/task-service.js";
 import { createQuestionStore } from "./services/question-store.js";
 import { createQuestionService } from "./services/question-service.js";
 import { createPersonaService, initPersonaService } from "./services/persona-service.js";
 import { createCallsignToggleService } from "./services/callsign-toggle-service.js";
 import { initMessageDelivery } from "./services/message-delivery.js";
-import { initBeadAssignNotification } from "./services/bead-assign-notification.js";
-import { discoverLocalProjects, setAutoDevelopProductOwner, clearAutoDevelopProductOwner, listProjects } from "./services/projects-service.js";
+import { initTaskAssignNotification } from "./services/task-assign-notification.js";
+import { discoverLocalProjects, getProject, setAutoDevelopProductOwner, clearAutoDevelopProductOwner, listProjects } from "./services/projects-service.js";
 import { spawnAdjutant } from "./services/adjutant-spawner.js";
 import { wireSpawnHealthChecks } from "./services/agent-spawner-service.js";
 import { initCostTracker } from "./services/cost-tracker.js";
@@ -68,7 +67,6 @@ import { createAdjutantState } from "./services/adjutant/state-store.js";
 import { createCommunicationManager } from "./services/adjutant/communication.js";
 import { agentLifecycleBehavior } from "./services/adjutant/behaviors/agent-lifecycle.js";
 import { createHealthMonitorBehavior } from "./services/adjutant/behaviors/health-monitor.js";
-import { createMemoryCollector } from "./services/adjutant/behaviors/memory-collector.js";
 import { createSessionRetrospective } from "./services/adjutant/behaviors/session-retrospective.js";
 import { createMemoryReviewer } from "./services/adjutant/behaviors/memory-reviewer.js";
 import { createSelfImprover } from "./services/adjutant/behaviors/self-improver.js";
@@ -89,7 +87,6 @@ import { registerCoordinationTools } from "./services/mcp-tools/coordination.js"
 import { registerPersonaTools } from "./services/mcp-tools/personas.js";
 import { createMemoryRouter } from "./routes/memory.js";
 import { CronScheduleStore } from "./services/adjutant/cron-schedule-store.js";
-import { startDoltSupervisorFromEnv } from "./services/dolt-supervisor.js";
 
 const app = express();
 const PORT = process.env["PORT"] ?? 4201;
@@ -122,6 +119,13 @@ migrateProposalProjectNames(messageDb);
 // on every startup after the first.
 backfillConversations(messageDb);
 const eventStore = createEventStore(messageDb);
+const taskService = createTaskService({
+  taskStore: createTaskStore(messageDb),
+  wsBroadcast,
+  eventStore,
+  // getProject also matches by name; tasks are only ever filed under the id.
+  projectExists: (projectId) => getProject(projectId).data?.id === projectId,
+});
 
 // adj-pyhm4: persist last-known agent status across backend restarts. Wire the
 // write-through store into the status tool, then hydrate the in-memory registry
@@ -182,8 +186,8 @@ const questionService = createQuestionService({
   messageStore,
   wsBroadcast,
   // adj-181.19: inject the answer into the asking agent's live tmux session so it
-  // acts immediately instead of waiting to read its DM. Mirrors the proven
-  // bead-assign-notification pattern; no-ops gracefully when no live session.
+  // acts immediately instead of waiting to read its DM. No-ops gracefully when there
+  // is no live session.
   notifyAgentSession: (agentId, text) => {
     try {
       const bridge = getSessionBridge();
@@ -197,17 +201,13 @@ const questionService = createQuestionService({
   },
 });
 
-// adj-208 / adj-208.4.1 — Mission Control portfolio rollup. ONE `bd list --all`
-// per project (with a short timeout so a cold dolt can't wedge the bd mutex);
-// the service caches per-project with stale-while-revalidate + hard timeouts so
-// `GET /api/overview/projects` always responds fast. No `bd show` fan-out.
+// Mission Control portfolio rollup (GET /api/overview/projects).
 // adj-209.1.2 — recent `report_progress` cadence window feeding the composite
-// activity signal. One indexed event-store lookup per rollup (no per-epic fan-out).
+// activity signal. One indexed event-store lookup per rollup.
 const PROGRESS_CADENCE_WINDOW_MS = 15 * 60_000; // 15 min
 const coordinationOverviewService = createCoordinationOverviewService({
   listProjects: () => listProjects(),
-  fetchProjectBeads: (projectPath) =>
-    listAllProjectBeads(projectPath, { timeoutMs: 8000 }),
+  tasks: taskService,
   getAgents: () => getAgents(),
   listOpenQuestions: (projectId) =>
     questionStore.listQuestions({ projectId, status: "open" }),
@@ -224,17 +224,6 @@ const coordinationOverviewService = createCoordinationOverviewService({
     }
     return counts;
   },
-}, {
-  // adj-209.4.2.2: completion needs a project's FULL bead set, so a project with
-  // many beads / a cool dolt needs headroom to fetch + CACHE (a too-tight timeout
-  // degrades it AND the background refresh, so it never warms). 8s per project lets
-  // moderately-slow projects recover and cache; genuinely-cold ones still degrade
-  // gracefully. The generous hard deadline lets a cold ALL-projects request compute
-  // the whole fleet once; the 30s cache serves repeats fast; projectIds is the fast path.
-  // These are CONFIG (second arg), not deps — passing them in the deps object
-  // typechecked as an excess property and was silently ignored at runtime.
-  perProjectTimeoutMs: 8000,
-  hardTimeoutMs: 20000,
 });
 
 // adj-202.3.5 / adj-202.7 — The Bridge: cost-guarded avatar session broker + read-only
@@ -247,6 +236,7 @@ const bridgeToolBridge = createBridgeToolBridge({
   proposalStore,
   autoDevelopStore,
   questionService,
+  tasks: taskService,
   // adj-202.6.1 — the avatar RECALLS prior learnings/preferences/corrections via the
   // SAME memory store the MCP query_memories tool and the rest of the system read.
   memoryStore,
@@ -332,12 +322,12 @@ const bridgeRpcManager = createBridgeRpcManager({
     };
   },
   // adj-202.4.2/.3/.4 — more safe-write command tools, each reusing the REAL service
-  // (Rules 4+9): nudge → session bridge, answer_question → question-service, create_bead
-  // → bd CLI. Reversible → no confirm gate; attributed to the coordinator; logged.
+  // (Rules 4+9): nudge → session bridge, answer_question → question-service, create_task
+  // → task-service. Reversible → no confirm gate; attributed to the coordinator; logged.
   nudgeAgent: async (input) =>
     nudgeAgentViaBridge({ agentId: await resolveBridgeAgent(input.agentId), message: input.message }),
   answerQuestion: (input) => answerQuestionViaBridge(questionService, input),
-  createBead: (input) => createBeadViaBridge(input),
+  createTask: async (input) => createTaskViaBridge(taskService, input),
   // adj-202.4.5 — spawn_worker: HEAVY, so it reuses the REAL spawn service (Rules 4+9)
   // behind a read-back/confirm gate (no spawn unless confirm:true). decommission/destroy
   // intentionally stay OUT of the avatar's toolset.
@@ -377,7 +367,7 @@ app.use(
     // client's FRESH session — a backend handler gets no video (the adj-207.5.4 device failure).
     getFrontendViewerCreds: (sessionId, sessionKey) => bridgeBroker.getFrontendViewerCreds(sessionId, sessionKey),
     // adj-202: the iOS/default avatar selects no project, so default its project-scoped tools
-    // (get_project_state, list_beads, get_auto_develop_status) to "adjutant" — otherwise they
+    // (get_project_state, list_tasks, get_auto_develop_status) to "adjutant" — otherwise they
     // error PROJECT_REQUIRED. getProject resolves the name; the dashboard still passes its own.
     defaultProjectId: "adjutant",
     // adj-202.6.4 — open each iOS/default session already knowing the Commander (memory seed).
@@ -390,7 +380,7 @@ app.use(
 app.use(apiKeyAuth);
 
 // Routes
-app.use("/api/beads", beadsRouter);
+app.use("/api/tasks", createTasksRouter(taskService));
 app.use("/api/agents", agentsRouter);
 app.use("/api/devices", devicesRouter);
 // Events router mounted after eventStore creation below
@@ -411,7 +401,7 @@ app.use("/api/messages", createMessagesRouter(messageStore));
 app.use("/api/uploads", createUploadsRouter(uploadService));
 app.use("/api/conversations", createConversationsRouter(conversationStore, messageStore));
 app.use("/api/channels", createChannelsRouter(conversationStore));
-app.use("/api/projects", createProjectsRouter(messageStore, proposalStore, autoDevelopStore));
+app.use("/api/projects", createProjectsRouter({ proposalStore, autoDevelopStore, taskService }));
 app.use("/api/overview", createOverviewRouter(messageStore, coordinationOverviewService));
 app.use("/api/proposals", createProposalsRouter(proposalStore));
 // adj-j7az6 — Artifacts REST API (authed owner surface). Public /a/:token is mounted
@@ -480,8 +470,8 @@ initEventDrivenCostExtraction();
     eventStore.insertEvent({
       eventType: "proposal_completed",
       agentId: "system",
-      action: `Proposal completed${data.epicId ? ` (epic: ${data.epicId})` : ""}`,
-      detail: { proposalId: data.proposalId, projectId: data.projectId, epicId: data.epicId ?? null },
+      action: "Proposal completed",
+      detail: { proposalId: data.proposalId, projectId: data.projectId },
     });
   });
   bus.on("auto_develop:phase_changed", (data) => {
@@ -502,8 +492,8 @@ initEventDrivenCostExtraction();
   });
 }
 
-// Proposal completion is coordinator-driven in VALIDATE phase (adj-153)
-// The coordinator marks proposals complete after QA passes — no automated bead:closed listener
+// Proposal completion is coordinator-driven in VALIDATE phase (adj-153): the coordinator
+// marks proposals complete after QA passes, never a listener on task:completed.
 
 // Prune events older than 7 days on startup, then every 6 hours
 const PRUNE_DAYS = 7;
@@ -521,9 +511,6 @@ setInterval(() => {
   }
 }, PRUNE_INTERVAL_MS);
 
-const dashboardService = createDashboardService(messageStore);
-app.use("/api/dashboard", createDashboardRouter(dashboardService));
-
 app.use("/mcp", mcpRouter);
 
 app.get("/health", (_req, res) => {
@@ -535,20 +522,6 @@ app.get("/health", (_req, res) => {
 // the projects table already has entries from a previous session in a different directory.
 discoverLocalProjects();
 logInfo("CWD project auto-registered on startup");
-
-// adj-182.2.5 — Dolt supervisor self-heal loop. GATED behind a default-OFF env
-// flag (ADJUTANT_DOLT_SUPERVISOR): when unset/0 (the default) this is a NO-OP and
-// does NOT adopt the supervisor or perform any cutover on the running backend. The
-// real cutover is a separate operator step that flips the flag (karax + General).
-void startDoltSupervisorFromEnv()
-  .then((handle) => {
-    if (handle.enabled) {
-      logInfo("Dolt supervisor self-heal loop active");
-    }
-  })
-  .catch((err) => {
-    logWarn("Dolt supervisor start failed (non-fatal)", { error: String(err) });
-  });
 
 // Bind IPv4 explicitly (adj-plck0). Without a host Node binds the dual-stack
 // wildcard, so the backend also answers on ::1 — and connections arriving over
@@ -567,9 +540,6 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
 
   // Start audio cache cleanup scheduler (T056)
   startCacheCleanupScheduler();
-
-  // Start prefix map refresh scheduler (adj-sha0s)
-  startPrefixMapRefreshScheduler();
 
   // adj-203.6.1 — periodic upload retention sweep: prune stored screenshots + their
   // attachment rows older than ADJUTANT_UPLOAD_TTL_DAYS (default 7). Logs the count.
@@ -597,9 +567,6 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
       socket.destroy();
     }
   });
-
-  // Initialize streaming bridge (watches .beads/streams/ for agent output)
-  initStreamingBridge();
 
   // Initialize Adjutant Core — event-driven behavior dispatch
   // NOTE: adjutantState and stimulusEngine must be created BEFORE
@@ -644,8 +611,7 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
       },
     }),
   );
-  behaviorRegistry.register(createMemoryCollector(memoryStore));
-  behaviorRegistry.register(createSessionRetrospective(memoryStore));
+  behaviorRegistry.register(createSessionRetrospective(memoryStore, taskService));
   behaviorRegistry.register(createMemoryReviewer(memoryStore));
   behaviorRegistry.register(createSelfImprover(memoryStore, proposalStore));
 
@@ -679,13 +645,13 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
     });
     registerChannelTools(server, conversationStore);
     registerStatusTools(server, messageStore, eventStore);
-    registerBeadTools(server, eventStore, proposalStore, messageDb);
-    registerQueryTools(server, messageStore);
+    registerTaskTools(server, taskService);
+    registerQueryTools(server, messageStore, taskService);
     registerProposalTools(server, proposalStore);
     registerArtifactTools(server, artifactStore);
-    registerAutoDevelopTools(server, proposalStore, autoDevelopStore, { adjutantState, stimulusEngine });
+    registerAutoDevelopTools(server, proposalStore, autoDevelopStore, { adjutantState, stimulusEngine, taskService });
     registerMemoryTools(server, memoryStore, { getAgentBySession });
-    registerCoordinationTools(server, adjutantState, messageStore, stimulusEngine, eventStore, cronScheduleStore);
+    registerCoordinationTools(server, adjutantState, messageStore, taskService, stimulusEngine, eventStore, cronScheduleStore);
     registerPersonaTools(server, personaService);
     registerQuestionTools(server, questionService);
   });
@@ -717,8 +683,8 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
   // Initialize message delivery (flushes pending messages when agents connect)
   initMessageDelivery(messageStore, adjutantState);
 
-  // Initialize bead assignment notification (auto-messages agents on assignment)
-  initBeadAssignNotification(messageStore);
+  // Message agents when someone assigns them a task
+  initTaskAssignNotification(messageStore);
 
   // Initialize Session Bridge v2 (tmux session management)
   // init() loads persisted sessions, verifies tmux state, and auto-creates
@@ -770,13 +736,14 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
       // Build the full coordinator situation prompt (unchanged from pre-adj-163.2)
       buildCoordinatorPrompt: (wakeReason) => {
         const profiles = adjutantState.getAllAgentProfiles();
+        const openTasks = [...taskService.countOpenByProject().values()];
         const stateSnapshot: StateSnapshot = {
           activeAgents: profiles.filter(p => p.disconnectedAt === null).length,
           workingAgents: profiles.filter(p => p.lastStatus === "working").length,
           blockedAgents: profiles.filter(p => p.lastStatus === "blocked").length,
           idleAgents: profiles.filter(p => p.lastStatus === "idle").length,
-          inProgressBeads: 0, // Will be populated by the adjutant via list_beads
-          readyBeads: 0,      // Will be populated by the adjutant via list_beads
+          tasksInProgress: openTasks.reduce((sum, counts) => sum + counts.inProgress, 0),
+          tasksTodo: openTasks.reduce((sum, counts) => sum + counts.todo, 0),
         };
 
         const lastNudgeAt = stimulusEngine.getLastNudgeAt();
@@ -807,10 +774,12 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
                   timestamp: evt.createdAt,
                 });
                 break;
-              case "bead_updated":
-              case "bead_closed":
+              case "task_created":
+              case "task_updated":
+              case "task_completed":
+              case "task_deleted":
                 delta.push({
-                  category: "bead",
+                  category: "task",
                   summary: evt.action,
                   timestamp: evt.createdAt,
                 });

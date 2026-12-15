@@ -53,14 +53,14 @@ describe("buildBridgeToolDispatch", () => {
 
   it("should inject the default projectId for project-scoped calls", async () => {
     const executeTool = vi.fn(async (_req: BridgeToolRequest) =>
-      okResult("list_beads", "proj-uuid", { beads: [], count: 0 }),
+      okResult("list_tasks", "proj-uuid", { tasks: [], count: 0 }),
     );
     const dispatch = buildBridgeToolDispatch({ executeTool, defaultProjectId: "proj-uuid" });
 
-    await dispatch["list_beads"]!({ status: "open" });
+    await dispatch["list_tasks"]!({ status: "open" });
 
     expect(executeTool).toHaveBeenCalledWith({
-      tool: "list_beads",
+      tool: "list_tasks",
       args: { status: "open" },
       projectId: "proj-uuid",
     });
@@ -144,10 +144,10 @@ describe("buildBridgeToolDispatch — send_message command tool (adj-202.4.1)", 
     }));
     const dispatch = buildBridgeToolDispatch({ executeTool, sendMessage });
 
-    const out = await dispatch["send_message"]!({ to: " kerrigan ", body: "check the auth epic" });
+    const out = await dispatch["send_message"]!({ to: " kerrigan ", body: "check the auth task" });
 
-    // Recipient is trimmed; NO projectId/beadId/epicId ever passed.
-    expect(sendMessage).toHaveBeenCalledWith({ to: "kerrigan", body: "check the auth epic" });
+    // Recipient is trimmed; NO projectId/taskId ever passed.
+    expect(sendMessage).toHaveBeenCalledWith({ to: "kerrigan", body: "check the auth task" });
     expect(out).toMatchObject({ ok: true, tool: "send_message", to: "kerrigan", messageId: "msg-9", deliveredToSessions: 1 });
   });
 
@@ -184,17 +184,17 @@ describe("buildBridgeToolDispatch — nudge/answer/create command tools (adj-202
     const none = buildBridgeToolDispatch({ executeTool });
     expect(none["nudge_agent"]).toBeUndefined();
     expect(none["answer_question"]).toBeUndefined();
-    expect(none["create_bead"]).toBeUndefined();
+    expect(none["create_task"]).toBeUndefined();
 
     const all = buildBridgeToolDispatch({
       executeTool,
       nudgeAgent: vi.fn(),
       answerQuestion: vi.fn(),
-      createBead: vi.fn(),
+      createTask: vi.fn(),
     });
     expect(typeof all["nudge_agent"]).toBe("function");
     expect(typeof all["answer_question"]).toBe("function");
-    expect(typeof all["create_bead"]).toBe("function");
+    expect(typeof all["create_task"]).toBe("function");
   });
 
   it("nudge_agent maps { agentId, message } to the write path and reports delivery", async () => {
@@ -232,39 +232,47 @@ describe("buildBridgeToolDispatch — nudge/answer/create command tools (adj-202
     expect(ok).toMatchObject({ ok: true, tool: "answer_question", questionId: "q1", status: "answered" });
   });
 
-  it("create_bead requires a title and injects the session's default projectId", async () => {
+  it("create_task requires a title and injects the session's default projectId", async () => {
     const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
-    const createBead = vi.fn(async () => ({ beadId: "adj-1", title: "x", projectId: "p1" }));
-    const dispatch = buildBridgeToolDispatch({ executeTool, createBead, defaultProjectId: "p1" });
+    const createTask = vi.fn(async () => ({ taskId: "T-1", title: "x", projectId: "p1" }));
+    const dispatch = buildBridgeToolDispatch({ executeTool, createTask, defaultProjectId: "p1" });
 
-    const bad = (await dispatch["create_bead"]!({})) as { ok: boolean; error: { code: string } };
+    const bad = (await dispatch["create_task"]!({})) as { ok: boolean; error: { code: string } };
     expect(bad.ok).toBe(false);
     expect(bad.error.code).toBe("INVALID_ARGS");
 
-    const out = await dispatch["create_bead"]!({ title: "Fix login", type: "bug" });
-    expect(createBead).toHaveBeenCalledWith({ title: "Fix login", type: "bug", projectId: "p1" });
-    expect(out).toMatchObject({ ok: true, tool: "create_bead", beadId: "adj-1", projectId: "p1" });
+    const out = await dispatch["create_task"]!({ title: "Fix login", priority: "high" });
+    expect(createTask).toHaveBeenCalledWith({ title: "Fix login", priority: "high", projectId: "p1" });
+    expect(out).toMatchObject({ ok: true, tool: "create_task", taskId: "T-1", projectId: "p1" });
   });
 
-  it("create_bead rejects an invalid type without calling the write path", async () => {
+  it("create_task rejects an invalid priority without calling the write path", async () => {
     const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
-    const createBead = vi.fn();
-    const dispatch = buildBridgeToolDispatch({ executeTool, createBead });
-    const out = (await dispatch["create_bead"]!({ title: "x", type: "saga" })) as { ok: boolean; error: { code: string } };
+    const createTask = vi.fn();
+    const dispatch = buildBridgeToolDispatch({ executeTool, createTask });
+    const out = (await dispatch["create_task"]!({ title: "x", priority: "yesterday" })) as { ok: boolean; error: { code: string } };
     expect(out.ok).toBe(false);
     expect(out.error.code).toBe("INVALID_ARGS");
-    expect(createBead).not.toHaveBeenCalled();
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
+  it("create_task treats a null priority as unset (the avatar sends null for omitted args)", async () => {
+    const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
+    const createTask = vi.fn(async () => ({ taskId: "T-1", title: "x", projectId: "p1" }));
+    const dispatch = buildBridgeToolDispatch({ executeTool, createTask });
+    await dispatch["create_task"]!({ title: "x", priority: null, description: null });
+    expect(createTask).toHaveBeenCalledWith({ title: "x" });
   });
 
   it("a command write-path throw becomes a structured error envelope (never rejects)", async () => {
     const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
-    const createBead = vi.fn(async () => {
-      throw new Error("bd down");
+    const createTask = vi.fn(async () => {
+      throw new Error("database is locked");
     });
-    const dispatch = buildBridgeToolDispatch({ executeTool, createBead });
-    const out = (await dispatch["create_bead"]!({ title: "x" })) as { ok: boolean; error: { message: string } };
+    const dispatch = buildBridgeToolDispatch({ executeTool, createTask });
+    const out = (await dispatch["create_task"]!({ title: "x" })) as { ok: boolean; error: { message: string } };
     expect(out.ok).toBe(false);
-    expect(out.error.message).toContain("bd down");
+    expect(out.error.message).toContain("database is locked");
   });
 });
 
@@ -465,12 +473,12 @@ describe("buildBridgeToolDispatch — onActivity sink (adj-202.6.2 auto-learn)",
 
   it("fires onActivity with ok=false for an invalid-args write call (attempt still counts)", async () => {
     const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
-    const createBead = vi.fn();
+    const createTask = vi.fn();
     const onActivity = vi.fn();
-    const dispatch = buildBridgeToolDispatch({ executeTool, createBead, onActivity });
+    const dispatch = buildBridgeToolDispatch({ executeTool, createTask, onActivity });
 
-    await dispatch["create_bead"]!({}); // missing title → INVALID_ARGS
-    expect(onActivity).toHaveBeenCalledWith("create_bead", false);
+    await dispatch["create_task"]!({}); // missing title → INVALID_ARGS
+    expect(onActivity).toHaveBeenCalledWith("create_task", false);
   });
 
   it("fires onActivity with ok=false when a read tool throws (defensive)", async () => {
@@ -566,7 +574,7 @@ describe("createBridgeRpcManager", () => {
   });
 
   it("should pass the default projectId through to the dispatch (project-scoped calls)", async () => {
-    const executeTool = vi.fn(async () => okResult("list_beads", "p1", {}));
+    const executeTool = vi.fn(async () => okResult("list_tasks", "p1", {}));
     let captured: Parameters<CreateRpcHandlerFn>[0] | null = null;
     const createHandler: CreateRpcHandlerFn = vi.fn(async (opts) => {
       captured = opts;
@@ -575,9 +583,9 @@ describe("createBridgeRpcManager", () => {
     const manager = createBridgeRpcManager({ executeTool, apiKey: "key_test", createHandler });
 
     await manager.attach({ sessionId: "sess-2", projectId: "p1" });
-    await captured!.tools["list_beads"]!({ status: "open" });
+    await captured!.tools["list_tasks"]!({ status: "open" });
 
-    expect(executeTool).toHaveBeenCalledWith({ tool: "list_beads", args: { status: "open" }, projectId: "p1" });
+    expect(executeTool).toHaveBeenCalledWith({ tool: "list_tasks", args: { status: "open" }, projectId: "p1" });
   });
 
   it("should wire the send_message command tool into the attached handler when configured", async () => {

@@ -6,11 +6,11 @@
  * (Constitution Rules 4 + 9):
  *   - nudgeAgentViaBridge    → the session bridge (live tmux poke), like nudge_agent
  *   - answerQuestionViaBridge→ question-service.answerQuestion, like answer_question
- *   - createBeadViaBridge    → the bd CLI via execBd, like create_bead
+ *   - createTaskViaBridge    → task-service.createTask, like create_task
  *   - spawnWorkerViaBridge   → agent-spawner-service.spawnAgent, like spawn_worker
  *
  * Issued actions are attributed to the coordinator ("adjutant"). The avatar directs
- * agents by NAME and never needs project/epic/bead IDs — create_bead defaults to the
+ * agents by NAME and never needs project or task IDs — create_task defaults to the
  * session's selected project (or "adjutant"); the others take only what the model
  * naturally knows.
  *
@@ -21,12 +21,13 @@
  */
 
 import { getSessionBridge } from "./session-bridge.js";
-import { execBd, resolveBeadsDir } from "./bd-client.js";
 import { getProject } from "./projects-service.js";
 import { spawnAgent } from "./agent-spawner-service.js";
 import type { QuestionService } from "./question-service.js";
+import type { TaskService } from "./task-service.js";
 import type { MemoryStore, Learning, Correction } from "./adjutant/memory-store.js";
 import type { AnswerQuestionInput } from "../types/index.js";
+import type { TaskPriority } from "../types/tasks.js";
 import { logInfo } from "../utils/logger.js";
 
 /** The coordinator identity actions issued through The Bridge are attributed to. */
@@ -98,60 +99,47 @@ export async function answerQuestionViaBridge(
 }
 
 // ============================================================================
-// create_bead
+// create_task
 // ============================================================================
 
-export type BeadType = "epic" | "task" | "bug";
-
-export interface CreateBeadResult {
-  beadId: string;
+export interface CreateTaskViaBridgeResult {
+  taskId: string;
   title: string;
   projectId: string;
 }
 
 /**
- * File a work item via the bd CLI (mirrors create_bead). The avatar never needs IDs:
- * the target project defaults to the session's selected project, else "adjutant";
- * type defaults to "task"; description defaults to the title; priority is normal (2).
- * `getProject` accepts a UUID or a name, so the default "adjutant" resolves cleanly.
- * execBd is internally serialized (bd-client semaphore), so no extra mutex is needed.
+ * File a task through the SAME TaskService the REST and MCP paths use. The avatar never
+ * needs IDs: the target project defaults to the session's selected project, else
+ * "adjutant" (`getProject` accepts an id or a name, so both resolve).
  */
-export async function createBeadViaBridge(input: {
-  title: string;
-  description?: string | undefined;
-  type?: BeadType | undefined;
-  /** Session's selected project (UUID). Falls back to "adjutant" when absent. */
-  projectId?: string | undefined;
-}): Promise<CreateBeadResult> {
+export function createTaskViaBridge(
+  taskService: Pick<TaskService, "createTask">,
+  input: {
+    title: string;
+    description?: string | undefined;
+    priority?: TaskPriority | undefined;
+    /** Session's selected project. Falls back to "adjutant" when absent. */
+    projectId?: string | undefined;
+  },
+): CreateTaskViaBridgeResult {
   const target = input.projectId ?? "adjutant";
   const projResult = getProject(target);
   if (!projResult.success || !projResult.data) {
     throw new Error(`Project '${target}' not found.`);
   }
-  const project = projResult.data;
-  const beadsDir = resolveBeadsDir(project.path);
 
-  const args = [
-    "create",
-    "--json",
-    "--title",
-    input.title,
-    "--description",
-    input.description ?? input.title,
-    "--type",
-    input.type ?? "task",
-    "--priority",
-    "2",
-  ];
-
-  const result = await execBd<Record<string, unknown>>(args, { cwd: project.path, beadsDir });
-  if (!result.success) {
-    throw new Error(result.error?.message ?? "bd create failed");
-  }
-
-  const beadId = String(result.data?.["id"] ?? "unknown");
-  logInfo("bridge create_bead", { beadId, projectId: project.id, type: input.type ?? "task" });
-  return { beadId, title: input.title, projectId: project.id };
+  const task = taskService.createTask(
+    {
+      projectId: projResult.data.id,
+      title: input.title,
+      description: input.description,
+      priority: input.priority,
+    },
+    BRIDGE_ACTOR,
+  );
+  logInfo("bridge create_task", { taskId: task.id, projectId: task.projectId });
+  return { taskId: task.id, title: task.title, projectId: task.projectId };
 }
 
 // ============================================================================
