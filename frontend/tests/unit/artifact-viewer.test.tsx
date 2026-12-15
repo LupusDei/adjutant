@@ -128,7 +128,11 @@ describe("ArtifactViewer (adj-j7az6.3.3)", () => {
     });
 
     render(createElement(ArtifactViewer, { artifact, onClose: () => {} }));
-    const btn = await screen.findByRole("button", { name: /download/i });
+    const btn = await screen.findByRole<HTMLButtonElement>("button", { name: /download/i });
+    // The button is there at once, but stays disabled until the document has loaded.
+    await waitFor(() => {
+      expect(btn.disabled).toBe(false);
+    });
     fireEvent.click(btn);
 
     await waitFor(() => {
