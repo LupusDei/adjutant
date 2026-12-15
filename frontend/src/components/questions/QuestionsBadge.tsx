@@ -3,8 +3,8 @@
  * (adj-181.13)
  *
  * Mirrors the ChatBadge pattern: a small isolated component that subscribes
- * to useOpenQuestions() so re-renders from new WS question:new events are
- * scoped to this badge and do not force AppContent to re-render.
+ * to useOpenQuestions() so re-renders from new questions are scoped to this
+ * badge and do not force AppContent to re-render.
  *
  * Returns null when there are no open questions.
  */

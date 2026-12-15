@@ -1,23 +1,8 @@
 /**
- * useOpenQuestions hook (adj-181.4)
+ * useOpenQuestions — the open agent questions, for the triage view and the tab badge.
  *
- * Manages the list of open agent questions for the triage view:
- *   - Initial load from GET /api/questions?status=open
- *   - Live updates via CommunicationContext WS subscription
- *   - answer() and dismiss() mutations with optimistic list removal
- *   - Filter state: category / agentId / urgency — each triggers a re-fetch
- *
- * WS events consumed:
- *   question:new      → add to open list ONLY if it passes current filters (adj-181.9)
- *   question:answered → remove from open list
- *   question:dismissed → remove from open list
- *
- * adj-181.9: WS question:new events are gated against active filters so a filtered
- *   view never receives a row that wouldn't appear if the user refreshed.
- * adj-181.11: answer() and dismiss() rethrow errors so callers (rows) can surface
- *   per-row error state rather than relying only on the global error banner.
- * adj-181.13: openCount is derived from questions.length so the QUESTIONS tab
- *   badge can render without a separate fetch.
+ * The server filters and orders them. The list loads on mount, when a filter changes,
+ * and whenever a question is filed, answered or dismissed anywhere.
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 
@@ -29,8 +14,6 @@ import type {
   QuestionCategory,
   QuestionUrgency,
 } from '../types/questions';
-
-// ── Types ────────────────────────────────────────────────────────────────────
 
 type CategoryFilter = QuestionCategory | 'all';
 type UrgencyFilter = QuestionUrgency | 'all';
@@ -59,189 +42,47 @@ export interface UseOpenQuestionsResult {
   refresh: () => Promise<void>;
 }
 
-// ── Shape of incoming WS events ──────────────────────────────────────────────
-
-interface WsQuestionNew {
-  type: 'question:new';
-  questionId: string;
-  urgency: AgentQuestion['urgency'];
-  status: AgentQuestion['status'];
-  body: string;
-  category: AgentQuestion['category'];
-  agentId: string;
-  conversationId: string | null;
-  createdAt: string;
-  projectId: string;
-  context: string | null;
-  suggestedOptions: string[] | null;
-  answerBody: string | null;
-  chosenOption: string | null;
-  answeredBy: string | null;
-  taskId: string | null;
-  answeredAt: string | null;
-  updatedAt: string;
-}
-
-interface WsQuestionStatus {
-  type: 'question:answered' | 'question:dismissed';
-  questionId: string;
-  status: AgentQuestion['status'];
-}
-
-// ── Hook ─────────────────────────────────────────────────────────────────────
-
 export function useOpenQuestions(): UseOpenQuestionsResult {
   const [questions, setQuestions] = useState<AgentQuestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [categoryFilter, setCategoryFilterState] = useState<CategoryFilter>('all');
-  const [agentFilter, setAgentFilterState] = useState<string>('all');
-  const [urgencyFilter, setUrgencyFilterState] = useState<UrgencyFilter>('all');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
+  const [agentFilter, setAgentFilter] = useState('all');
+  const [urgencyFilter, setUrgencyFilter] = useState<UrgencyFilter>('all');
+  const latestRequestRef = useRef(0);
 
-  // Refs to expose current filter values to the WS callback without stale closure
-  // (adj-181.9: the WS handler must see the latest filter state)
-  const categoryFilterRef = useRef<CategoryFilter>('all');
-  const agentFilterRef = useRef<string>('all');
-  const urgencyFilterRef = useRef<UrgencyFilter>('all');
+  const { subscribeQuestions } = useCommunicationActions();
 
-  const { subscribe } = useCommunicationActions();
-
-  // ── Fetch ───────────────────────────────────────────────────────────────────
-
-  const fetchQuestions = useCallback(async (opts?: {
-    category?: CategoryFilter;
-    agent?: string;
-    urgency?: UrgencyFilter;
-  }) => {
-    setLoading(true);
-    setError(null);
+  /** Load without hiding what is on screen. A response that is overtaken is dropped. */
+  const load = useCallback(async () => {
+    const request = ++latestRequestRef.current;
+    const params: Parameters<typeof api.questions.list>[0] = { status: 'open' };
+    if (categoryFilter !== 'all') params.category = categoryFilter;
+    if (agentFilter !== 'all') params.agentId = agentFilter;
+    if (urgencyFilter !== 'all') params.urgency = urgencyFilter;
     try {
-      const params: Parameters<typeof api.questions.list>[0] = { status: 'open' };
-      const cat = opts?.category ?? categoryFilter;
-      const agent = opts?.agent ?? agentFilter;
-      const urg = opts?.urgency ?? urgencyFilter;
-      if (cat !== 'all') params.category = cat;
-      if (agent !== 'all') params.agentId = agent;
-      if (urg !== 'all') params.urgency = urg;
       const data = await api.questions.list(params);
+      if (request !== latestRequestRef.current) return;
       setQuestions(data);
+      setError(null);
     } catch (err) {
+      if (request !== latestRequestRef.current) return;
       setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    setLoading(false);
   }, [categoryFilter, agentFilter, urgencyFilter]);
 
-  // Initial load
-  useEffect(() => {
-    void fetchQuestions();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // ── Filter setters (each triggers re-fetch) ─────────────────────────────────
-
-  const setCategoryFilter = useCallback((value: CategoryFilter) => {
-    setCategoryFilterState(value);
-    categoryFilterRef.current = value;
+  const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const params: Parameters<typeof api.questions.list>[0] = { status: 'open' };
-    if (value !== 'all') params.category = value;
-    if (agentFilterRef.current !== 'all') params.agentId = agentFilterRef.current;
-    if (urgencyFilterRef.current !== 'all') params.urgency = urgencyFilterRef.current;
-    void api.questions.list(params)
-      .then((data) => { setQuestions(data); })
-      .catch((err: unknown) => { setError(err instanceof Error ? err.message : String(err)); })
-      .finally(() => { setLoading(false); });
-  }, []);
+    await load();
+  }, [load]);
 
-  const setAgentFilter = useCallback((value: string) => {
-    setAgentFilterState(value);
-    agentFilterRef.current = value;
-    setLoading(true);
-    setError(null);
-    const params: Parameters<typeof api.questions.list>[0] = { status: 'open' };
-    if (categoryFilterRef.current !== 'all') params.category = categoryFilterRef.current;
-    if (value !== 'all') params.agentId = value;
-    if (urgencyFilterRef.current !== 'all') params.urgency = urgencyFilterRef.current;
-    void api.questions.list(params)
-      .then((data) => { setQuestions(data); })
-      .catch((err: unknown) => { setError(err instanceof Error ? err.message : String(err)); })
-      .finally(() => { setLoading(false); });
-  }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
 
-  const setUrgencyFilter = useCallback((value: UrgencyFilter) => {
-    setUrgencyFilterState(value);
-    urgencyFilterRef.current = value;
-    setLoading(true);
-    setError(null);
-    const params: Parameters<typeof api.questions.list>[0] = { status: 'open' };
-    if (categoryFilterRef.current !== 'all') params.category = categoryFilterRef.current;
-    if (agentFilterRef.current !== 'all') params.agentId = agentFilterRef.current;
-    if (value !== 'all') params.urgency = value;
-    void api.questions.list(params)
-      .then((data) => { setQuestions(data); })
-      .catch((err: unknown) => { setError(err instanceof Error ? err.message : String(err)); })
-      .finally(() => { setLoading(false); });
-  }, []);
+  useEffect(() => subscribeQuestions(() => { void load(); }), [subscribeQuestions, load]);
 
-  // ── WS subscription ─────────────────────────────────────────────────────────
-
-  useEffect(() => {
-    const unsubscribe = subscribe((msg) => {
-      // Use unknown cast and type-narrow safely — don't cast to `any`.
-      const wsMsg = msg as unknown as Record<string, unknown>;
-      const type = wsMsg['type'];
-
-      if (type === 'question:new') {
-        const ev = wsMsg as unknown as WsQuestionNew;
-
-        // adj-181.9: Gate incoming WS events against active filters.
-        // A question:new event that doesn't match the current filters must NOT be
-        // inserted — it would pollute the filtered view and vanish on refresh.
-        const catFilter = categoryFilterRef.current;
-        const agFilter = agentFilterRef.current;
-        const urgFilter = urgencyFilterRef.current;
-
-        if (catFilter !== 'all' && ev.category !== catFilter) return;
-        if (agFilter !== 'all' && ev.agentId !== agFilter) return;
-        if (urgFilter !== 'all' && ev.urgency !== urgFilter) return;
-
-        const newQ: AgentQuestion = {
-          id: ev.questionId,
-          projectId: ev.projectId,
-          agentId: ev.agentId,
-          body: ev.body,
-          context: ev.context,
-          category: ev.category,
-          suggestedOptions: ev.suggestedOptions,
-          urgency: ev.urgency,
-          status: 'open',
-          answerBody: ev.answerBody,
-          chosenOption: ev.chosenOption,
-          answeredBy: ev.answeredBy,
-          taskId: ev.taskId,
-          conversationId: ev.conversationId,
-          createdAt: ev.createdAt,
-          answeredAt: ev.answeredAt,
-          updatedAt: ev.updatedAt,
-        };
-        setQuestions((prev) => [...prev, newQ]);
-      } else if (type === 'question:answered' || type === 'question:dismissed') {
-        const ev = wsMsg as unknown as WsQuestionStatus;
-        setQuestions((prev) => prev.filter((q) => q.id !== ev.questionId));
-      }
-    });
-
-    return unsubscribe;
-  }, [subscribe]);
-
-  // ── Mutations ───────────────────────────────────────────────────────────────
-
-  // adj-181.11: Both answer and dismiss rethrow so each row can display its own
-  // error state. The global error banner is set as well for visibility, but the
-  // throw gives the row a chance to show inline feedback.
+  // adj-181.11: answer and dismiss rethrow so each row can show its own error.
 
   const answer = useCallback(async (id: string, params: AnswerQuestionParams) => {
     try {
@@ -265,7 +106,6 @@ export function useOpenQuestions(): UseOpenQuestionsResult {
 
   return {
     questions,
-    // adj-181.13: derived from questions list — no separate fetch needed
     openCount: questions.length,
     loading,
     error,
@@ -277,6 +117,6 @@ export function useOpenQuestions(): UseOpenQuestionsResult {
     setUrgencyFilter,
     answer,
     dismiss,
-    refresh: fetchQuestions,
+    refresh,
   };
 }

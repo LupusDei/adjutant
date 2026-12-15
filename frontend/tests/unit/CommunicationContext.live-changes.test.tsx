@@ -1,4 +1,4 @@
-/** Tests that task changes pushed by the server reach `subscribeTasks` callbacks. */
+/** Tests that task and question changes pushed by the server reach their subscribers. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -47,12 +47,17 @@ function setup() {
   const { result } = renderHook(() => useCommunicationActions(), { wrapper });
   const events: TaskEvent[] = [];
   const chat: IncomingChatMessage[] = [];
-  let unsubscribe: () => void = () => undefined;
+  const questionsChanged = vi.fn();
+  const unsubscribers: (() => void)[] = [];
   act(() => {
-    unsubscribe = result.current.subscribeTasks((event) => { events.push(event); });
+    unsubscribers.push(
+      result.current.subscribeTasks((event) => { events.push(event); }),
+      result.current.subscribeQuestions(questionsChanged),
+    );
     result.current.subscribe((message) => { chat.push(message); });
   });
-  return { events, chat, unsubscribe: () => { act(() => { unsubscribe(); }); } };
+  const unsubscribe = () => { act(() => { unsubscribers.forEach((stop) => { stop(); }); }); };
+  return { events, questionsChanged, chat, unsubscribe };
 }
 
 describe('CommunicationContext task events', () => {
@@ -99,5 +104,28 @@ describe('CommunicationContext task events', () => {
     act(() => { socket?.push({ type: 'task:created', projectId: 'proj-1', task: makeTask() }); });
 
     expect(events).toEqual([]);
+  });
+});
+
+describe('CommunicationContext question events', () => {
+  it.each(['question:new', 'question:answered', 'question:dismissed'])(
+    'should tell subscribers when %s arrives, and keep it out of chat',
+    (type) => {
+      const { questionsChanged, chat } = setup();
+
+      act(() => { socket?.push({ type, questionId: 'q-1', projectId: 'proj-1', agentId: 'raynor' }); });
+
+      expect(questionsChanged).toHaveBeenCalledTimes(1);
+      expect(chat).toEqual([]);
+    },
+  );
+
+  it('should stop telling subscribers when they unsubscribe', () => {
+    const { questionsChanged, unsubscribe } = setup();
+
+    unsubscribe();
+    act(() => { socket?.push({ type: 'question:new', questionId: 'q-1' }); });
+
+    expect(questionsChanged).not.toHaveBeenCalled();
   });
 });

@@ -1,15 +1,5 @@
 /**
  * useOpenQuestions hook tests (adj-181.4.1)
- *
- * TDD: these tests are written BEFORE the implementation.
- * They cover:
- *   1. Initial load — fetches open questions from API
- *   2. Live WS update — question:new adds to list; question:answered + question:dismissed remove from open list
- *   3. Answer via chosenOption — calls API with chosenOption, removes from list
- *   4. Answer via free text — calls API with answerBody, removes from list
- *   5. Dismiss — calls API, removes from list
- *   6. Filter state — category/agent/urgency filters re-fetch API with params
- *   7. Error state — API failure surfaces error string
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
@@ -28,13 +18,22 @@ vi.mock('../../src/services/api', () => {
 });
 
 // ── Mock CommunicationContext ───────────────────────────────────────────────
-const mockSubscribe = vi.fn(() => vi.fn());
+const live = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  return {
+    listeners,
+    /** What the server does when a question is filed, answered or dismissed. */
+    questionsChanged: () => { listeners.forEach((listener) => { listener(); }); },
+    actions: {
+      subscribeQuestions: (listener: () => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    },
+  };
+});
 vi.mock('../../src/contexts/CommunicationContext', () => ({
-  useCommunicationActions: () => ({
-    subscribe: mockSubscribe,
-    subscribeTimeline: vi.fn(() => () => {}),
-    sendMessage: vi.fn(),
-  }),
+  useCommunicationActions: () => live.actions,
 }));
 
 import { api } from '../../src/services/api';
@@ -71,6 +70,7 @@ const dismissFn = () => vi.mocked(api.questions.dismiss);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  live.listeners.clear();
   listFn().mockResolvedValue([]);
   answerFn().mockResolvedValue(undefined);
   dismissFn().mockResolvedValue(undefined);
@@ -119,122 +119,84 @@ describe('useOpenQuestions', () => {
     });
   });
 
-  describe('live WS updates', () => {
-    it('should add a new question when question:new WS event arrives', async () => {
-      listFn().mockResolvedValue([]);
-      let subscriberCallback: ((msg: unknown) => void) | undefined;
-      mockSubscribe.mockImplementation((cb: unknown) => {
-        subscriberCallback = cb as (msg: unknown) => void;
-        return vi.fn();
-      });
+  describe('live updates', () => {
+    async function renderLoaded(questions: AgentQuestion[]) {
+      listFn().mockResolvedValue(questions);
+      const view = renderHook(() => useOpenQuestions());
+      await waitFor(() => { expect(view.result.current.loading).toBe(false); });
+      return view;
+    }
 
-      const { result } = renderHook(() => useOpenQuestions());
+    it('should load the whole question, with its answer options, when one is filed', async () => {
+      const { result } = await renderLoaded([]);
+      const filed = makeQuestion({ id: 'q-new', suggestedOptions: ['Ship it', 'Wait'] });
+      listFn().mockResolvedValue([filed]);
 
-      await waitFor(() => {
-        expect(result.current.loading).toBe(false);
-      });
+      act(() => { live.questionsChanged(); });
 
-      const newQ = makeQuestion({ id: 'q-new', body: 'New live question' });
-
-      act(() => {
-        subscriberCallback?.({
-          type: 'question:new',
-          questionId: newQ.id,
-          urgency: newQ.urgency,
-          status: newQ.status,
-          body: newQ.body,
-          category: newQ.category,
-          agentId: newQ.agentId,
-          conversationId: newQ.conversationId,
-          createdAt: newQ.createdAt,
-          projectId: newQ.projectId,
-          context: newQ.context,
-          suggestedOptions: newQ.suggestedOptions,
-          answerBody: null,
-          chosenOption: null,
-          answeredBy: null,
-          taskId: null,
-          answeredAt: null,
-          updatedAt: newQ.updatedAt,
-        });
-      });
-
-      expect(result.current.questions).toHaveLength(1);
-      expect(result.current.questions[0]!.id).toBe('q-new');
+      await waitFor(() => { expect(result.current.questions).toEqual([filed]); });
+      expect(result.current.openCount).toBe(1);
     });
 
-    it('should remove a question when question:answered WS event arrives', async () => {
-      const q = makeQuestion({ id: 'q-open' });
-      listFn().mockResolvedValue([q]);
-      let subscriberCallback: ((msg: unknown) => void) | undefined;
-      mockSubscribe.mockImplementation((cb: unknown) => {
-        subscriberCallback = cb as (msg: unknown) => void;
-        return vi.fn();
-      });
+    it('should drop a question when it is answered or dismissed somewhere else', async () => {
+      const staying = makeQuestion({ id: 'q-staying' });
+      const { result } = await renderLoaded([makeQuestion({ id: 'q-answered' }), staying]);
+      listFn().mockResolvedValue([staying]);
 
-      const { result } = renderHook(() => useOpenQuestions());
+      act(() => { live.questionsChanged(); });
 
-      await waitFor(() => {
-        expect(result.current.questions).toHaveLength(1);
-      });
-
-      act(() => {
-        subscriberCallback?.({
-          type: 'question:answered',
-          questionId: 'q-open',
-          status: 'answered',
-        });
-      });
-
-      expect(result.current.questions).toHaveLength(0);
+      await waitFor(() => { expect(result.current.questions).toEqual([staying]); });
     });
 
-    it('should remove a question when question:dismissed WS event arrives', async () => {
-      const q = makeQuestion({ id: 'q-open-2' });
-      listFn().mockResolvedValue([q]);
-      let subscriberCallback: ((msg: unknown) => void) | undefined;
-      mockSubscribe.mockImplementation((cb: unknown) => {
-        subscriberCallback = cb as (msg: unknown) => void;
-        return vi.fn();
-      });
-
-      const { result } = renderHook(() => useOpenQuestions());
-
-      await waitFor(() => {
-        expect(result.current.questions).toHaveLength(1);
-      });
-
+    it('should keep the active filters when questions change', async () => {
+      const { result } = await renderLoaded([]);
       act(() => {
-        subscriberCallback?.({
-          type: 'question:dismissed',
-          questionId: 'q-open-2',
-          status: 'dismissed',
-        });
+        result.current.setUrgencyFilter('blocking');
+        result.current.setAgentFilter('agent-alpha');
       });
+      await waitFor(() => { expect(result.current.loading).toBe(false); });
+      listFn().mockClear();
 
-      expect(result.current.questions).toHaveLength(0);
+      act(() => { live.questionsChanged(); });
+
+      await waitFor(() => { expect(listFn()).toHaveBeenCalledTimes(1); });
+      expect(listFn()).toHaveBeenCalledWith({
+        status: 'open', urgency: 'blocking', agentId: 'agent-alpha',
+      });
     });
 
-    it('should ignore WS messages with unrelated types', async () => {
-      const q = makeQuestion({ id: 'q-stay' });
-      listFn().mockResolvedValue([q]);
-      let subscriberCallback: ((msg: unknown) => void) | undefined;
-      mockSubscribe.mockImplementation((cb: unknown) => {
-        subscriberCallback = cb as (msg: unknown) => void;
-        return vi.fn();
-      });
+    it('should keep the list on screen while it reloads', async () => {
+      const question = makeQuestion();
+      const { result } = await renderLoaded([question]);
+      listFn().mockReturnValue(new Promise(() => undefined));
 
-      const { result } = renderHook(() => useOpenQuestions());
+      act(() => { live.questionsChanged(); });
 
-      await waitFor(() => {
-        expect(result.current.questions).toHaveLength(1);
-      });
+      expect(result.current.loading).toBe(false);
+      expect(result.current.questions).toEqual([question]);
+    });
 
-      act(() => {
-        subscriberCallback?.({ type: 'chat_message', body: 'irrelevant' });
-      });
+    it('should ignore an older response when a newer one arrived first', async () => {
+      const { result } = await renderLoaded([]);
+      let finishOlder: (questions: AgentQuestion[]) => void = () => undefined;
+      listFn().mockReturnValueOnce(new Promise((resolve) => { finishOlder = resolve; }));
+      const newest = makeQuestion({ id: 'q-newest' });
+      listFn().mockResolvedValueOnce([newest]);
 
-      expect(result.current.questions).toHaveLength(1);
+      act(() => { live.questionsChanged(); });
+      act(() => { live.questionsChanged(); });
+      await waitFor(() => { expect(result.current.questions).toEqual([newest]); });
+      await act(async () => { finishOlder([makeQuestion({ id: 'q-outdated' })]); });
+
+      expect(result.current.questions).toEqual([newest]);
+    });
+
+    it('should stop listening when the view goes away', async () => {
+      const { unmount } = await renderLoaded([]);
+
+      unmount();
+
+      expect(live.listeners.size).toBe(0);
     });
   });
 
@@ -417,215 +379,6 @@ describe('useOpenQuestions', () => {
       });
 
       expect(result.current.categoryFilter).toBe('approval');
-    });
-  });
-
-  // ── adj-181.9: WS question:new respects active filters ─────────────────────
-
-  describe('WS question:new respects active filters (adj-181.9)', () => {
-    it('should NOT add a question:new event that does not match the active category filter', async () => {
-      listFn().mockResolvedValue([]);
-      let subscriberCallback: ((msg: unknown) => void) | undefined;
-      mockSubscribe.mockImplementation((cb: unknown) => {
-        subscriberCallback = cb as (msg: unknown) => void;
-        return vi.fn();
-      });
-
-      const { result } = renderHook(() => useOpenQuestions());
-
-      await waitFor(() => {
-        expect(result.current.loading).toBe(false);
-      });
-
-      // Apply category filter: only 'decision' questions
-      act(() => {
-        result.current.setCategoryFilter('decision');
-      });
-
-      await waitFor(() => {
-        expect(result.current.categoryFilter).toBe('decision');
-      });
-
-      // Incoming WS event with 'clarification' category — should be filtered out
-      act(() => {
-        subscriberCallback?.({
-          type: 'question:new',
-          questionId: 'q-ws-filtered',
-          urgency: 'normal',
-          status: 'open',
-          body: 'Clarification question',
-          category: 'clarification',
-          agentId: 'agent-1',
-          conversationId: null,
-          createdAt: '2026-05-31T10:00:00Z',
-          projectId: 'proj-uuid-123',
-          context: null,
-          suggestedOptions: null,
-          answerBody: null,
-          chosenOption: null,
-          answeredBy: null,
-          taskId: null,
-          answeredAt: null,
-          updatedAt: '2026-05-31T10:00:00Z',
-        });
-      });
-
-      // Should NOT be added since category filter is 'decision'
-      expect(result.current.questions).toHaveLength(0);
-    });
-
-    it('should NOT add a question:new event that does not match the active urgency filter', async () => {
-      listFn().mockResolvedValue([]);
-      let subscriberCallback: ((msg: unknown) => void) | undefined;
-      mockSubscribe.mockImplementation((cb: unknown) => {
-        subscriberCallback = cb as (msg: unknown) => void;
-        return vi.fn();
-      });
-
-      const { result } = renderHook(() => useOpenQuestions());
-
-      await waitFor(() => {
-        expect(result.current.loading).toBe(false);
-      });
-
-      // Apply urgency filter: only 'blocking'
-      act(() => {
-        result.current.setUrgencyFilter('blocking');
-      });
-
-      await waitFor(() => {
-        expect(result.current.urgencyFilter).toBe('blocking');
-      });
-
-      // Incoming WS event with 'normal' urgency — should be filtered out
-      act(() => {
-        subscriberCallback?.({
-          type: 'question:new',
-          questionId: 'q-ws-urg-filtered',
-          urgency: 'normal',
-          status: 'open',
-          body: 'Normal urgency question',
-          category: 'decision',
-          agentId: 'agent-1',
-          conversationId: null,
-          createdAt: '2026-05-31T10:00:00Z',
-          projectId: 'proj-uuid-123',
-          context: null,
-          suggestedOptions: null,
-          answerBody: null,
-          chosenOption: null,
-          answeredBy: null,
-          taskId: null,
-          answeredAt: null,
-          updatedAt: '2026-05-31T10:00:00Z',
-        });
-      });
-
-      // Should NOT be added since urgency filter is 'blocking'
-      expect(result.current.questions).toHaveLength(0);
-    });
-
-    it('should NOT add a question:new event that does not match the active agent filter', async () => {
-      listFn().mockResolvedValue([]);
-      let subscriberCallback: ((msg: unknown) => void) | undefined;
-      mockSubscribe.mockImplementation((cb: unknown) => {
-        subscriberCallback = cb as (msg: unknown) => void;
-        return vi.fn();
-      });
-
-      const { result } = renderHook(() => useOpenQuestions());
-
-      await waitFor(() => {
-        expect(result.current.loading).toBe(false);
-      });
-
-      // Apply agent filter: only 'agent-alpha'
-      act(() => {
-        result.current.setAgentFilter('agent-alpha');
-      });
-
-      await waitFor(() => {
-        expect(result.current.agentFilter).toBe('agent-alpha');
-      });
-
-      // Incoming WS event from 'agent-beta' — should be filtered out
-      act(() => {
-        subscriberCallback?.({
-          type: 'question:new',
-          questionId: 'q-ws-agent-filtered',
-          urgency: 'normal',
-          status: 'open',
-          body: 'Question from wrong agent',
-          category: 'decision',
-          agentId: 'agent-beta',
-          conversationId: null,
-          createdAt: '2026-05-31T10:00:00Z',
-          projectId: 'proj-uuid-123',
-          context: null,
-          suggestedOptions: null,
-          answerBody: null,
-          chosenOption: null,
-          answeredBy: null,
-          taskId: null,
-          answeredAt: null,
-          updatedAt: '2026-05-31T10:00:00Z',
-        });
-      });
-
-      // Should NOT be added since agent filter is 'agent-alpha'
-      expect(result.current.questions).toHaveLength(0);
-    });
-
-    it('should add a question:new event that matches all active filters', async () => {
-      listFn().mockResolvedValue([]);
-      let subscriberCallback: ((msg: unknown) => void) | undefined;
-      mockSubscribe.mockImplementation((cb: unknown) => {
-        subscriberCallback = cb as (msg: unknown) => void;
-        return vi.fn();
-      });
-
-      const { result } = renderHook(() => useOpenQuestions());
-
-      await waitFor(() => {
-        expect(result.current.loading).toBe(false);
-      });
-
-      // Apply category filter
-      act(() => {
-        result.current.setCategoryFilter('decision');
-      });
-
-      await waitFor(() => {
-        expect(result.current.categoryFilter).toBe('decision');
-      });
-
-      // Incoming WS event matching the filter
-      act(() => {
-        subscriberCallback?.({
-          type: 'question:new',
-          questionId: 'q-ws-match',
-          urgency: 'normal',
-          status: 'open',
-          body: 'Matching question',
-          category: 'decision',
-          agentId: 'agent-1',
-          conversationId: null,
-          createdAt: '2026-05-31T10:00:00Z',
-          projectId: 'proj-uuid-123',
-          context: null,
-          suggestedOptions: null,
-          answerBody: null,
-          chosenOption: null,
-          answeredBy: null,
-          taskId: null,
-          answeredAt: null,
-          updatedAt: '2026-05-31T10:00:00Z',
-        });
-      });
-
-      // Should be added since it matches the category filter
-      expect(result.current.questions).toHaveLength(1);
-      expect(result.current.questions[0]!.id).toBe('q-ws-match');
     });
   });
 
