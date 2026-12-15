@@ -82,15 +82,17 @@ export interface TaskServiceDeps {
 // Change description
 // ============================================================================
 
-function humanStatus(status: string): string {
-  return status.replace(/_/g, " ");
-}
+const STATUS_WORDS: Record<Task["status"], string> = {
+  todo: "to do",
+  in_progress: "in progress",
+  done: "done",
+};
 
 /** Short, human-readable list of what an update changed, for the timeline. */
 export function describeTaskChanges(previous: Task, task: Task): string {
   const parts: string[] = [];
   if (task.status !== previous.status) {
-    parts.push(`${humanStatus(previous.status)} → ${humanStatus(task.status)}`);
+    parts.push(`${STATUS_WORDS[previous.status]} → ${STATUS_WORDS[task.status]}`);
   }
   if (task.assignee !== previous.assignee) {
     parts.push(task.assignee ? `assigned to ${task.assignee}` : "unassigned");

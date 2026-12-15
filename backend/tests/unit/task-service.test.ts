@@ -306,7 +306,7 @@ describe("TaskService.updateTask", () => {
       agentId: "raynor",
       taskId: task.id,
     });
-    expect(timeline[0]?.action).toBe("Updated T-1: todo → in progress, priority normal → high");
+    expect(timeline[0]?.action).toBe("Updated T-1: to do → in progress, priority normal → high");
     expect(busNames()).toEqual(["task:updated"]);
     expect(busEvents[0]?.data).toMatchObject({ id: "T-1", status: "in_progress", previousStatus: "todo" });
   });
