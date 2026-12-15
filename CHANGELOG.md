@@ -2,6 +2,35 @@
 
 Notable, user-facing changes to Adjutant. Newer entries first.
 
+## Tasks replace beads (2026-12-15, iOS 2.35)
+
+Adjutant has its own small task tracker. Beads, epics and the Dolt servers behind them are
+gone. The iOS app needs version 2.35, and version 2.35 needs this server.
+
+### Added
+- **Tasks.** A task has a title, a description, a status (to do, in progress, done), a priority,
+  someone it is assigned to, and one level of subtasks. Completing a task completes its open
+  subtasks. Ids look like `T-12` and are never reused.
+- **One Tasks screen** on the web and in the iOS app, in place of Beads and Epics.
+- **Tools for agents:** `create_task`, `update_task`, `complete_task`, `list_tasks`, `get_task`.
+  Assigning a task to an agent sends it a message.
+- **REST:** `/api/tasks` and `/api/tasks/:id`.
+
+### Changed
+- Agents connected over MCP show up everywhere, not only in the agent list. That includes the
+  Overview, Mission Control and the "ask everyone for status" broadcast.
+- The daily retrospective counts completed tasks. Before, it always reported zero.
+
+### Removed
+- The bead tools and `assign_bead`, `/api/beads`, the dependency graphs, `GET /api/dashboard`,
+  `GET /api/projects/:id/overview`, and the Dolt half of the `adjutant` command line.
+
+### Fixed
+- Live updates reach the iOS app, and reach clients that reconnect after a server restart.
+- The web Questions list and badge update without a reload.
+- Two sessions using the same agent name no longer disconnect each other in an endless loop.
+- A changed server address takes effect in the iOS app at once.
+
 ## adj-202.6.6 — The Bridge is a Persistent Chat with Default History (2026-06-30)
 
 Talking to the embodied coordinator (The Bridge) by voice now shows up as normal chat
