@@ -7,7 +7,7 @@
  * ONE row per agent — written through on every status transition and hydrated
  * back into the in-memory registry on boot.
  *
- * Scope (Constitution Rule 9 — simplest thing that solves the problem):
+ * Scope (the simplest thing that solves the problem):
  * only the DURABLE status fields are persisted. Liveness (is the agent currently
  * connected?) is derived at read time from the live MCP connection registry, NOT
  * stored. Transient runtime metrics (cost, context %) are excluded — they are

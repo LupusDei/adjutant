@@ -18,8 +18,8 @@
  * (`user`→commander, `assistant`→avatar) and feeds it, oldest→newest, through the EXISTING
  * {@link BridgeTranscriptPersister}, which writes the turns into the SAME `user`↔`adjutant` DM
  * the Commander already has — making the Bridge a persistent chat with default, viewable
- * history. It reuses the broker's Runway credentials (Constitution Rule 4) and the persister +
- * conversation/message stores (Rules 4 + 9) — NO new store, NO new provider/key.
+ * history. It reuses the broker's Runway credentials and the persister +
+ * conversation/message stores — NO new store, NO new provider/key.
  *
  * Robustness (this runs in the live, billable voice-session lifecycle):
  *  - retry-until-finalized: the transcript may not be finalized the instant the socket drops,

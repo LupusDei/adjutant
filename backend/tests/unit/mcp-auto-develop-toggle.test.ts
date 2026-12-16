@@ -57,7 +57,7 @@ interface ToolRegistration {
 function createFakeMcpServer() {
   const tools: ToolRegistration[] = [];
   return {
-    tool(name: string, schema: Record<string, unknown>, handler: ToolRegistration["handler"]) {
+    tool(name: string, _description: string, schema: Record<string, unknown>, handler: ToolRegistration["handler"]) {
       tools.push({ name, schema, handler });
     },
     getTools() { return tools; },
@@ -195,7 +195,7 @@ describe("Auto-Develop MCP Tools", () => {
       const result = await tool.handler({}, { sessionId: "sess-1" });
       const data = parseResult(result);
 
-      expect(data.error).toContain("No project context");
+      expect(data.error).toContain("belongs to no Adjutant project");
     });
   });
 
@@ -291,7 +291,7 @@ describe("Auto-Develop MCP Tools", () => {
       const result = await tool.handler({ visionContext: "New direction" }, { sessionId: "sess-1" });
       const data = parseResult(result);
 
-      expect(data.error).toContain("No project context");
+      expect(data.error).toContain("belongs to no Adjutant project");
     });
 
     it("should return error when setVisionContext fails", async () => {
@@ -385,7 +385,7 @@ describe("Auto-Develop MCP Tools", () => {
       const result = await tool.handler({}, { sessionId: "sess-1" });
       const data = parseResult(result);
 
-      expect(data.error).toContain("No project context");
+      expect(data.error).toContain("belongs to no Adjutant project");
     });
 
     it("should return error when session is unknown", async () => {

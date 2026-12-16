@@ -9,7 +9,7 @@
  * So a legitimate off-platform agent (Grok-hosted "Adjudicator", 2026-09-02;
  * reproduced live with worktree agent "fenix") appeared in one and not the
  * other, and the coordinator reading the wrong one concluded it did not exist.
- * The phantom `unknown-agent-<hash>` is the same divergence with the sign
+ * Sessions without a name listed as agents are the same divergence with the sign
  * flipped — a connection with no session AND no real identity.
  *
  * The fix is not to pick a registry. It is to answer once, and to carry the
@@ -133,13 +133,11 @@ describe("getFleetRoster", () => {
     expect(roster[0]?.status).toBe("idle");
   });
 
-  it("should EXCLUDE placeholder unknown-agent-* connections from the roster", async () => {
-    // These are sessions, not agents. Promoting them polluted the very census a
-    // coordinator uses to decide whether to spawn — and nothing reaped them.
+  it("should leave out anonymous sessions", async () => {
+    // Promoting them polluted the very census a coordinator uses to decide whether to spawn.
     mockGetConnectedAgents.mockReturnValue([
-      connection("unknown-agent-482e7928"),
-      connection("unknown"),
-      connection("kerrigan"),
+      { ...connection("bloomfolio-7f3a"), anonymous: true },
+      { ...connection("kerrigan"), anonymous: false },
     ]);
 
     const roster = await getFleetRoster();

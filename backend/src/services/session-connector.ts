@@ -12,16 +12,13 @@ import { tmpdir } from "os";
 import { logInfo, logWarn } from "../utils/index.js";
 import type { SessionRegistry } from "./session-registry.js";
 import { OutputParser, type OutputEvent } from "./output-parser.js";
+import { resolveWorkspaceRoot } from "./workspace.js";
 
 // ============================================================================
 // Debug file logger for session pipe output
 // ============================================================================
 
-const PIPE_LOG_PATH = join(
-  process.env["ADJUTANT_PROJECT_ROOT"] || process.cwd(),
-  "logs",
-  "session-pipe.log",
-);
+const PIPE_LOG_PATH = join(resolveWorkspaceRoot(), "logs", "session-pipe.log");
 
 function pipeTrace(msg: string): void {
   try {

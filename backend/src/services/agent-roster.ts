@@ -12,8 +12,8 @@
  * `direct_message` answered "No agent named 'Adjudicator'" — an existence claim
  * drawn from the tmux-shaped roster, about an agent that was demonstrably there.
  * The coordinator believed the tool and reported the agent unreachable. The same
- * divergence with the sign flipped produced the phantom `unknown-agent-<hash>`:
- * a connection with no session and no real identity, listed as a live agent.
+ * divergence with the sign flipped produced phantoms: connections without a name
+ * of their own, listed as live agents.
  *
  * THE DISTINCTION, MADE EXPLICIT. An agent IDENTITY (something that exists in
  * the fleet and can be messaged) is not an injectable SESSION (a local tmux pane
@@ -23,10 +23,9 @@
  *   - `injectable` — whether prompt injection (`direct_message`) is even possible
  * Consumers stop guessing from which endpoint they happened to call.
  *
- * PLACEHOLDERS ARE SESSIONS, NOT AGENTS. `unknown-agent-*` / `unknown` clients
- * remain fully tracked as MCP connections (and reaped as such) but are never
- * promoted to roster entries — they polluted exactly the census a coordinator
- * reads to decide whether to spawn.
+ * ANONYMOUS SESSIONS ARE NOT AGENTS. They remain fully tracked as MCP connections
+ * (and reaped as such) but are never promoted to roster entries — they polluted
+ * exactly the census a coordinator reads to decide whether to spawn.
  */
 
 import { getAgents } from "./agents-service.js";
@@ -54,17 +53,6 @@ export interface RosterEntry extends CrewMember {
   injectable: boolean;
 }
 
-/**
- * Placeholder identities minted for MCP clients that connect without a usable
- * `X-Agent-Id` (see `resolveAgentId` in mcp-server.ts). Kept in sync with
- * `isPlaceholderAgentId` there — duplicated deliberately rather than exported
- * across the boundary, because the roster's question ("is this a real identity")
- * is not the connection map's question ("may this id supersede another").
- */
-function isPlaceholderAgentId(agentId: string): boolean {
-  return agentId === "unknown" || agentId.startsWith("unknown-agent-");
-}
-
 const MCP_STATUS_TO_CREW: Record<string, CrewMemberStatus> = {
   working: "working",
   blocked: "blocked",
@@ -89,7 +77,7 @@ export async function getFleetRoster(): Promise<RosterEntry[]> {
     sessionAgents = [];
   }
 
-  const connections = getConnectedAgents().filter((c) => !isPlaceholderAgentId(c.agentId));
+  const connections = getConnectedAgents().filter((c) => !c.anonymous);
   const connectionByAgent = new Map(connections.map((c) => [c.agentId, c]));
   const statuses = getAgentStatuses();
 

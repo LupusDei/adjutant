@@ -10,70 +10,11 @@ import { listTmuxSessions } from "./tmux.js";
 import { getSessionBridge } from "./session-bridge.js";
 import { getConnectedAgents } from "./mcp-server.js";
 import { getAgentStatuses } from "./mcp-tools/status.js";
+import { projectAt } from "./project-folders.js";
 import { listProjects } from "./projects-service.js";
 import { getSessionCost, estimateContextPercent } from "./cost-tracker.js";
 import { getPersonaService } from "./persona-service.js";
 import type { CrewMember, CrewMemberStatus, AgentType } from "../types/index.js";
-
-// ============================================================================
-// Project Resolution
-// ============================================================================
-
-/**
- * Builds a map from project paths to project names for quick lookup.
- * Also indexes parent paths so worktree agents (whose projectPath is inside
- * .claude/worktrees/) can be matched to their root project.
- */
-function buildProjectPathMap(): Map<string, string> {
-  const pathToName = new Map<string, string>();
-  const result = listProjects();
-  if (!result.success || !result.data) return pathToName;
-  for (const project of result.data) {
-    pathToName.set(project.path, project.name);
-  }
-  return pathToName;
-}
-
-/**
- * Resolves a session's projectPath to a registered project name.
- * Handles both direct project paths and worktree paths (which live
- * under the project's .claude/worktrees/ directory).
- */
-function resolveProjectName(projectPath: string, pathMap: Map<string, string>): string {
-  // Direct match
-  const direct = pathMap.get(projectPath);
-  if (direct) return direct;
-
-  // Worktree paths look like: /path/to/project/.claude/worktrees/branch-name
-  // Try stripping .claude/worktrees/* suffix to find the root project
-  const worktreeMarker = "/.claude/worktrees/";
-  const idx = projectPath.indexOf(worktreeMarker);
-  if (idx !== -1) {
-    const rootPath = projectPath.substring(0, idx);
-    const match = pathMap.get(rootPath);
-    if (match) return match;
-  }
-
-  // Fallback: match the MOST-SPECIFIC (longest) registered project path that is
-  // an ancestor of projectPath. A simple "first prefix wins" loop is wrong when
-  // projects nest: e.g. a project "ai" at /code/ai is a prefix of every project
-  // under /code/ai/*, so a worktree agent in /code/ai/adjutant/worktrees/<x> was
-  // mislabeled as "ai". Comparing on registeredPath + "/" enforces a path
-  // boundary so /code/ai never matches a sibling like /code/ai-tools (adj-tbxva).
-  let bestName = "";
-  let bestLen = -1;
-  for (const [registeredPath, name] of pathMap) {
-    if (
-      projectPath.startsWith(registeredPath + "/") &&
-      registeredPath.length > bestLen
-    ) {
-      bestName = name;
-      bestLen = registeredPath.length;
-    }
-  }
-
-  return bestName;
-}
 
 // ============================================================================
 // Types
@@ -276,7 +217,7 @@ async function getTmuxAgents(): Promise<AgentsServiceResult<CrewMember[]>> {
     const managedSessions = bridge.listSessions();
 
     const crewMembers: CrewMember[] = [];
-    const projectPathMap = buildProjectPathMap();
+    const projects = listProjects().data ?? [];
 
     // Build a set of tmux sessions already tracked by managed sessions
     const managedTmuxSessions = new Set(
@@ -290,7 +231,7 @@ async function getTmuxAgents(): Promise<AgentsServiceResult<CrewMember[]>> {
         id: session.name,
         name: session.name,
         type: "crew" as AgentType,
-        project: resolveProjectName(session.projectPath, projectPathMap),
+        project: projectAt(session.projectPath, projects)?.name ?? "",
         status: isRunning
           ? session.status === "working"
             ? "working"

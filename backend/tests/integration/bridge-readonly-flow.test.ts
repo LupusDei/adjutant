@@ -4,7 +4,7 @@
  * Exercises the Bridge end-to-end IN-PROCESS: the REAL bridge router mounted on an express
  * app, wired to the REAL session broker (real cost guard, fake Runway client — NO live Runway)
  * and the REAL read-only tool bridge (real whitelist + envelope; the lowest service-layer
- * boundaries are mocked with REAL data shapes per Constitution Rule 1).
+ * boundaries are mocked with REAL data shapes).
  *
  * The flow proven here is the briefing's spine:
  *   POST /api/bridge/session            → managed session create → one-shot creds (no secret)

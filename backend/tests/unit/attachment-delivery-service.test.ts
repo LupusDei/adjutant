@@ -84,7 +84,7 @@ describe("deliverImageAttachments", () => {
     expect(sessionId).toBe("sess-A");
     expect(text).toContain("/uploads/one.png");
     expect(text).toContain("see this");
-    expect(text).toContain("[Commander shared 1 screenshot");
+    expect(text).toContain("[The user shared 1 screenshot");
     expect(res.injected).toBe(true);
     expect(res.imageCount).toBe(1);
     expect(res.sessionsDelivered).toBe(1);
@@ -101,14 +101,14 @@ describe("deliverImageAttachments", () => {
 
     expect(sendInput).toHaveBeenCalledTimes(1);
     const text = sendInput.mock.calls[0]![1] as string;
-    expect(text).toContain("[Commander shared 3 screenshots");
+    expect(text).toContain("[The user shared 3 screenshots");
     expect(text).toContain("/uploads/a.png");
     expect(text).toContain("/uploads/b.png");
     expect(text).toContain("/uploads/c.png");
     expect(text).toContain("three shots");
     // Header, three paths, body → 5 lines, order preserved.
     expect(text.split("\n")).toEqual([
-      "[Commander shared 3 screenshots — please review]",
+      "[The user shared 3 screenshots — please review]",
       "/uploads/a.png",
       "/uploads/b.png",
       "/uploads/c.png",
@@ -193,7 +193,7 @@ describe("deliverImageAttachments", () => {
     });
     const text = sendInput.mock.calls[0]![1] as string;
     expect(text.split("\n")).toEqual([
-      "[Commander shared 1 screenshot — please review]",
+      "[The user shared 1 screenshot — please review]",
       "/uploads/x.png",
     ]);
   });

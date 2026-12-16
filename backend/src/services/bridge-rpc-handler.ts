@@ -141,7 +141,7 @@ export type BridgeSpawnWorkerFn = (input: {
 /**
  * Memory write paths (adj-202.6.1) — so the avatar LEARNS from the Commander: persist a
  * stated preference/decision, reinforce a reaffirmed memory, or record a correction. Each
- * reuses the real adjutant MemoryStore (Rules 4 + 9). Reversible / low-risk ⇒ no confirm gate.
+ * reuses the real adjutant MemoryStore. Reversible / low-risk ⇒ no confirm gate.
  */
 export type BridgeStoreMemoryFn = (input: {
   content: string;

@@ -4,8 +4,8 @@
  * Channels reuse the unified conversation model: a channel is a conversation
  * with `kind='channel'` and N members. These methods are thin, intention-
  * revealing wrappers over the existing conversation/member primitives plus the
- * message store, so the same data layer serves DMs and channels (Constitution
- * Rule 9 — no parallel system).
+ * message store, so the same data layer serves DMs and channels
+ * (no parallel system).
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";

@@ -55,7 +55,7 @@ async function realProvisionDeps(worktreePath: string, projectPath: string): Pro
 // Code expands `${VAR}` in that file ONCE at process startup and never on
 // reconnect. Worktree agents run in OTHER projects' trees (e.g. OttoDom), whose
 // `.mcp.json` may lack the header entirely or use the fragile `${ADJUTANT_AGENT_ID}`
-// env form — so they connect identity-less and the server mints `unknown-agent-*`.
+// env form — so they connect without a name and the server treats them as anonymous.
 //
 // Fix: at worktree creation (the one component that knows BOTH callsign and path),
 // write a self-contained worktree-local `.mcp.json` whose `X-Agent-Id` is the
@@ -68,6 +68,8 @@ const DEFAULT_MCP_URL = "http://localhost:4201/mcp";
  * Build a self-contained `.mcp.json` for a worktree agent. Mirrors the project's
  * existing `adjutant` MCP server entry (so we don't hardcode the endpoint/type)
  * but pins `X-Agent-Id` and `X-Project-Root` to LITERAL values — no `${...}`.
+ * `X-Claude-Session` stays a variable: it tells the server when the user has
+ * opened the worktree in the Claude app themselves.
  *
  * @param sourceMcpJson Raw contents of the project root `.mcp.json`, or null.
  */
@@ -98,6 +100,7 @@ export function buildWorktreeMcpConfig(
         headers: {
           "X-Agent-Id": callsign,
           "X-Project-Root": worktreePath,
+          "X-Claude-Session": "${CLAUDE_CODE_HOST_SESSION_ID:-}",
         },
       },
     },
@@ -140,8 +143,8 @@ function isFragileHeader(value: unknown): boolean {
  * repo root during dep provisioning and carry the fragile
  * `"X-Agent-Id": "${ADJUTANT_AGENT_ID:-unknown}"` form. Claude Code expands
  * `${VAR}` ONCE at startup; when the var is absent the header becomes `unknown`,
- * the server mints `unknown-agent-*`, and the connection never reconciles to the
- * named lifecycle agent (it stays "booting" + a phantom entry appears).
+ * the server treats the connection as anonymous, and it never reconciles to the
+ * named lifecycle agent (which stays "booting").
  *
  * This re-pins `X-Agent-Id` to the LITERAL `callsign` (and the same-root-cause
  * `X-Project-Root` to the literal `worktreePath`) when — and only when — the
@@ -264,8 +267,7 @@ export function writeWorktreeMcpIdentity(
     // adj-ibcy6: the file almost always pre-exists — it's copied from the repo
     // root during dep provisioning and carries the fragile
     // `${ADJUTANT_AGENT_ID:-unknown}` header. The old code SKIPPED here, so the
-    // agent connected identity-less and the server minted unknown-agent-* (the
-    // roster desync). Repair the fragile header to the literal callsign instead;
+    // agent connected without a name (the roster desync). Repair the fragile header to the literal callsign instead;
     // a good hand-tuned literal is left untouched (repairMcpIdentityHeader → null).
     const current = readFile(target);
     if (current === null) {
@@ -334,12 +336,12 @@ export async function provisionAgentWorktree(
       logInfo("Created isolated agent worktree", { name, worktreePath });
     }
     // adj-vevei: pin a durable, literal X-Agent-Id into the worktree so the agent
-    // binds as `name` on the dashboard (not unknown-agent-*). Idempotent. Best-effort
+    // binds as `name` on the dashboard. Idempotent. Best-effort
     // — an identity-write failure must NEVER fail the spawn (fail-open, like deps).
     try {
       writeMcpIdentity(worktreePath, name, projectPath);
     } catch (err) {
-      logWarn("Worktree MCP identity write failed (agent may bind as unknown-agent-*)", {
+      logWarn("Worktree MCP identity write failed (agent may connect without its name)", {
         name,
         error: String(err),
       });

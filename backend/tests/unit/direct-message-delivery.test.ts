@@ -3,7 +3,7 @@
  *
  * The single, shared "send a DM to an agent (or the user) and deliver it into the
  * recipient's live session" implementation. Both the user→agent REST route and the
- * avatar's send_message command tool call THIS — no second impl (Rules 4+9). It
+ * avatar's send_message command tool call THIS — no second impl. It
  * reuses the same MessageStore + wsBroadcast + session bridge the rest of the system
  * uses; here we mock those collaborators and assert the persist/broadcast/deliver
  * sequence and the returned envelope.

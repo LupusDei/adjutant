@@ -3,8 +3,8 @@
  *
  * At session-create the avatar should open ALREADY KNOWING the Commander's high-signal
  * preferences/decisions and the corrections it has already learned — instead of a blank slate.
- * `buildBridgeMemorySeed` reads the SAME adjutant MemoryStore the rest of the system uses
- * (Rules 4 + 9), selects a small, high-confidence/high-recency slice, and renders a concise,
+ * `buildBridgeMemorySeed` reads the SAME adjutant MemoryStore the rest of the system uses,
+ * selects a small, high-confidence/high-recency slice, and renders a concise,
  * length-capped "what you already know" block injected into the session personality.
  */
 

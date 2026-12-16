@@ -137,6 +137,7 @@ vi.mock("../../src/utils/index.js", async () => {
 import { agentsRouter } from "../../src/routes/agents.js";
 import { sessionsRouter } from "../../src/routes/sessions.js";
 import { pickRandomCallsign } from "../../src/services/callsign-service.js";
+import { getProject, type Project } from "../../src/services/projects-service.js";
 
 // ============================================================================
 // Helpers
@@ -179,6 +180,9 @@ const MOCK_PERSONA = {
 };
 
 const MOCK_PROMPT = "You are the Architect persona. Focus on system design...";
+
+// Safe: the route only reads the name and the path.
+const SHOP = { success: true, data: { name: "shop", path: "/code/shop" } as Project };
 
 // ============================================================================
 // Tests: POST /api/agents/spawn with personaId
@@ -261,6 +265,52 @@ describe("POST /api/agents/spawn — persona integration", () => {
     expect(createCall.envVars).toEqual(
       expect.objectContaining({ ADJUTANT_PERSONA_ID: "persona-uuid-123" }),
     );
+  });
+
+  // The first message an agent gets. What it needs to know about Adjutant in general comes
+  // from the MCP server, so this only has to get it going.
+  describe("the start message", () => {
+    async function startMessage(body: Record<string, unknown>): Promise<string> {
+      mockBridge.createSession.mockResolvedValue({ success: true, sessionId: "sess-1" });
+      mockBridge.getSession.mockReturnValue({ id: "sess-1", name: "raynor" });
+
+      const res = await request(app).post("/api/agents/spawn").send(body);
+
+      expect(res.status).toBe(201);
+      return (mockBridge.createSession.mock.calls[0]![0] as { initialPrompt: string }).initialPrompt;
+    }
+
+    it("should tell an agent its name and project and where to look for work", async () => {
+      vi.mocked(getProject).mockReturnValueOnce(SHOP).mockReturnValueOnce(SHOP);
+
+      const message = await startMessage({ projectId: "p-1", callsign: "raynor" });
+
+      expect(message).toContain('You are raynor, working on the project "shop".');
+      expect(message).toContain('read_messages({ agentId: "raynor"');
+      expect(message).toContain('list_tasks({ assignee: "me" })');
+    });
+
+    it("should not name a project when it was only given a path", async () => {
+      const message = await startMessage({ projectPath: "/test/project", callsign: "raynor" });
+
+      expect(message).toContain("You are raynor.");
+      expect(message).not.toContain("unknown");
+    });
+
+    it("should follow the persona when the agent has one", async () => {
+      mockPersonaService.getPersona.mockReturnValue(MOCK_PERSONA);
+      mockGeneratePersonaPrompt.mockReturnValue(MOCK_PROMPT);
+      mockWriteAgentFile.mockResolvedValue("architect");
+
+      const message = await startMessage({
+        projectPath: "/test/project",
+        callsign: "raynor",
+        personaId: MOCK_PERSONA.id,
+      });
+
+      expect(message.startsWith(MOCK_PROMPT)).toBe(true);
+      expect(message).toContain('list_tasks({ assignee: "me" })');
+    });
   });
 
   it("should return 404 when personaId does not exist", async () => {

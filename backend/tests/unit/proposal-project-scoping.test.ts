@@ -130,7 +130,7 @@ function getToolHandler(
     );
   }
   // server.tool(name, schema, handler) -> handler is the third argument
-  return call[2] as (...args: unknown[]) => Promise<unknown>;
+  return call[3] as (...args: unknown[]) => Promise<unknown>;
 }
 
 function parseResult(result: unknown): unknown {
@@ -210,7 +210,7 @@ describe("Proposal project scoping", () => {
 
       const parsed = parseResult(result);
       expect(parsed).toHaveProperty("error");
-      expect((parsed as { error: string }).error).toContain("project context");
+      expect((parsed as { error: string }).error).toContain("belongs to no Adjutant project");
       expect(store.insertProposal).not.toHaveBeenCalled();
     });
   });
@@ -431,7 +431,7 @@ describe("Proposal project scoping", () => {
 
       const parsed = parseResult(result);
       expect(parsed).toHaveProperty("error");
-      expect((parsed as { error: string }).error).toContain("project context");
+      expect((parsed as { error: string }).error).toContain("belongs to no Adjutant project");
     });
 
     it("comment_on_proposal should reject when agent has no project context", async () => {
@@ -447,7 +447,7 @@ describe("Proposal project scoping", () => {
 
       const parsed = parseResult(result);
       expect(parsed).toHaveProperty("error");
-      expect((parsed as { error: string }).error).toContain("project context");
+      expect((parsed as { error: string }).error).toContain("belongs to no Adjutant project");
       expect(store.insertComment).not.toHaveBeenCalled();
     });
 
@@ -468,7 +468,7 @@ describe("Proposal project scoping", () => {
 
       const parsed = parseResult(result);
       expect(parsed).toHaveProperty("error");
-      expect((parsed as { error: string }).error).toContain("project context");
+      expect((parsed as { error: string }).error).toContain("belongs to no Adjutant project");
       expect(store.reviseProposal).not.toHaveBeenCalled();
     });
 
@@ -485,7 +485,7 @@ describe("Proposal project scoping", () => {
 
       const parsed = parseResult(result);
       expect(parsed).toHaveProperty("error");
-      expect((parsed as { error: string }).error).toContain("project context");
+      expect((parsed as { error: string }).error).toContain("belongs to no Adjutant project");
     });
 
     it("list_proposal_comments should reject when agent has no project context", async () => {
@@ -501,7 +501,7 @@ describe("Proposal project scoping", () => {
 
       const parsed = parseResult(result);
       expect(parsed).toHaveProperty("error");
-      expect((parsed as { error: string }).error).toContain("project context");
+      expect((parsed as { error: string }).error).toContain("belongs to no Adjutant project");
       expect(store.getComments).not.toHaveBeenCalled();
     });
 
@@ -518,7 +518,7 @@ describe("Proposal project scoping", () => {
 
       const parsed = parseResult(result);
       expect(parsed).toHaveProperty("error");
-      expect((parsed as { error: string }).error).toContain("project context");
+      expect((parsed as { error: string }).error).toContain("belongs to no Adjutant project");
       expect(store.getRevisions).not.toHaveBeenCalled();
     });
   });

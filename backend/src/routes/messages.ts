@@ -79,7 +79,7 @@ export function createMessagesRouter(store: MessageStore): Router {
     if (!agentId) {
       return res.status(400).json(validationError("agentId query param is required"));
     }
-    store.markAllRead(agentId);
+    store.markAllRead(agentId, "user");
     return res.json(success({ read: true }));
   });
 

@@ -3,7 +3,7 @@
  *
  * A READ-ONLY, whitelisted adapter that lets the Adjutant avatar answer
  * fleet-status questions by calling the SAME service layer the MCP tools use.
- * This is deliberately NOT a second control plane (Constitution Rules 4 + 9):
+ * This is deliberately NOT a second control plane:
  * every tool here delegates to an existing service function — it adds whitelist
  * enforcement, projectId scoping, and a uniform STRUCTURED result envelope, and
  * nothing else.
@@ -659,10 +659,10 @@ function resolveChannel(channels: readonly ChannelSummary[], raw: string): Chann
  * could only widen to an agent's DM thread or fleet-wide traffic, so channels shared by
  * several agents were invisible to it.
  *
- * REUSES conversationStore.listChannels — the SAME query the REST/MCP channel surfaces read
- * (Constitution Rules 4 + 9). Members are resolved per channel so the avatar can say WHO is in
- * the room; the roster is capped first, so this is at most LIST_CHANNELS_MAX indexed lookups
- * and never scales with the number of channels in the fleet.
+ * REUSES conversationStore.listChannels — the SAME query the REST/MCP channel surfaces read.
+ * Members are resolved per channel so the avatar can say WHO is in the room; the roster is
+ * capped first, so this is at most LIST_CHANNELS_MAX indexed lookups and never scales with
+ * the number of channels in the fleet.
  */
 function runListChannels(deps: BridgeToolDeps, projectId: string | null): BridgeToolResult {
   const channels = deps.conversationStore.listChannels().slice(0, LIST_CHANNELS_MAX);
@@ -892,7 +892,7 @@ async function runReadMessages(
  * query_memories — let the avatar RECALL prior learnings across sessions: the Commander's
  * stated preferences, past decisions, recorded corrections, and fleet patterns. REUSES the
  * SAME MemoryStore (FTS-backed) the MCP query_memories tool and the rest of the adjutant
- * memory system read — no new store (Constitution Rules 4 + 9).
+ * memory system read — no new store.
  *
  * A free-text `query` runs FTS; otherwise it's a structured query by category/topic/confidence.
  * Results are CAPPED (default 8, max 10) and each content body truncated, so the batch stays

@@ -9,8 +9,8 @@
  * It takes FINALIZED transcription turns of a Bridge voice session (the Commander's speech
  * and the avatar's responses) and persists each as a message into the SAME conversation the
  * Commander already has with the adjutant coordinator: the deterministic `user`↔`adjutant`
- * DM. It reuses the REAL {@link ConversationStore} + {@link MessageStore} (Constitution
- * Rules 4 + 9) — there is NO new store and NO second messaging system. Once persisted, the
+ * DM. It reuses the REAL {@link ConversationStore} + {@link MessageStore} — there is
+ * NO new store and NO second messaging system. Once persisted, the
  * dashboard / iOS Chat show the Bridge conversation by default and `read_messages` recalls
  * it, exactly like text chat with the coordinator.
  *

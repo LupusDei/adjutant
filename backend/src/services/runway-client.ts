@@ -8,7 +8,7 @@
  * It owns NO lifecycle/polling logic — that is `bridge-session-broker.ts`'s job. This layer
  * only signs requests (Bearer + X-Runway-Version), shapes the JSON body, and turns non-2xx
  * responses into a typed `RunwayApiError`. The secret `RUNWAYML_API_SECRET` is read here and
- * NEVER leaves the server (NFR — Constitution Rule 4): only `sessionKey` (the short-lived
+ * NEVER leaves the server: only `sessionKey` (the short-lived
  * browser cred) ever flows outward, and that happens in the broker/route, not here.
  *
  * Flow + shapes verified live against api.dev.runwayml.com (2026-06-27) — see

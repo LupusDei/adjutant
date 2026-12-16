@@ -2,8 +2,7 @@
  * The Bridge — avatar command write-paths (adj-202.4.2 / .4.3 / .4.4 / .4.5).
  *
  * Deliberate WRITE actions the avatar can take to DIRECT the swarm. Each reuses the
- * SAME real service the corresponding MCP tool uses — no second control plane
- * (Constitution Rules 4 + 9):
+ * SAME real service the corresponding MCP tool uses — no second control plane:
  *   - nudgeAgentViaBridge    → the session bridge (live tmux poke), like nudge_agent
  *   - answerQuestionViaBridge→ question-service.answerQuestion, like answer_question
  *   - createTaskViaBridge    → task-service.createTask, like create_task
@@ -183,7 +182,7 @@ function sanitizeRole(role: string): string {
 
 /**
  * Start a new agent via the SAME spawn service `spawn_worker` (MCP) uses
- * ({@link spawnAgent}) — no second spawn implementation (Rules 4 + 9). Workers are
+ * ({@link spawnAgent}) — no second spawn implementation. Workers are
  * worktree-isolated like every other spawned worker.
  *
  * HEAVY action ⇒ READ-BACK / CONFIRM GATE: this NEVER spawns unless `confirm===true`.
@@ -248,7 +247,7 @@ export interface StoreMemoryResult {
 /**
  * Persist a new learning the Commander stated — a preference, a decision, a fact worth
  * remembering — via the SAME MemoryStore the MCP store_memory tool and the rest of the
- * adjutant memory system use (Rules 4 + 9). Attributed to the Bridge so its origin is
+ * adjutant memory system use. Attributed to the Bridge so its origin is
  * distinguishable. Reversible / low-risk ⇒ no confirm gate; logged like the other commands.
  */
 export function storeMemoryViaBridge(

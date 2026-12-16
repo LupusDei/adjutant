@@ -91,7 +91,7 @@ async function getHandlers(service: QuestionService): Promise<Map<string, Handle
   const { registerQuestionTools } = await import("../../src/services/mcp-tools/questions.js");
   const handlers = new Map<string, HandlerFn>();
   const mockServer = {
-    tool: (name: string, _schema: unknown, handler: HandlerFn) => {
+    tool: (name: string, _description: string, _schema: unknown, handler: HandlerFn) => {
       handlers.set(name, handler);
     },
   } as never;
@@ -349,21 +349,6 @@ describe("answer_question tool", () => {
         answerBody: "Redis is better for this use case.",
       }),
     );
-  });
-
-  it("should honour explicit projectId override when answering", async () => {
-    const overrideCtx = { ...PROJECT_CTX, projectId: "proj-uuid-bbb" };
-    mockResolveToolProjectContext.mockReturnValue(overrideCtx);
-    const svc = makeService();
-    const handlers = await getHandlers(svc);
-
-    await handlers.get("answer_question")!(
-      { id: "q-mcp-001", answerBody: "Done.", projectId: "proj-uuid-bbb" },
-      { sessionId: "session-001" },
-    );
-
-    expect(mockResolveToolProjectContext).toHaveBeenCalledWith("proj-uuid-bbb", "session-001");
-    expect(svc.answerQuestion).toHaveBeenCalled();
   });
 
   // adj-baauf regression: answeredBy must be injected server-side via getAgentBySession.

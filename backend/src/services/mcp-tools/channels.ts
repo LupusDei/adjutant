@@ -6,7 +6,7 @@
  * with kind='channel'); these tools delegate to the ConversationStore.
  *
  * Identity is resolved SERVER-SIDE via getAgentBySession — the calling agent's
- * id is never trusted from client-supplied params (Constitution / Rule 4).
+ * id is never trusted from client-supplied params.
  */
 
 import { z } from "zod";
@@ -30,6 +30,7 @@ export function registerChannelTools(server: McpServer, store: ConversationStore
   // ========================================================================
   server.tool(
     "create_channel",
+    "Create a channel, a chat room for several agents and the user. You become its first member. Post to it with send_message and its conversationId.",
     {
       title: z.string().describe("Channel name (display title)"),
     },
@@ -51,7 +52,7 @@ export function registerChannelTools(server: McpServer, store: ConversationStore
   // ========================================================================
   // list_channels
   // ========================================================================
-  server.tool("list_channels", {}, async () => {
+  server.tool("list_channels", "List all channels with their ids and number of members.", {}, async () => {
     const channels = store.listChannels();
     return jsonContent({ channels });
   });
@@ -61,6 +62,7 @@ export function registerChannelTools(server: McpServer, store: ConversationStore
   // ========================================================================
   server.tool(
     "join_channel",
+    "Join a channel, so that you can post to it and receive what others post.",
     {
       channelId: z.string().describe("Channel (conversation) id to join"),
     },
@@ -87,6 +89,7 @@ export function registerChannelTools(server: McpServer, store: ConversationStore
   // ========================================================================
   server.tool(
     "leave_channel",
+    "Leave a channel. You can't post to it any more and stop receiving its messages.",
     {
       channelId: z.string().describe("Channel (conversation) id to leave"),
     },

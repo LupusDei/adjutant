@@ -38,34 +38,17 @@ export function directMessageDeliveryText(from: string, body: string): string {
  * (syl-j8fa).
  */
 const DIRECT_MESSAGE_DESCRIPTION = [
-  "Send a direct message to ANOTHER AGENT by name and deliver it into that agent's live session.",
-  "Unlike send_message, which only stores the message for the recipient to pull later, this",
-  "injects the text into the recipient's running session and WAITS to find out whether the",
-  "injection succeeded.",
+  "Send a message to another agent by name, straight into its live session, and wait to find out",
+  "whether it got there. To write to the user, use send_message instead.",
   "",
-  "It returns deliveredToSessions: the number of live sessions the text was actually injected",
-  "into. deliveredToSessions of 0 means NOBODY RECEIVED IT — the message is stored, but no",
-  "running agent saw it and none will act on it. Do not report a message as sent, delivered, or",
-  "acknowledged when deliveredToSessions is 0; say it could not be delivered.",
+  "deliveredToSessions is the number of live sessions that took the message. When it is 0, nobody",
+  "received it: it is stored, but no agent will act on it, so never report it as sent.",
   "",
-  "It also returns sessionsFound: how many sessions Adjutant holds a RECORD of for that name,",
-  "counted before delivery was attempted. Read it to say WHY a delivery of 0 failed:",
-  "  sessionsFound 0 — the agent is a real, registered one (an unknown name is rejected before",
-  "  this point, so a 0 can never mean a typo) but no session is on record for them, and there",
-  "  was nothing to deliver into.",
-  "  sessionsFound above 0 — a session is on record and nothing accepted the message. Usually",
-  "  that is an agent which is up but unreachable; it can also be one that stopped without its",
-  "  record being cleaned up. Retrying later is reasonable either way.",
-  "This number does NOT establish whether the agent is currently running. Do not tell anyone an",
-  "agent is up, or down, on the strength of it — say what it actually reports: whether a session",
-  "was on record, and that nothing accepted the message.",
+  "sessionsFound is the number of sessions on record for that agent, which helps to say why. At 0",
+  "there was none to deliver to. Above 0 there was one, but nothing accepted the message, and",
+  "trying again later may work. It does not establish whether the agent is running.",
   "",
-  "Recipients are agent names only. To message the Commander (to: 'user' or 'mayor/'), use",
-  "send_message instead — that direction carries the phone push and has its own handler.",
-  "",
-  "A name that does not match a registered agent is REJECTED: you get an error naming the",
-  "agent you asked for, nothing is stored, and nothing is sent. That is different from a",
-  "delivery of 0, which means the agent is real. Fix the name and try again.",
+  "A name that is not a registered agent is rejected with an error, and nothing is stored or sent.",
 ].join("\n");
 
 /**
@@ -100,11 +83,12 @@ export function registerMessagingTools(
   // ========================================================================
   server.tool(
     "send_message",
+    "Send a message to the user (to: \"user\"), who reads it in the Adjutant app and gets a push notification on their phone. Post to a channel by adding its conversationId. To write to another agent use direct_message, which also tells you whether it arrived.",
     {
-      to: z.string().describe("Recipient: 'user', 'mayor/', agent name, or channel/conversation id"),
+      to: z.string().describe("\"user\", an agent's name, or the channel's id when posting to a channel"),
       body: z.string().describe("Message body"),
       threadId: z.string().optional().describe("Thread ID for conversation grouping"),
-      conversationId: z.string().optional().describe("Target conversation/channel id (channel post)"),
+      conversationId: z.string().optional().describe("Id of the channel to post to; you have to be a member"),
       metadata: z.record(z.string(), z.unknown()).optional().describe("Optional metadata"),
     },
     async ({ to, body, threadId, conversationId, metadata }, extra) => {
@@ -297,7 +281,7 @@ export function registerMessagingTools(
     {
       to: z
         .string()
-        .describe("Recipient AGENT NAME. Not 'user' or 'mayor/' — use send_message for the Commander."),
+        .describe("Name of the agent, as list_agents shows it"),
       body: z.string().describe("Message body. Delivered into the recipient's live session."),
       threadId: z.string().optional().describe("Thread ID for conversation grouping"),
       metadata: z.record(z.string(), z.unknown()).optional().describe("Optional metadata"),
@@ -313,7 +297,7 @@ export function registerMessagingTools(
       }
 
       // The agent→user direction carries the APNS push and has its own handler; routing it
-      // through here would deliver to the Commander's (nonexistent) session and skip the
+      // through here would deliver to the user's (nonexistent) session and skip the
       // push entirely. Reject before anything is persisted.
       if (to === "user" || to === "mayor/") {
         return {
@@ -322,8 +306,8 @@ export function registerMessagingTools(
               type: "text" as const,
               text: JSON.stringify({
                 error:
-                  `direct_message delivers to agent sessions only; "${to}" is the Commander. ` +
-                  `Use send_message to reach the Commander — that path carries the phone push.`,
+                  `direct_message only reaches agents. Use send_message({ to: "user", body }) ` +
+                  `to write to the user, which also notifies their phone.`,
               }),
             },
           ],
@@ -363,7 +347,7 @@ export function registerMessagingTools(
         // session to type into (an off-platform/MCP-only client). Saying "no
         // agent named X" here is a false existence claim, and on 2026-09-02 it
         // sent the coordinator to the wrong conclusion, which then reached the
-        // General. Name the transport that does work instead.
+        // user. Name the transport that does work instead.
         if (resolution.status === "not-injectable" && resolution.canonical) {
           logWarn("MCP direct_message rejected: recipient has no injectable session", {
             agentId,
@@ -421,7 +405,7 @@ export function registerMessagingTools(
               deliveredToSessions: result.deliveredToSessions,
               // Splits a 0 delivery into "no agent by that name is running" and "the
               // agent is running and the injection failed" — different things to tell
-              // the Commander, and he can act on the first.
+              // the user, who can act on the first.
               sessionsFound: result.sessionsFound,
             }),
           },
@@ -435,6 +419,7 @@ export function registerMessagingTools(
   // ========================================================================
   server.tool(
     "read_messages",
+    "Read stored messages, oldest first. With agentId you get what that agent wrote and what the user wrote to it, so pass your own name to catch up with the user. Without a filter you get everyone's messages.",
     {
       threadId: z.string().optional().describe("Filter by thread ID"),
       agentId: z.string().optional().describe("Filter by agent ID"),
@@ -477,6 +462,7 @@ export function registerMessagingTools(
   // ========================================================================
   server.tool(
     "list_threads",
+    "List message threads, the most recently active first, each with its latest message and number of messages.",
     {
       agentId: z.string().optional().describe("Filter threads by agent ID"),
     },
@@ -499,11 +485,12 @@ export function registerMessagingTools(
   // ========================================================================
   server.tool(
     "mark_read",
+    "Mark one message, or everything an agent wrote to you, as read.",
     {
       messageId: z.string().optional().describe("Mark a single message as read"),
-      agentId: z.string().optional().describe("Mark all messages from this agent as read"),
+      agentId: z.string().optional().describe("Mark all messages from this agent to you as read"),
     },
-    async ({ messageId, agentId }) => {
+    async ({ messageId, agentId }, extra) => {
       if (!messageId && !agentId) {
         return {
           content: [
@@ -519,8 +506,14 @@ export function registerMessagingTools(
         store.markRead(messageId);
         logInfo("MCP mark_read", { messageId });
       } else if (agentId) {
-        store.markAllRead(agentId);
-        logInfo("MCP mark_all_read", { agentId });
+        const reader = extra.sessionId ? getAgentBySession(extra.sessionId) : undefined;
+        if (!reader) {
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify({ error: "Unknown session" }) }],
+          };
+        }
+        store.markAllRead(agentId, reader);
+        logInfo("MCP mark_all_read", { agentId, reader });
       }
 
       return {

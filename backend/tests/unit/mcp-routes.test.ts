@@ -11,27 +11,26 @@ vi.mock("../../src/utils/index.js", () => ({
 // Hoisted mocks for mcp-server
 const {
   mockCreateSessionTransport,
-  mockDisconnectAgent,
-  mockResolveAgentId,
-  mockResolveProjectContext,
   mockGetTransportBySession,
   mockRecoverSession,
+  mockAskForProject,
 } = vi.hoisted(() => ({
   mockCreateSessionTransport: vi.fn(),
-  mockDisconnectAgent: vi.fn(),
-  mockResolveAgentId: vi.fn(),
-  mockResolveProjectContext: vi.fn(),
   mockGetTransportBySession: vi.fn(),
   mockRecoverSession: vi.fn(),
+  mockAskForProject: vi.fn(),
 }));
 
 vi.mock("../../src/services/mcp-server.js", () => ({
   createSessionTransport: mockCreateSessionTransport,
-  disconnectAgent: mockDisconnectAgent,
-  resolveAgentId: mockResolveAgentId,
-  resolveProjectContext: mockResolveProjectContext,
   getTransportBySession: mockGetTransportBySession,
   recoverSession: mockRecoverSession,
+  askForProject: mockAskForProject,
+}));
+
+vi.mock("../../src/services/projects-service.js", () => ({
+  listProjects: vi.fn(() => ({ success: true, data: [] })),
+  getProject: vi.fn(() => ({ success: false })),
 }));
 
 // Mock SDK types — use real isInitializeRequest logic
@@ -65,7 +64,6 @@ describe("MCP Routes", () => {
       };
       const mockServer = {};
 
-      mockResolveAgentId.mockReturnValue("researcher");
       mockCreateSessionTransport.mockResolvedValue({
         transport: mockTransport,
         server: mockServer,
@@ -83,10 +81,9 @@ describe("MCP Routes", () => {
 
       await handler!(req, res, vi.fn());
 
-      expect(mockResolveAgentId).toHaveBeenCalled();
-      expect(mockCreateSessionTransport).toHaveBeenCalledWith("researcher", {
-        projectContext: undefined,
-      });
+      expect(mockCreateSessionTransport).toHaveBeenCalledWith(
+        expect.objectContaining({ agentId: "researcher", sessionId: expect.any(String) }),
+      );
       expect(mockTransport.handleRequest).toHaveBeenCalledWith(req, res, req.body);
     });
 
@@ -117,7 +114,6 @@ describe("MCP Routes", () => {
       };
 
       mockGetTransportBySession.mockReturnValue(undefined);
-      mockResolveAgentId.mockReturnValue("recovered-agent");
       mockRecoverSession.mockResolvedValue(mockTransport);
 
       const req = createMockReq({
@@ -130,14 +126,15 @@ describe("MCP Routes", () => {
       const handler = findRouteHandler(mcpRouter, "post", "/");
       await handler!(req, res, vi.fn());
 
-      expect(mockRecoverSession).toHaveBeenCalledWith("stale-session", "recovered-agent", undefined);
+      expect(mockRecoverSession).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: "stale-session", agentId: "recovered-agent" }),
+      );
       expect(mockTransport.handleRequest).toHaveBeenCalledWith(req, res, req.body);
       expect(res.status).not.toHaveBeenCalledWith(404);
     });
 
     it("should return 404 when recovery also fails", async () => {
       mockGetTransportBySession.mockReturnValue(undefined);
-      mockResolveAgentId.mockReturnValue("some-agent");
       mockRecoverSession.mockResolvedValue(undefined);
 
       const req = createMockReq({
@@ -158,7 +155,6 @@ describe("MCP Routes", () => {
     });
 
     it("should return 500 when transport creation fails", async () => {
-      mockResolveAgentId.mockReturnValue("researcher");
       mockCreateSessionTransport.mockRejectedValue(new Error("creation failed"));
 
       const req = createMockReq({
@@ -213,6 +209,16 @@ describe("MCP Routes", () => {
       expect(mockTransport.handleRequest).toHaveBeenCalledWith(req, res);
     });
 
+    it("should ask for the project while the stream is open", async () => {
+      // A real stream only ends when the client leaves.
+      mockGetTransportBySession.mockReturnValue({ handleRequest: () => new Promise(() => {}) });
+
+      const req = createMockReq({ method: "GET", headers: { "mcp-session-id": "session-abc" } });
+      void findRouteHandler(mcpRouter, "get", "/")!(req, createMockRes(), vi.fn());
+
+      expect(mockAskForProject).toHaveBeenCalledWith("session-abc");
+    });
+
     it("should return 400 when no session ID header", async () => {
       const req = createMockReq({
         method: "GET",
@@ -232,25 +238,25 @@ describe("MCP Routes", () => {
       };
 
       mockGetTransportBySession.mockReturnValue(undefined);
-      mockResolveAgentId.mockReturnValue("recovered-agent");
       mockRecoverSession.mockResolvedValue(mockTransport);
 
       const req = createMockReq({
         method: "GET",
-        headers: { "mcp-session-id": "stale-session" },
+        headers: { "mcp-session-id": "stale-session", "x-agent-id": "recovered-agent" },
       });
       const res = createMockRes();
 
       const handler = findRouteHandler(mcpRouter, "get", "/");
       await handler!(req, res, vi.fn());
 
-      expect(mockRecoverSession).toHaveBeenCalledWith("stale-session", "recovered-agent", undefined);
+      expect(mockRecoverSession).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: "stale-session", agentId: "recovered-agent" }),
+      );
       expect(mockTransport.handleRequest).toHaveBeenCalledWith(req, res);
     });
 
     it("should return 404 for unknown session when recovery fails", async () => {
       mockGetTransportBySession.mockReturnValue(undefined);
-      mockResolveAgentId.mockReturnValue("some-agent");
       mockRecoverSession.mockResolvedValue(undefined);
 
       const req = createMockReq({

@@ -186,11 +186,13 @@ describe("REST API Integration", () => {
         // Insert unread messages
         harness.insertMessageDirect({
           agentId: "unread-agent",
+          recipient: "user",
           role: "agent",
           body: "Unread message 1",
         });
         harness.insertMessageDirect({
           agentId: "unread-agent",
+          recipient: "user",
           role: "agent",
           body: "Unread message 2",
         });
@@ -234,11 +236,13 @@ describe("REST API Integration", () => {
         const agentId = "bulk-read-agent";
         harness.insertMessageDirect({
           agentId,
+          recipient: "user",
           role: "agent",
           body: "Bulk read 1",
         });
         harness.insertMessageDirect({
           agentId,
+          recipient: "user",
           role: "agent",
           body: "Bulk read 2",
         });

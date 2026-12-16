@@ -418,22 +418,31 @@ describe("message-store", () => {
   });
 
   describe("markAllRead", () => {
-    it("should mark all messages for an agent as read", async () => {
+    it("should mark what an agent wrote to the reader as read", async () => {
       const { createMessageStore } = await import("../../src/services/message-store.js");
       const store = createMessageStore(db);
 
-      store.insertMessage({ agentId: "agent-A", role: "user", body: "Msg 1" });
-      store.insertMessage({ agentId: "agent-A", role: "agent", body: "Msg 2" });
-      store.insertMessage({ agentId: "agent-B", role: "user", body: "Other agent" });
+      store.insertMessage({ id: "a-1", agentId: "agent-A", recipient: "user", role: "agent", body: "Msg 1" });
+      store.insertMessage({ id: "a-2", agentId: "agent-A", recipient: "user", role: "announcement", body: "Msg 2" });
+      store.insertMessage({ id: "b-1", agentId: "agent-B", recipient: "user", role: "agent", body: "Other agent" });
 
-      store.markAllRead("agent-A");
+      store.markAllRead("agent-A", "user");
 
-      const agentAMsgs = store.getMessages({ agentId: "agent-A" });
-      expect(agentAMsgs.every((m) => m.deliveryStatus === "read")).toBe(true);
+      expect(store.getMessage("a-1")?.deliveryStatus).toBe("read");
+      expect(store.getMessage("a-2")?.deliveryStatus).toBe("read");
+      expect(store.getMessage("b-1")?.deliveryStatus).toBe("pending");
+    });
 
-      // agent-B messages should be unaffected
-      const agentBMsgs = store.getMessages({ agentId: "agent-B" });
-      expect(agentBMsgs[0]?.deliveryStatus).toBe("pending");
+    it("should still deliver what the agent wrote to others", async () => {
+      const { createMessageStore } = await import("../../src/services/message-store.js");
+      const store = createMessageStore(db);
+
+      store.insertMessage({ id: "to-user", agentId: "agent-A", recipient: "user", role: "agent", body: "Done" });
+      store.insertMessage({ id: "to-B", agentId: "agent-A", recipient: "agent-B", role: "agent", body: "Your turn" });
+
+      store.markAllRead("agent-A", "user");
+
+      expect(store.getPendingForRecipient("agent-B").map((m) => m.id)).toEqual(["to-B"]);
     });
   });
 
@@ -552,9 +561,9 @@ describe("message-store", () => {
       const { createMessageStore } = await import("../../src/services/message-store.js");
       const store = createMessageStore(db);
 
-      store.insertMessage({ agentId: "agent-A", role: "user", body: "A1" });
-      store.insertMessage({ agentId: "agent-A", role: "user", body: "A2" });
-      store.insertMessage({ agentId: "agent-B", role: "user", body: "B1" });
+      store.insertMessage({ agentId: "agent-A", recipient: "user", role: "agent", body: "A1" });
+      store.insertMessage({ agentId: "agent-A", recipient: "user", role: "agent", body: "A2" });
+      store.insertMessage({ agentId: "agent-B", recipient: "user", role: "agent", body: "B1" });
 
       // Mark one of agent-A's as read
       const agentAMsgs = store.getMessages({ agentId: "agent-A" });
@@ -572,12 +581,23 @@ describe("message-store", () => {
       const { createMessageStore } = await import("../../src/services/message-store.js");
       const store = createMessageStore(db);
 
-      store.insertMessage({ id: "read-msg", agentId: "agent-A", role: "user", body: "Read" });
+      store.insertMessage({ id: "read-msg", agentId: "agent-A", recipient: "user", role: "agent", body: "Read" });
       store.markRead("read-msg");
 
       const counts = store.getUnreadCounts();
       const agentA = counts.find((c) => c.agentId === "agent-A");
       expect(agentA).toBeUndefined();
+    });
+
+    it("should count only what was written to the user", async () => {
+      const { createMessageStore } = await import("../../src/services/message-store.js");
+      const store = createMessageStore(db);
+
+      store.insertMessage({ agentId: "agent-A", recipient: "user", role: "agent", body: "Done" });
+      store.insertMessage({ agentId: "agent-A", recipient: "agent-B", role: "agent", body: "Your turn" });
+      store.insertMessage({ agentId: "user", recipient: "agent-A", role: "user", body: "Thanks" });
+
+      expect(store.getUnreadCounts()).toEqual([{ agentId: "agent-A", count: 1 }]);
     });
   });
 
@@ -945,9 +965,9 @@ describe("message-store", () => {
       const { createMessageStore } = await import("../../src/services/message-store.js");
       const store = createMessageStore(db);
 
-      store.insertMessage({ agentId: "agent-A", role: "agent", body: "Agent A says hi" });
-      store.insertMessage({ agentId: "agent-A", role: "agent", body: "Agent A says bye" });
-      store.insertMessage({ agentId: "agent-B", role: "agent", body: "Agent B here" });
+      store.insertMessage({ agentId: "agent-A", recipient: "user", role: "agent", body: "Agent A says hi" });
+      store.insertMessage({ agentId: "agent-A", recipient: "user", role: "agent", body: "Agent A says bye" });
+      store.insertMessage({ agentId: "agent-B", recipient: "user", role: "agent", body: "Agent B here" });
 
       const summaries = store.getUnreadSummaries();
       expect(summaries.length).toBeGreaterThanOrEqual(2);
@@ -962,19 +982,17 @@ describe("message-store", () => {
       expect(agentB!.unreadCount).toBe(1);
     });
 
-    it("should exclude user-role messages from unread summaries", async () => {
+    it("should summarize only what was written to the user", async () => {
       const { createMessageStore } = await import("../../src/services/message-store.js");
       const store = createMessageStore(db);
 
-      // Insert a user message and an agent message from same agentId
-      store.insertMessage({ agentId: "agent-A", role: "user", body: "User msg" });
-      store.insertMessage({ agentId: "agent-A", role: "agent", body: "Agent msg" });
+      store.insertMessage({ agentId: "agent-A", recipient: "user", role: "agent", body: "Done" });
+      store.insertMessage({ agentId: "agent-A", recipient: "agent-B", role: "agent", body: "Your turn" });
+      store.insertMessage({ agentId: "user", recipient: "agent-A", role: "user", body: "Thanks" });
 
       const summaries = store.getUnreadSummaries();
-      const agentA = summaries.find((s) => s.agentId === "agent-A");
-      expect(agentA).toBeDefined();
-      // Should only count the agent message, not the user message
-      expect(agentA!.unreadCount).toBe(1);
+      expect(summaries).toHaveLength(1);
+      expect(summaries[0]).toMatchObject({ agentId: "agent-A", unreadCount: 1, latestBody: "Done" });
     });
 
     it("should respect explicit limit parameter", async () => {
@@ -983,7 +1001,7 @@ describe("message-store", () => {
 
       // Create messages from many agents
       for (let i = 0; i < 5; i++) {
-        store.insertMessage({ agentId: `agent-${i}`, role: "agent", body: `Message from ${i}` });
+        store.insertMessage({ agentId: `agent-${i}`, recipient: "user", role: "agent", body: `Message from ${i}` });
       }
 
       const summaries = store.getUnreadSummaries(2);

@@ -64,7 +64,7 @@ describe("Bug 1: MCP tool registration race condition", () => {
 
     // Without toolRegistrar set, createMcpServer should throw
     // to prevent agents connecting with zero tools
-    expect(() => createMcpServer()).toThrow(/tool registrar/i);
+    expect(() => createMcpServer({ agentId: "raynor", attended: false })).toThrow(/tool registrar/i);
   });
 
   it("createMcpServer should succeed when toolRegistrar is set", async () => {
@@ -76,7 +76,7 @@ describe("Bug 1: MCP tool registration race condition", () => {
     const mockRegistrar = vi.fn();
     setToolRegistrar(mockRegistrar);
 
-    const server = createMcpServer();
+    const server = createMcpServer({ agentId: "raynor", attended: false });
     expect(server).toBeDefined();
     expect(mockRegistrar).toHaveBeenCalledOnce();
   });

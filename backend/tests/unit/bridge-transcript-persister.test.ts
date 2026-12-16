@@ -4,7 +4,7 @@
  * The persister turns FINALIZED transcription turns of a Bridge voice session into
  * persisted chat messages in the SAME conversation the Commander already has with the
  * adjutant coordinator (the `user`↔`adjutant` DM), so the voice session becomes default,
- * viewable chat history. It reuses the REAL conversation + message stores (Rules 4 + 9)
+ * viewable chat history. It reuses the REAL conversation + message stores
  * — no new store. These tests drive it with mocked transcription turns against REAL
  * in-memory stores, so the persisted rows have real data shapes.
  *

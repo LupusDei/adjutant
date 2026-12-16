@@ -111,7 +111,7 @@ function getToolHandler(store: ProposalStore, toolName: string): (...args: unkno
   if (!call) {
     throw new Error(`Tool "${toolName}" not registered. Registered: ${mockTool.mock.calls.map((c: unknown[]) => c[0]).join(", ")}`);
   }
-  return call[2] as (...args: unknown[]) => Promise<unknown>;
+  return call[3] as (...args: unknown[]) => Promise<unknown>;
 }
 
 function parseResult(result: unknown): Record<string, unknown> | null {

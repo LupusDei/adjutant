@@ -12,34 +12,25 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { logInfo, logWarn } from "../utils/index.js";
 import { getEventBus } from "./event-bus.js";
+import { projectContextAt, toProjectContext, type McpIdentity } from "./mcp-identity.js";
+import { sessionInstructions } from "./mcp-instructions.js";
 import { clearAgentStatus } from "./mcp-tools/status.js";
 import type { ProjectContext } from "../types/index.js";
-import { getProject, listProjects, type Project } from "./projects-service.js";
+import { getProject } from "./projects-service.js";
 
 // ============================================================================
 // Types
 // ============================================================================
 
-export interface AgentConnection {
-  agentId: string;
-  sessionId: string;
+export interface AgentConnection extends McpIdentity {
   server: McpServer;
   transport: StreamableHTTPServerTransport;
   connectedAt: Date;
   /** Last time a request resolved this session — drives idle-session reaping. */
   lastActivityAt: Date;
-  /** The project this agent is working in (undefined = not tied to one) */
-  projectContext?: ProjectContext | undefined;
-}
-
-/** Options for creating a session transport. */
-export interface CreateSessionTransportOptions {
-  reuseSessionId?: string | undefined;
-  /** Project context to associate with this agent session */
-  projectContext?: ProjectContext | undefined;
 }
 
 /** Callback to register tools on a new McpServer instance. */
@@ -54,7 +45,7 @@ let toolRegistrar: ToolRegistrar | null = null;
 
 /**
  * Evict (close + remove) any existing connections for `agentId` except
- * `keepSessionId`.
+ * its new one.
  *
  * A freshly-initialized session supersedes the agent's prior ones. This is the
  * adj-6iwin leak fix: when an agent reconnects (a NEW sessionId is minted), an
@@ -74,15 +65,31 @@ let toolRegistrar: ToolRegistrar | null = null;
  * window with the server configured twice), it returns through recoverSession,
  * which evicts nobody. Both then stay connected.
  *
- * Placeholder identities are EXEMPT: a non-unique id like `unknown` or a
- * generated `unknown-agent-*` fallback can belong to MANY distinct clients.
- * Superseding by it would make those clients evict each other in a reconnect
- * war (each eviction triggers a client retry, which evicts the next). Their
- * stale sessions are reclaimed by the staleness reaper instead, which keys on
- * liveness, not identity.
+ * Anonymous sessions are exempt. Their name is made up and only four characters
+ * tell two of them apart, so a chance match must not cost somebody the
+ * connection. The reaper reclaims the ones that are gone.
  */
-function isPlaceholderAgentId(agentId: string): boolean {
-  return agentId === "unknown" || agentId.startsWith("unknown-agent-");
+function evictSupersededConnections({ agentId, anonymous, sessionId }: McpIdentity): void {
+  if (anonymous) {
+    return;
+  }
+  for (const [sid, conn] of connections) {
+    if (conn.agentId !== agentId || sid === sessionId) {
+      continue;
+    }
+    connections.delete(sid);
+    // Close the superseded server to release its tools + Ajv validator graph.
+    conn.server.close().catch(() => {});
+    logInfo("MCP superseded stale session", {
+      agentId,
+      supersededSessionId: sid,
+      newSessionId: sessionId,
+    });
+    // adj-vnl3r: deliberately NO mcp:agent_disconnected here. Supersession
+    // happens at the exact moment the SAME agent establishes a newer live
+    // session — the agent is by definition connected. Emitting "disconnected"
+    // told every consumer a healthy agent died on every reconnect.
+  }
 }
 
 // ============================================================================
@@ -131,8 +138,14 @@ function clearStatusIfGone(agentId: string): void {
  * if a cancel was missed. Timers are unref'd — they never hold the process
  * open, which also means a backend shutdown drops its own pending churn
  * instead of reporting the whole fleet dead on the way down.
+ *
+ * Only agents count. When the user closes a session of their own, nothing died,
+ * yet every such event used to wake the coordinator.
  */
-function scheduleAgentDisconnectedEvent(agentId: string, sessionId: string): void {
+function scheduleAgentDisconnectedEvent({ agentId, anonymous, sessionId }: McpIdentity): void {
+  if (anonymous) {
+    return;
+  }
   const existing = pendingDisconnects.get(agentId);
   if (existing !== undefined) {
     clearTimeout(existing);
@@ -165,29 +178,6 @@ function clearPendingDisconnects(): void {
   pendingDisconnects.clear();
 }
 
-function evictSupersededConnections(agentId: string, keepSessionId: string): void {
-  if (isPlaceholderAgentId(agentId)) {
-    return;
-  }
-  for (const [sid, conn] of connections) {
-    if (conn.agentId !== agentId || sid === keepSessionId) {
-      continue;
-    }
-    connections.delete(sid);
-    // Close the superseded server to release its tools + Ajv validator graph.
-    conn.server.close().catch(() => {});
-    logInfo("MCP superseded stale session", {
-      agentId,
-      supersededSessionId: sid,
-      newSessionId: keepSessionId,
-    });
-    // adj-vnl3r: deliberately NO mcp:agent_disconnected here. Supersession
-    // happens at the exact moment the SAME agent establishes a newer live
-    // session — the agent is by definition connected. Emitting "disconnected"
-    // told every consumer a healthy agent died on every reconnect.
-  }
-}
-
 /** Record activity on a session so the idle reaper won't evict a live one. */
 function touchSession(sessionId: string): void {
   const conn = connections.get(sessionId);
@@ -207,8 +197,7 @@ let sessionReaperTimer: ReturnType<typeof setInterval> | null = null;
  * backstop: supersession bounds NAMED-agent reconnects, but two cases slip past
  * it and would otherwise accumulate in `connections` forever, each retaining a
  * McpServer + Ajv graph:
- *   1. unique placeholder ids (`unknown-agent-*`) — intentionally exempt from
- *      supersession (they belong to distinct anonymous clients), and
+ *   1. anonymous sessions, which are exempt from supersession, and
  *   2. agents that vanish without a clean DELETE and never reconnect.
  * A falsely-reaped live client simply reconnects on its next request (MCP spec:
  * a 404 on a stale session id triggers a fresh InitializeRequest). `now` is
@@ -232,7 +221,7 @@ export function reapStaleSessions(
       sessionId: sid,
       idleMs: now - conn.lastActivityAt.getTime(),
     });
-    scheduleAgentDisconnectedEvent(conn.agentId, sid);
+    scheduleAgentDisconnectedEvent(conn);
   }
   return reaped;
 }
@@ -268,9 +257,9 @@ export function stopMcpSessionReaper(): void {
 // ============================================================================
 
 /**
- * Create a new McpServer instance with tools registered.
+ * Create the server for one session, with the tools registered and the instructions that fit it.
  */
-export function createMcpServer(): McpServer {
+export function createMcpServer(session: Pick<McpIdentity, "agentId" | "attended">): McpServer {
   if (!toolRegistrar) {
     throw new Error(
       "MCP tool registrar not set — cannot create server. " +
@@ -279,7 +268,7 @@ export function createMcpServer(): McpServer {
   }
   const server = new McpServer(
     { name: "adjutant", version: "0.2.2" },
-    {},
+    { instructions: sessionInstructions(session) },
   );
   toolRegistrar(server);
   return server;
@@ -314,140 +303,38 @@ export function initMcpServer(): void {
 }
 
 // ============================================================================
-// Agent identity resolution
-// ============================================================================
-
-/**
- * Resolve agent identity from request metadata.
- *
- * Priority: query param agentId > X-Agent-Id header > generated fallback.
- *
- * The literal `"unknown"` is rejected as a real identity (adj-6iwin): `.mcp.json`
- * sends `X-Agent-Id: ${ADJUTANT_AGENT_ID:-unknown}`, so any client launched
- * without ADJUTANT_AGENT_ID set sends the shared placeholder `"unknown"`. Many
- * distinct clients would then collide on one id in the `connections` Map —
- * which (pre-guard) triggered a supersession eviction war (each eviction forced
- * a client reconnect → reconnect storm). Treating `"unknown"` as absent gives
- * each such client a unique `unknown-agent-*` id instead, eliminating the
- * collision at its source.
- */
-function isUsableAgentId(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value !== "unknown";
-}
-
-export function resolveAgentId(
-  query: Record<string, unknown>,
-  headers: Record<string, unknown>,
-): string {
-  const fromQuery = query["agentId"];
-  if (isUsableAgentId(fromQuery)) {
-    return fromQuery;
-  }
-
-  const fromHeader = headers["x-agent-id"];
-  if (isUsableAgentId(fromHeader)) {
-    return fromHeader;
-  }
-
-  return `unknown-agent-${randomUUID().slice(0, 8)}`;
-}
-
-function toProjectContext(project: Project): ProjectContext {
-  return { projectId: project.id, projectName: project.name, projectPath: project.path };
-}
-
-/**
- * Resolve project context from request metadata.
- *
- * Looks for projectId in query params or X-Project-Id header, then
- * resolves the full ProjectContext from the project registry.
- * Returns undefined if no project context is available.
- */
-export function resolveProjectContext(
-  query: Record<string, unknown>,
-  headers: Record<string, unknown>,
-): ProjectContext | undefined {
-  // Priority 1: Explicit project ID (query param or header)
-  const projectId =
-    (typeof query["projectId"] === "string" && query["projectId"].length > 0
-      ? query["projectId"]
-      : undefined) ??
-    (typeof headers["x-project-id"] === "string" && (headers["x-project-id"]).length > 0
-      ? headers["x-project-id"]
-      : undefined);
-
-  if (projectId) {
-    const result = getProject(projectId);
-    if (!result.success || !result.data) {
-      logWarn("MCP project context: project not found", { projectId });
-      return undefined;
-    }
-
-    return toProjectContext(result.data);
-  }
-
-  // Priority 2: Derive from project root path (X-Project-Root header)
-  // ADJUTANT_PROJECT_ROOT is the canonical env var — the server derives
-  // the project ID by matching the path against the project registry.
-  const projectRoot =
-    (typeof headers["x-project-root"] === "string" && (headers["x-project-root"]).length > 0
-      ? headers["x-project-root"]
-      : undefined);
-
-  if (projectRoot) {
-    const context = resolveProjectContextFromPath(projectRoot);
-    if (context) {
-      logInfo("MCP project context: resolved from project root", {
-        projectRoot,
-        projectId: context.projectId,
-      });
-      return context;
-    }
-    logWarn("MCP project context: project root not in registry", { projectRoot });
-  }
-
-  // Priority 3: Fall back to the server's own CWD project.
-  // The Adjutant backend always runs from the project root, which is registered
-  // via discoverLocalProjects() on startup. This handles agents that connect
-  // without ADJUTANT_PROJECT_ROOT set (empty X-Project-Root header).
-  const cwdContext = resolveProjectContextFromPath(process.cwd());
-  if (cwdContext) {
-    logInfo("MCP project context: fell back to CWD project", {
-      cwd: process.cwd(),
-      projectId: cwdContext.projectId,
-    });
-    return cwdContext;
-  }
-
-  return undefined;
-}
-
-/**
- * Auto-detect project context from a filesystem path.
- *
- * Matches the given path against registered projects. Used when an agent
- * connects without explicit project context but has a known working directory.
- */
-export function resolveProjectContextFromPath(
-  projectPath: string,
-): ProjectContext | undefined {
-  const result = listProjects();
-  if (!result.success || !result.data) return undefined;
-
-  // Prefer the longest (most specific) matching path to avoid parent directories
-  // matching before their children (e.g., /code/ai matching before /code/ai/adjutant).
-  const match = result.data
-    .filter((p) => projectPath.startsWith(p.path))
-    .sort((a, b) => b.path.length - a.path.length)[0];
-  return match ? toProjectContext(match) : undefined;
-}
-
-// ============================================================================
 // Session transport factory
 // ============================================================================
 
+/** Start tracking a session that is ready for requests, and tell everyone that the agent is here. */
+function trackConnection(
+  session: McpIdentity,
+  server: McpServer,
+  transport: StreamableHTTPServerTransport,
+): void {
+  const now = new Date();
+  connections.set(session.sessionId, {
+    ...session,
+    server,
+    transport,
+    connectedAt: now,
+    lastActivityAt: now,
+  });
+
+  // adj-vnl3r: the agent is back — cancel any pending debounced
+  // disconnect so routine reconnects never surface as deaths.
+  cancelPendingDisconnect(session.agentId);
+
+  if (!session.anonymous) {
+    getEventBus().emit("mcp:agent_connected", {
+      agentId: session.agentId,
+      sessionId: session.sessionId,
+    });
+  }
+}
+
 /**
- * Create a new StreamableHTTPServerTransport + McpServer pair for an agent.
+ * Create a new StreamableHTTPServerTransport + McpServer pair for a session.
  *
  * Returns the transport and server. The caller (route handler) should call
  * transport.handleRequest() with the initialization request.
@@ -455,43 +342,19 @@ export function resolveProjectContextFromPath(
  * The session is tracked once the transport fires onsessioninitialized.
  */
 export async function createSessionTransport(
-  agentId: string,
-  options?: CreateSessionTransportOptions,
+  session: McpIdentity,
 ): Promise<{ transport: StreamableHTTPServerTransport; server: McpServer }> {
-  const server = createMcpServer();
-  const projectContext = options?.projectContext;
+  const server = createMcpServer(session);
+  const { agentId, projectContext } = session;
 
   const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: options?.reuseSessionId
-      ? () => options.reuseSessionId!
-      : () => randomUUID(),
+    sessionIdGenerator: () => session.sessionId,
     onsessioninitialized: (sessionId: string) => {
       // adj-6iwin: supersede this agent's prior (stale) sessions before tracking
       // the new one, so dropped-without-close sessions don't accumulate.
-      evictSupersededConnections(agentId, sessionId);
-
-      const now = new Date();
-      const connection: AgentConnection = {
-        agentId,
-        sessionId,
-        server,
-        transport,
-        connectedAt: now,
-        lastActivityAt: now,
-        projectContext,
-      };
-      connections.set(sessionId, connection);
-
-      // adj-vnl3r: the agent is back — cancel any pending debounced
-      // disconnect so routine reconnects never surface as deaths.
-      cancelPendingDisconnect(agentId);
-
-      logInfo("MCP agent connected", {
-        agentId,
-        sessionId,
-        projectId: projectContext?.projectId,
-      });
-      getEventBus().emit("mcp:agent_connected", { agentId, sessionId });
+      evictSupersededConnections(session);
+      trackConnection(session, server, transport);
+      logInfo("MCP agent connected", { agentId, sessionId, projectId: projectContext?.projectId });
     },
     onsessionclosed: (sessionId: string) => {
       const connection = connections.get(sessionId);
@@ -507,7 +370,7 @@ export async function createSessionTransport(
         agentId: connection.agentId,
         sessionId,
       });
-      scheduleAgentDisconnectedEvent(connection.agentId, sessionId);
+      scheduleAgentDisconnectedEvent(connection);
     },
   });
 
@@ -554,7 +417,7 @@ export function disconnectAgent(sessionId: string): void {
     sessionId,
   });
 
-  scheduleAgentDisconnectedEvent(connection.agentId, sessionId);
+  scheduleAgentDisconnectedEvent(connection);
 }
 
 /**
@@ -571,6 +434,11 @@ export function getConnectedAgents(): AgentConnection[] {
 export function getAgentBySession(sessionId: string): string | undefined {
   touchSession(sessionId);
   return connections.get(sessionId)?.agentId;
+}
+
+/** Whether a session brought no name of its own (see `McpIdentity.anonymous`). */
+export function isAnonymousSession(sessionId: string): boolean {
+  return connections.get(sessionId)?.anonymous ?? false;
 }
 
 /**
@@ -618,23 +486,23 @@ export function resolveToolProjectContext(
 }
 
 /**
- * Set the project context for an existing MCP session.
- * Used when project context is resolved after initial connection
- * (e.g., from session bridge lookup).
+ * Ask a client which folder it works in when it didn't say so on connecting, as with a
+ * `.mcp.json` from an older version, and remember the project that folder belongs to.
+ *
+ * Call it once the client's stream is open, because that's how the question reaches it.
  */
-export function setProjectContextForSession(
-  sessionId: string,
-  context: ProjectContext,
-): boolean {
+export async function askForProject(sessionId: string): Promise<void> {
   const connection = connections.get(sessionId);
-  if (!connection) return false;
-  connection.projectContext = context;
-  logInfo("MCP session project context set", {
-    agentId: connection.agentId,
-    sessionId,
-    projectId: context.projectId,
-  });
-  return true;
+  if (!connection || connection.projectContext) return;
+
+  try {
+    const { roots } = await connection.server.server.listRoots();
+    connection.projectContext = roots
+      .map(({ uri }) => projectContextAt(fileURLToPath(uri)))
+      .find((project) => project !== undefined);
+  } catch {
+    // Not every client can tell. The tools then ask for a projectId.
+  }
 }
 
 /**
@@ -683,19 +551,14 @@ interface TransportWithInternals {
  * Returns the recovered transport, or undefined if recovery fails.
  */
 export async function recoverSession(
-  sessionId: string,
-  agentId: string,
-  projectContext?: ProjectContext,
+  session: McpIdentity,
 ): Promise<StreamableHTTPServerTransport | undefined> {
+  const { sessionId, agentId, projectContext } = session;
   try {
-    const { transport, server } = await createSessionTransport(agentId, {
-      reuseSessionId: sessionId,
-      projectContext,
-    });
+    const { transport, server } = await createSessionTransport(session);
 
     // Directly initialize the inner WebStandard transport.
-    // The sessionIdGenerator was already configured to return the reused
-    // sessionId, but it only fires during handlePostRequest which we skip.
+    // The sessionIdGenerator only fires during handlePostRequest, which we skip.
     // Cast safe: StreamableHTTPServerTransport always wraps a
     // WebStandardStreamableHTTPServerTransport (see SDK source).
     const inner = (transport as unknown as TransportWithInternals)
@@ -703,27 +566,10 @@ export async function recoverSession(
     inner._initialized = true;
     inner.sessionId = sessionId;
 
-    // Manually register the connection — the onsessioninitialized callback
-    // set up in createSessionTransport won't fire without handleRequest.
-    const now = new Date();
-    const connection: AgentConnection = {
-      agentId,
-      sessionId,
-      server,
-      transport,
-      connectedAt: now,
-      lastActivityAt: now,
-      projectContext,
-    };
-    connections.set(sessionId, connection);
-
-    // adj-vnl3r: recovery is a reconnect — cancel any pending debounced
-    // disconnect so it never surfaces as a death.
-    cancelPendingDisconnect(agentId);
+    // onsessioninitialized won't fire without handleRequest either.
+    trackConnection(session, server, transport);
 
     logInfo("MCP session recovered", { agentId, sessionId, projectId: projectContext?.projectId });
-    getEventBus().emit("mcp:agent_connected", { agentId, sessionId });
-
     return transport;
   } catch (err) {
     logWarn("MCP session recovery failed", {

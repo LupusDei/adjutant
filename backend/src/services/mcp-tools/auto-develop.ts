@@ -36,6 +36,7 @@ import {
 } from "../adjutant/behaviors/auto-develop-loop.js";
 import type { AutoDevelopPhase } from "../../types/auto-develop.js";
 import type { TaskService } from "../task-service.js";
+import { noProject } from "./no-project.js";
 
 /** Valid phase transition order — each phase can only advance to the next in sequence */
 const PHASE_ORDER: AutoDevelopPhase[] = [
@@ -59,6 +60,7 @@ export function registerAutoDevelopTools(
   // ---------------------------------------------------------------------------
   server.tool(
     "score_proposal",
+    "Review a proposal of a project that runs on auto-develop by scoring it on five points. Together they decide whether it is accepted, refined, passed on to the user or dismissed.",
     {
       proposalId: z.string().describe("Proposal UUID to score"),
       reviewerConsensus: z.number().min(0).max(100).describe("Reviewer agreement score"),
@@ -165,6 +167,7 @@ export function registerAutoDevelopTools(
   // ---------------------------------------------------------------------------
   server.tool(
     "enable_auto_develop",
+    "Let a project develop itself: agents propose, review, plan, build and check improvements in a loop. Only do this when the user asks for it.",
     {
       visionContext: z.string().max(10000).optional().describe("Optional vision/direction context to guide proposal generation"),
       projectId: z.string().optional().describe("Project UUID to operate on (defaults to session project)"),
@@ -180,7 +183,7 @@ export function registerAutoDevelopTools(
       const projectContext = resolveToolProjectContext(projectId, extra.sessionId);
       if (!projectContext) {
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ error: "No project context — cannot enable auto-develop" }) }],
+          content: [{ type: "text" as const, text: JSON.stringify({ error: noProject(projectId) }) }],
         };
       }
 
@@ -233,6 +236,7 @@ export function registerAutoDevelopTools(
   // ---------------------------------------------------------------------------
   server.tool(
     "disable_auto_develop",
+    "Stop the auto-develop loop of a project.",
     {
       projectId: z.string().optional().describe("Project UUID to operate on (defaults to session project)"),
     },
@@ -247,7 +251,7 @@ export function registerAutoDevelopTools(
       const projectContext = resolveToolProjectContext(projectId, extra.sessionId);
       if (!projectContext) {
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ error: "No project context — cannot disable auto-develop" }) }],
+          content: [{ type: "text" as const, text: JSON.stringify({ error: noProject(projectId) }) }],
         };
       }
 
@@ -284,6 +288,7 @@ export function registerAutoDevelopTools(
   // ---------------------------------------------------------------------------
   server.tool(
     "provide_vision_update",
+    "Tell auto-develop what to work towards in a project, and let it continue if it was paused waiting for that.",
     {
       visionContext: z.string().min(1).max(10000).describe("Updated vision/direction for the project"),
       projectId: z.string().optional().describe("Project UUID to operate on (defaults to session project)"),
@@ -299,7 +304,7 @@ export function registerAutoDevelopTools(
       const projectContext = resolveToolProjectContext(projectId, extra.sessionId);
       if (!projectContext) {
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ error: "No project context — cannot update vision" }) }],
+          content: [{ type: "text" as const, text: JSON.stringify({ error: noProject(projectId) }) }],
         };
       }
 
@@ -345,6 +350,7 @@ export function registerAutoDevelopTools(
   // ---------------------------------------------------------------------------
   server.tool(
     "get_auto_develop_status",
+    "See whether auto-develop is on or paused for a project, which phase it is in, and how its proposals are doing.",
     {
       projectId: z.string().optional().describe("Project UUID to operate on (defaults to session project)"),
     },
@@ -359,7 +365,7 @@ export function registerAutoDevelopTools(
       const projectContext = resolveToolProjectContext(projectId, extra.sessionId);
       if (!projectContext) {
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ error: "No project context — cannot get auto-develop status" }) }],
+          content: [{ type: "text" as const, text: JSON.stringify({ error: noProject(projectId) }) }],
         };
       }
 
@@ -389,6 +395,7 @@ export function registerAutoDevelopTools(
   // ---------------------------------------------------------------------------
   server.tool(
     "advance_auto_develop_phase",
+    "Move auto-develop on to its next phase (analyze, ideate, review, gate, plan, execute, validate) instead of waiting for the loop to do it. It can't leave validate while a high-priority task is open.",
     {
       targetPhase: z.enum(["analyze", "ideate", "review", "gate", "plan", "execute", "validate"])
         .optional()
@@ -406,7 +413,7 @@ export function registerAutoDevelopTools(
       const projectContext = resolveToolProjectContext(projectId, extra.sessionId);
       if (!projectContext) {
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ error: "No project context" }) }],
+          content: [{ type: "text" as const, text: JSON.stringify({ error: noProject(projectId) }) }],
         };
       }
 

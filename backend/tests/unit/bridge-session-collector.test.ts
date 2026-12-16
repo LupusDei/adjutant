@@ -5,7 +5,7 @@
  * or correction (store_memory / record_correction, adj-202.6.1). This collector closes the
  * IMPLICIT gap: it watches the avatar's tool-call activity across a Bridge session and, on
  * session end, distills the session's DOMINANT usage pattern into the SAME adjutant
- * MemoryStore the rest of the self-improvement loop reads — no parallel store (Rules 4 + 9).
+ * MemoryStore the rest of the self-improvement loop reads — no parallel store.
  *
  * Recurring patterns REINFORCE an existing learning (confidence rises, bounded growth)
  * instead of accumulating noise; a fresh pattern inserts one low-confidence learning that

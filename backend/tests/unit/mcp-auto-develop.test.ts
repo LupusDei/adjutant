@@ -142,8 +142,8 @@ function getToolHandler(
   if (!call) {
     throw new Error(`Tool "${toolName}" not registered`);
   }
-  // call[2] is the handler function (name, schema, handler)
-  return call[2] as (...args: unknown[]) => Promise<unknown>;
+  // tool(name, description, schema, handler)
+  return call[3] as (...args: unknown[]) => Promise<unknown>;
 }
 
 // =============================================================================

@@ -155,7 +155,7 @@ function getProposalToolHandler(
   if (!call) {
     throw new Error(`Tool "${toolName}" not registered`);
   }
-  return call[2] as (...args: unknown[]) => Promise<unknown>;
+  return call[3] as (...args: unknown[]) => Promise<unknown>;
 }
 
 /**
@@ -175,7 +175,7 @@ function getAutoDevelopToolHandler(
   if (!call) {
     throw new Error(`Tool "${toolName}" not registered`);
   }
-  return call[2] as (...args: unknown[]) => Promise<unknown>;
+  return call[3] as (...args: unknown[]) => Promise<unknown>;
 }
 
 // =============================================================================
@@ -261,7 +261,7 @@ describe("create_proposal UUID enforcement (adj-141.3)", () => {
     expect(store.insertProposal).not.toHaveBeenCalled();
   });
 
-  it("should ignore client-supplied project and use server-resolved UUID", async () => {
+  it("should ignore a project name, which older clients still send, and use the session's project id", async () => {
     mockGetProjectContextBySession.mockReturnValue({
       projectId: VALID_UUID,
       projectName: "adjutant",

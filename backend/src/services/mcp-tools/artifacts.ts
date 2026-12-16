@@ -2,7 +2,7 @@
  * adj-j7az6.2.1 — MCP tools for agent authoring of global/personal Artifacts.
  *
  * Artifacts are self-contained, standalone HTML pages decoupled from proposals and tasks —
- * a single fleet-wide library owned by the Commander with NO project scoping. These tools
+ * a single library that belongs to the user, with NO project scoping. These tools
  * let an agent author, publish, and list them:
  *   - create_artifact — write an artifact (caller resolved server-side as created_by);
  *     optionally publish immediately and return the public `/a/<token>` URL.
@@ -89,6 +89,7 @@ export function registerArtifactTools(server: McpServer, store: ArtifactStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "create_artifact",
+    "Save a self-contained HTML page in the user's artifact library, where they open it on the web or on their phone. Use it for what is easier to grasp as an interactive page than as a message.",
     {
       title: z.string().min(1, "title is required").describe("Concise artifact title"),
       html: z
@@ -157,6 +158,7 @@ export function registerArtifactTools(server: McpServer, store: ArtifactStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "publish_artifact",
+    "Give an artifact a public link that anyone can open without signing in. Only do this when the user wants to share it.",
     {
       id: z
         .string()
@@ -197,6 +199,7 @@ export function registerArtifactTools(server: McpServer, store: ArtifactStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "unpublish_artifact",
+    "Turn off an artifact's public link. Publishing it again brings the same link back.",
     {
       id: z.string().min(1).describe("Artifact id to unpublish (revoke the public share link)"),
     },
@@ -230,6 +233,7 @@ export function registerArtifactTools(server: McpServer, store: ArtifactStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "list_artifacts",
+    "List the artifacts in the library, newest first, with the start of each description.",
     {},
     async () => {
       const artifacts = store.listArtifacts();

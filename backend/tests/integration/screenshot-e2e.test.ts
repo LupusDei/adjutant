@@ -150,7 +150,7 @@ describe("screenshot sharing — end-to-end acceptance (adj-203.6.4)", () => {
     const injected = inputRouterSend.mock.calls[0]![1] as string;
     expect(injected).toContain(absolutePath);
     expect(injected).toContain("why is this red?");
-    expect(injected).toContain("[Commander shared 1 screenshot");
+    expect(injected).toContain("[The user shared 1 screenshot");
   });
 
   it("offline agent: still persists + serializes the attachment, but injects nothing", async () => {

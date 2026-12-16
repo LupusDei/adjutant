@@ -11,7 +11,7 @@
  * recur across multiple recent retrospectives. Those recurring items are the coordinator's
  * earned operating wisdom — "this keeps coming up; do it". Surfacing them into the Bridge
  * persona means the avatar APPLIES accumulated lessons as it coordinates, not just recalls
- * facts — its guidance/behavior GROWS over time (Rules 4 + 9: reuse the existing loop, don't
+ * facts — its guidance/behavior GROWS over time (reuse the existing loop, don't
  * build a parallel one).
  *
  * Disjoint sources, no double-apply: the memory seed reads learnings + corrections; this layer

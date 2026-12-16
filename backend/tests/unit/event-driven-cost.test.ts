@@ -107,6 +107,7 @@ vi.mock("../../src/services/mcp-server.js", () => ({
     sessionId === "sess-123" ? "engineer-7" : undefined,
   ),
   getProjectContextBySession: vi.fn(() => undefined),
+  isAnonymousSession: vi.fn(() => false),
 }));
 
 // Mock session-bridge

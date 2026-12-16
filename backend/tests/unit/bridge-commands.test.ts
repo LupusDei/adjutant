@@ -1,8 +1,8 @@
 /**
  * Tests for the avatar command write-paths (adj-202.4.2 / .4.3 / .4.4).
  *
- * Each reuses the REAL service the corresponding MCP tool uses (no second impl,
- * Rules 4+9): nudge → session bridge, answer_question → question-service, create_task
+ * Each reuses the REAL service the corresponding MCP tool uses (no second
+ * impl): nudge → session bridge, answer_question → question-service, create_task
  * → task-service. Issued actions are attributed to the coordinator
  * ("adjutant"). Collaborators are mocked here.
  */

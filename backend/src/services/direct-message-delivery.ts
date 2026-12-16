@@ -5,7 +5,7 @@
  * deliver it into the recipient's live session". It reuses the SAME collaborators
  * the rest of the system already uses — `MessageStore` for persistence, `wsBroadcast`
  * for real-time fan-out, and the session bridge for live tmux injection — so there is
- * NO second messaging implementation (Constitution Rules 4 + 9).
+ * NO second messaging implementation.
  *
  * Two callers share it:
  *   - the user→agent REST route (`POST /api/messages`), and

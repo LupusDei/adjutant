@@ -18,36 +18,25 @@ import { getPersonaService } from "../services/persona-service.js";
 import { generatePersonaPrompt } from "../services/prompt-generator.js";
 import { writeAgentFile } from "../services/agent-file-writer.js";
 import { provisionAgentWorktree } from "../services/worktree-service.js";
+import { resolveWorkspaceRoot } from "../services/workspace.js";
 import { buildGenesisPrompt, extractLoreExcerpt } from "../services/adjutant/genesis-prompt.js";
-import { readProjectConstitution, formatConstitutionPrompt } from "../services/agent-spawner-service.js";
 import { success, internalError, badRequest, notFound, conflict } from "../utils/responses.js";
 
 /**
- * Generate the Layer 3 (Squad Leader) identity preamble for a spawned agent (adj-145).
- *
- * Agents spawned via the REST API (frontend/iOS) were starting without knowing
- * their role, name, or reporting instructions. This preamble ensures they
- * bootstrap correctly as named Squad Leaders.
+ * The first message for a new agent: who it is, and where to look for work. How Adjutant works
+ * is not repeated here, because the MCP server tells every session that itself.
  */
-function buildAgentIdentityPrompt(agentName: string, projectName: string): string {
+function buildStartPrompt(agentName: string, projectName: string | undefined): string {
   return [
-    `## Your Role (Layer 3: Squad Leader)`,
-    `You are ${agentName}, a Squad Leader spawned via the Adjutant dashboard.`,
-    `- Your name (tasks assigned to you carry it): ${agentName}`,
-    `- Your project: ${projectName}`,
-    `- You report UP to the General (user) via MCP messages (send_message, set_status, announce)`,
-    `- You may spawn DOWN native Claude Code teammates with isolation: "worktree" for parallel work`,
-    `- Route ALL questions to the General via MCP — never use AskUserQuestion`,
+    projectName
+      ? `You are ${agentName}, working on the project "${projectName}". The user started you from Adjutant.`
+      : `You are ${agentName}. The user started you from Adjutant.`,
     ``,
-    `## On Startup`,
-    `1. Call set_status({ status: "working", task: "Starting as ${agentName}: awaiting orders" })`,
-    `2. Call read_messages({ agentId: "${agentName}", limit: 5 }) to check for pending instructions`,
-    `3. Call list_tasks({ assignee: "me" }) to see the tasks assigned to you`,
+    `See what there is to do:`,
+    `1. read_messages({ agentId: "${agentName}", limit: 5 }) shows what they wrote to you.`,
+    `2. list_tasks({ assignee: "me" }) shows the tasks assigned to you.`,
     ``,
-    `## Task Tracking`,
-    `Track work with the Adjutant task tools (list_tasks, get_task, create_task, update_task, complete_task).`,
-    `Before starting a task: update_task({ id: "T-12", status: "in_progress", assignee: "me" })`,
-    `When it is built, tested and committed: complete_task({ id: "T-12" })`,
+    `If there is something, say so with set_status and begin. If not, wait for their message.`,
   ].join("\n");
 }
 
@@ -152,10 +141,7 @@ agentsRouter.post("/spawn", async (req, res) => {
     projectPath = projectResult.data.path;
   }
 
-  // Fall back to ADJUTANT_PROJECT_ROOT or cwd when no project specified
-  if (!projectPath) {
-    projectPath = process.env["ADJUTANT_PROJECT_ROOT"] || process.cwd();
-  }
+  projectPath ||= resolveWorkspaceRoot();
 
   // Look up persona if personaId is provided, or check callsign linkage
   let persona = null;
@@ -246,48 +232,17 @@ agentsRouter.post("/spawn", async (req, res) => {
     claudeArgs = ["--agent", agentName];
   }
 
-  // Generate initial prompt for non-persona spawns.
-  // Two cases: (1) callsign has no persona → genesis prompt, (2) normal Layer 3 preamble.
-  let initialPrompt: string | undefined;
-  if (!personaPrompt) {
-    // Resolve project name for the preamble
-    let projectName = "unknown";
-    if (parsed.data.projectId) {
-      const proj = getProject(parsed.data.projectId);
-      if (proj.success && proj.data) projectName = proj.data.name;
-    }
+  const project = parsed.data.projectId ? getProject(parsed.data.projectId).data : undefined;
+  const startPrompt = buildStartPrompt(name, project?.name);
 
-    // Living Personas (adj-159 fix): Check if this callsign needs genesis
-    const personaService = getPersonaService();
-    const hasPersona = personaService?.getPersonaByCallsign(name);
-    if (!hasPersona && personaService) {
-      // No persona — inject genesis prompt so agent self-defines before working
-      const loreExcerpt = extractLoreExcerpt(name);
-      const identityPreamble = buildAgentIdentityPrompt(name, projectName);
-      const genesisPrompt = buildGenesisPrompt(name, loreExcerpt, identityPreamble);
-      initialPrompt = genesisPrompt;
-    } else {
-      initialPrompt = buildAgentIdentityPrompt(name, projectName);
-    }
-  }
-
-  // Constitution injection (adj-160): Prepend project constitution to prompt
-  // so every agent spawned via REST API receives project-specific rules.
-  const constitutionText = await readProjectConstitution(effectiveProjectPath);
-  const constitutionPrompt = formatConstitutionPrompt(constitutionText);
-  if (constitutionPrompt && initialPrompt) {
-    initialPrompt = `${constitutionPrompt}\n\n---\n\n${initialPrompt}`;
-  } else if (constitutionPrompt) {
-    initialPrompt = constitutionPrompt;
-  }
-
-  // adj-j0jpz: inject the persona prompt into the turn-1 context too, not just via the
-  // --agent file — a prompt injection is project-agnostic and doesn't depend on the agent
-  // file resolving in the spawned session's cwd. Order: constitution → persona → task.
+  let initialPrompt = startPrompt;
   if (personaPrompt) {
-    initialPrompt = initialPrompt
-      ? `${initialPrompt}\n\n---\n\n${personaPrompt}`
-      : personaPrompt;
+    // adj-j0jpz: the persona goes into the first message too, not only into the --agent file,
+    // because that file doesn't always resolve in the folder the session runs in.
+    initialPrompt = `${personaPrompt}\n\n---\n\n${startPrompt}`;
+  } else if (getPersonaService()?.getPersonaByCallsign(name) === null) {
+    // Living Personas: a callsign without a persona defines its own before it starts working.
+    initialPrompt = buildGenesisPrompt(name, extractLoreExcerpt(name), startPrompt);
   }
 
   const result = await bridge.createSession({

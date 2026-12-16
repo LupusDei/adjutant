@@ -73,7 +73,7 @@ async function getHandlers(): Promise<Map<string, Function>> {
   const { registerChannelTools } = await import("../../src/services/mcp-tools/channels.js");
   const handlers = new Map<string, Function>();
   const mockServer = {
-    tool: (name: string, _schema: unknown, handler: Function) => {
+    tool: (name: string, _description: string, _schema: unknown, handler: Function) => {
       handlers.set(name, handler);
     },
   } as never;
@@ -229,7 +229,7 @@ async function getMessagingHandlers(): Promise<Map<string, Function>> {
   const { registerMessagingTools } = await import("../../src/services/mcp-tools/messaging.js");
   const handlers = new Map<string, Function>();
   const mockServer = {
-    tool: (name: string, _schema: unknown, handler: Function) => {
+    tool: (name: string, _description: string, _schema: unknown, handler: Function) => {
       handlers.set(name, handler);
     },
   } as never;

@@ -22,6 +22,7 @@ const mockGetProjectContextBySession = vi.fn();
 vi.mock("../../src/services/mcp-server.js", () => ({
   getAgentBySession: (...args: unknown[]) => mockGetAgentBySession(...args),
   getProjectContextBySession: (...args: unknown[]) => mockGetProjectContextBySession(...args),
+  isAnonymousSession: () => false,
 }));
 
 // Mock APNS service

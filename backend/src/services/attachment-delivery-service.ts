@@ -66,16 +66,16 @@ export interface AttachmentDeliveryResult {
 /**
  * Build the tmux injection prompt. Format:
  *
- *   [Commander shared N screenshot(s) — please review]
+ *   [The user shared N screenshot(s) — please review]
  *   <abs path 1>
  *   <abs path 2>
  *   <body>
  *
- * The body line is appended only when the Commander included non-empty text.
+ * The body line is appended only when the user included non-empty text.
  */
 function buildInjectionPrompt(images: MessageAttachment[], body: string | null | undefined): string {
   const n = images.length;
-  const header = `[Commander shared ${n} screenshot${n === 1 ? "" : "s"} — please review]`;
+  const header = `[The user shared ${n} screenshot${n === 1 ? "" : "s"} — please review]`;
   const lines = [header, ...images.map((img) => img.storagePath)];
   const trimmed = (body ?? "").trim();
   if (trimmed.length > 0) lines.push(trimmed);

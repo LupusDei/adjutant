@@ -15,6 +15,7 @@ import { randomUUID } from "crypto";
 import { homedir } from "os";
 import { logInfo, logError, logDebug } from "../utils/index.js";
 import { getDatabase } from "./database.js";
+import { resolveWorkspaceRoot } from "./workspace.js";
 
 // ============================================================================
 // Types
@@ -275,7 +276,7 @@ function scanForProjects(
 export function discoverLocalProjects(options?: DiscoverOptions): ProjectsServiceResult<Project[]> {
   try {
     const db = getDatabase();
-    const projectRoot = resolve(process.env["ADJUTANT_PROJECT_ROOT"] || process.cwd());
+    const projectRoot = resolveWorkspaceRoot();
     const requestedDepth = options?.maxDepth ?? DEFAULT_SCAN_DEPTH;
     const maxDepth = Math.min(Math.max(0, requestedDepth), MAX_SCAN_DEPTH);
 

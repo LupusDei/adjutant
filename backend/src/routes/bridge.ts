@@ -13,8 +13,6 @@
  *
  * Mounted behind `apiKeyAuth` in index.ts — the dashboard calls it with the API key. This is a
  * read-only surface today, but startSession() spends real Runway credits, so it is NOT public.
- *
- * Architecture: route → service (per .claude/rules/04-architecture.md).
  */
 
 import { Router } from "express";

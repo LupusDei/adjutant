@@ -7,7 +7,7 @@
  * on session end, distills the session's DOMINANT usage pattern into the SAME adjutant
  * {@link MemoryStore} the rest of the self-improvement loop already reads (memory-reviewer,
  * self-improver). It is NOT a parallel memory system — it writes one learning to the existing
- * store (Constitution Rules 4 + 9).
+ * store.
  *
  * Why a usage PATTERN and not a transcript: server-side we have the avatar's tool calls, not
  * the Commander's spoken words (the Runway SDK exposes no transcript stream — see avatar.ts).

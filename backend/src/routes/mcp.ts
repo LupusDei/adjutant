@@ -6,18 +6,23 @@
  * DELETE /mcp - Session termination
  */
 
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { identifySession, type McpIdentity } from "../services/mcp-identity.js";
 import {
+  askForProject,
   createSessionTransport,
-  resolveAgentId,
-  resolveProjectContext,
   getTransportBySession,
   recoverSession,
 } from "../services/mcp-server.js";
-import { logInfo, logError } from "../utils/index.js";
+import { logError } from "../utils/index.js";
 
 export const mcpRouter = Router();
+
+/** Who sent a request. Pass the session id when the client already has one. */
+function whoIs(req: Request, sessionId?: string): McpIdentity {
+  return identifySession(req.query as Record<string, unknown>, req.headers, sessionId);
+}
 
 /**
  * POST / - Handle initialization or route to existing session.
@@ -37,22 +42,12 @@ mcpRouter.post("/", async (req, res) => {
 
     if (!transport) {
       // Session not found — attempt transparent recovery
-      const agentId = resolveAgentId(
-        req.query as Record<string, unknown>,
-        req.headers as Record<string, unknown>,
-      );
-      const projectContext = resolveProjectContext(
-        req.query as Record<string, unknown>,
-        req.headers as Record<string, unknown>,
-      );
-      transport = await recoverSession(sessionId, agentId, projectContext);
+      transport = await recoverSession(whoIs(req, sessionId));
 
       if (!transport) {
         res.status(404).json({ error: "Session not found" });
         return;
       }
-
-      logInfo("MCP session transparently recovered", { sessionId, agentId, projectId: projectContext?.projectId });
     }
 
     try {
@@ -76,32 +71,16 @@ mcpRouter.post("/", async (req, res) => {
     return;
   }
 
-  const agentId = resolveAgentId(
-    req.query as Record<string, unknown>,
-    req.headers as Record<string, unknown>,
-  );
-
-  // Resolve project context from query params or headers (optional)
-  const projectContext = resolveProjectContext(
-    req.query as Record<string, unknown>,
-    req.headers as Record<string, unknown>,
-  );
+  const session = whoIs(req);
 
   try {
-    const { transport } = await createSessionTransport(agentId, {
-      projectContext,
-    });
-
-    logInfo("MCP session transport created", {
-      agentId,
-      projectId: projectContext?.projectId,
-    });
+    const { transport } = await createSessionTransport(session);
 
     // Let the transport handle the initialization request
     await transport.handleRequest(req, res, req.body);
   } catch (err) {
     logError("MCP session creation failed", {
-      agentId,
+      agentId: session.agentId,
       error: String(err),
     });
     if (!res.headersSent) {
@@ -126,26 +105,18 @@ mcpRouter.get("/", async (req, res) => {
   let transport = getTransportBySession(sessionId);
   if (!transport) {
     // Attempt transparent recovery for SSE reconnects
-    const agentId = resolveAgentId(
-      req.query as Record<string, unknown>,
-      req.headers as Record<string, unknown>,
-    );
-    const projectContext = resolveProjectContext(
-      req.query as Record<string, unknown>,
-      req.headers as Record<string, unknown>,
-    );
-    transport = await recoverSession(sessionId, agentId, projectContext);
+    transport = await recoverSession(whoIs(req, sessionId));
 
     if (!transport) {
       res.status(404).json({ error: "Session not found" });
       return;
     }
-
-    logInfo("MCP SSE session transparently recovered", { sessionId, agentId, projectId: projectContext?.projectId });
   }
 
   try {
-    await transport.handleRequest(req, res);
+    const stream = transport.handleRequest(req, res);
+    void askForProject(sessionId);
+    await stream; // Ends when the client leaves.
   } catch (err) {
     logError("MCP GET stream failed", {
       sessionId,

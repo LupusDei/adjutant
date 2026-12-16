@@ -57,6 +57,7 @@ export function registerQueryTools(
 function registerListAgents(server: McpServer): void {
   server.tool(
     "list_agents",
+    "List the agents Adjutant knows, with their status, what they are working on and whether they are connected right now.",
     {
       status: z
         .enum(["active", "idle", "all"])
@@ -70,8 +71,7 @@ function registerListAgents(server: McpServer): void {
       // the tmux-derived listing alone — so the two disagreed about who exists,
       // and a coordinator reading one made different decisions from a dashboard
       // reading the other. Both now read `getFleetRoster()`, which also drops
-      // the placeholder `unknown-agent-*` connections that were being promoted
-      // to first-class agents here.
+      // the anonymous sessions that were being promoted to first-class agents here.
       const roster = await getFleetRoster();
 
       let agents: AgentInfo[] = roster.map((entry) => ({
@@ -148,9 +148,6 @@ function registerGetProjectState(
       const recentMsgs = store.getMessages({ after: since });
       const recentMessages = recentMsgs.length;
 
-      // Unread counts
-      const unreadCounts = store.getUnreadCounts();
-
       return {
         content: [
           {
@@ -160,7 +157,6 @@ function registerGetProjectState(
               openTasks: openTaskCounts(taskService, projectId),
               connectedAgents,
               recentMessages,
-              unreadCounts,
             }),
           },
         ],
@@ -176,8 +172,9 @@ function registerGetProjectState(
 function registerSearchMessages(server: McpServer, store: MessageStore): void {
   server.tool(
     "search_messages",
+    "Search all stored messages for a word or phrase, newest first.",
     {
-      query: z.string().describe("Full-text search query"),
+      query: z.string().describe("Word or phrase"),
       agentId: z.string().optional().describe("Filter to specific agent"),
       limit: z.number().optional().default(20).describe("Max results"),
     },

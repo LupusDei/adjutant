@@ -166,8 +166,10 @@ export interface MessageStore {
   getPendingForRecipient(recipient: string, since?: Date): Message[];
   markDelivered(id: string): void;
   markRead(id: string): void;
-  markAllRead(agentId: string): void;
+  /** Marks what an agent wrote to one reader. Its messages to others stay undelivered or unread. */
+  markAllRead(agentId: string, reader: string): void;
   searchMessages(query: string, opts?: SearchOptions): Message[];
+  /** How many messages the user has not read yet, by the agent that wrote them. */
   getUnreadCounts(): UnreadCount[];
   getUnreadSummaries(limit?: number): UnreadAgentSummary[];
   getThreads(agentId?: string): Thread[];
@@ -234,12 +236,12 @@ export function createMessageStore(
 
   const markAllReadStmt = db.prepare(`
     UPDATE messages SET delivery_status = 'read', updated_at = datetime('now')
-    WHERE agent_id = ? AND delivery_status != 'read'
+    WHERE agent_id = ? AND recipient = ? AND delivery_status != 'read'
   `);
 
   const unreadCountsStmt = db.prepare(`
     SELECT agent_id, COUNT(*) as count FROM messages
-    WHERE delivery_status != 'read'
+    WHERE recipient = 'user' AND delivery_status != 'read'
     GROUP BY agent_id
   `);
 
@@ -390,8 +392,8 @@ export function createMessageStore(
       markReadStmt.run(id);
     },
 
-    markAllRead(agentId: string): void {
-      markAllReadStmt.run(agentId);
+    markAllRead(agentId: string, reader: string): void {
+      markAllReadStmt.run(agentId, reader);
     },
 
     searchMessages(query: string, opts?: SearchOptions): Message[] {
@@ -434,11 +436,11 @@ export function createMessageStore(
           agent_id,
           COUNT(*) as unread_count,
           (SELECT body FROM messages m2
-           WHERE m2.agent_id = m.agent_id AND m2.delivery_status != 'read'
+           WHERE m2.agent_id = m.agent_id AND m2.recipient = 'user' AND m2.delivery_status != 'read'
            ORDER BY m2.created_at DESC, m2.rowid DESC LIMIT 1) as latest_body,
           MAX(created_at) as latest_created_at
         FROM messages m
-        WHERE delivery_status != 'read' AND role != 'user'
+        WHERE recipient = 'user' AND delivery_status != 'read'
         GROUP BY agent_id
         ORDER BY latest_created_at DESC
         LIMIT ?

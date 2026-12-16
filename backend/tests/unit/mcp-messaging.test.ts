@@ -106,7 +106,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -141,7 +141,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -169,7 +169,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -195,7 +195,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -218,7 +218,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -252,7 +252,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -276,7 +276,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -301,7 +301,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -332,7 +332,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -361,7 +361,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -387,7 +387,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -415,7 +415,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -455,7 +455,7 @@ describe("MCP Messaging Tools", () => {
     function registerWithChannel(conversationStore: unknown) {
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: unknown, handler: Function) => {
+        tool: (name: string, _description: string, _schema: unknown, handler: Function) => {
           handlers.set(name, handler);
         },
       } as never;
@@ -557,7 +557,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: unknown, handler: Function) => {
+        tool: (name: string, _description: string, _schema: unknown, handler: Function) => {
           handlers.set(name, handler);
         },
       } as never;
@@ -589,7 +589,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -612,7 +612,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -636,7 +636,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -658,7 +658,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -683,7 +683,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -709,7 +709,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -739,7 +739,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -761,7 +761,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -775,16 +775,16 @@ describe("MCP Messaging Tools", () => {
       expect(data.error).toBe("Either messageId or agentId is required");
     });
 
-    it("should mark all messages from an agent as read", async () => {
+    it("should mark everything an agent wrote to the caller as read, and nothing else", async () => {
       const { registerMessagingTools } = await import("../../src/services/mcp-tools/messaging.js");
 
-      store.insertMessage({ agentId: "agent-A", role: "user", body: "M1" });
-      store.insertMessage({ agentId: "agent-A", role: "agent", body: "M2" });
-      store.insertMessage({ agentId: "agent-B", role: "user", body: "B1" });
+      store.insertMessage({ id: "mine", agentId: "agent-A", recipient: "researcher", role: "agent", body: "M1" });
+      store.insertMessage({ id: "the-user's", agentId: "agent-A", recipient: "user", role: "agent", body: "M2" });
+      store.insertMessage({ id: "from-B", agentId: "agent-B", recipient: "researcher", role: "agent", body: "B1" });
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -792,17 +792,30 @@ describe("MCP Messaging Tools", () => {
       registerMessagingTools(mockServer, store);
 
       const handler = handlers.get("mark_read")!;
-      const result = await handler({ agentId: "agent-A" }, {});
+      const result = await handler({ agentId: "agent-A" }, { sessionId: "mcp-session-1" });
 
       const data = JSON.parse(result.content[0].text);
       expect(data.success).toBe(true);
+      expect(store.getMessage("mine")!.deliveryStatus).toBe("read");
+      expect(store.getMessage("the-user's")!.deliveryStatus).toBe("pending");
+      expect(store.getMessage("from-B")!.deliveryStatus).toBe("pending");
+    });
 
-      const agentAMsgs = store.getMessages({ agentId: "agent-A" });
-      expect(agentAMsgs.every((m) => m.deliveryStatus === "read")).toBe(true);
+    it("should not mark an agent's messages as read for a caller it doesn't know", async () => {
+      const { registerMessagingTools } = await import("../../src/services/mcp-tools/messaging.js");
+      mockGetAgentBySession.mockReturnValue(undefined);
 
-      // agent-B unaffected
-      const agentBMsgs = store.getMessages({ agentId: "agent-B" });
-      expect(agentBMsgs[0]!.deliveryStatus).toBe("pending");
+      const handlers = new Map<string, Function>();
+      const mockServer = {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
+          handlers.set(name, handler);
+        },
+      } as any;
+      registerMessagingTools(mockServer, store);
+
+      const result = await handlers.get("mark_read")!({ agentId: "agent-A" }, { sessionId: "gone" });
+
+      expect(JSON.parse(result.content[0].text).error).toBe("Unknown session");
     });
   });
 
@@ -828,7 +841,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -863,7 +876,7 @@ describe("MCP Messaging Tools", () => {
 
       const handlers = new Map<string, Function>();
       const mockServer = {
-        tool: (name: string, _schema: any, handler: Function) => {
+        tool: (name: string, _description: string, _schema: any, handler: Function) => {
           handlers.set(name, handler);
         },
       } as any;
@@ -1025,8 +1038,8 @@ describe("Messages REST API", () => {
       const { createMessagesRouter } = await import("../../src/routes/messages.js");
       const express = (await import("express")).default;
 
-      store.insertMessage({ agentId: "agent-A", role: "user", body: "M1" });
-      store.insertMessage({ agentId: "agent-A", role: "agent", body: "M2" });
+      store.insertMessage({ agentId: "agent-A", recipient: "user", role: "agent", body: "M1" });
+      store.insertMessage({ agentId: "agent-A", recipient: "user", role: "agent", body: "M2" });
 
       const app = express();
       app.use(express.json());
@@ -1092,9 +1105,9 @@ describe("Messages REST API", () => {
       const { createMessagesRouter } = await import("../../src/routes/messages.js");
       const express = (await import("express")).default;
 
-      store.insertMessage({ agentId: "agent-A", role: "user", body: "A1" });
-      store.insertMessage({ agentId: "agent-A", role: "user", body: "A2" });
-      store.insertMessage({ agentId: "agent-B", role: "user", body: "B1" });
+      store.insertMessage({ agentId: "agent-A", recipient: "user", role: "agent", body: "A1" });
+      store.insertMessage({ agentId: "agent-A", recipient: "user", role: "agent", body: "A2" });
+      store.insertMessage({ agentId: "agent-B", recipient: "user", role: "agent", body: "B1" });
 
       const app = express();
       app.use(express.json());

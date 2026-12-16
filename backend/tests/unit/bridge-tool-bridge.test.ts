@@ -174,7 +174,7 @@ describe("createBridgeToolBridge — whitelist", () => {
 // ============================================================================
 
 describe("list_agents", () => {
-  // NOTE (adj-202.3.2.1 / Constitution Rule 1): getAgents() sets CrewMember.project
+  // NOTE (adj-202.3.2.1): getAgents() sets CrewMember.project
   // to the project NAME (via resolveProjectName), NEVER the UUID. These fixtures use
   // the real shape (project: "adjutant") so the cross-project filter is tested against
   // production reality — an earlier UUID fixture masked a real zero-results bug.

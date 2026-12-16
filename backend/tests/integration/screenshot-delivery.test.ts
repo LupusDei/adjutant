@@ -108,7 +108,7 @@ describe("US2 screenshot delivery wired into the send path", () => {
     const injected = inputRouterSend.mock.calls[0]![1] as string;
     expect(injected).toContain(ABS_PATH);
     expect(injected).toContain("why is this red?");
-    expect(injected).toContain("[Commander shared 1 screenshot");
+    expect(injected).toContain("[The user shared 1 screenshot");
 
     // …and the plain-body path was NOT used (no double injection).
     expect(plainSend).not.toHaveBeenCalled();

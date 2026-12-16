@@ -148,8 +148,15 @@ describe("create_task", () => {
     const res = await call("create_task", { title: "Nowhere" }, "sess-no-project");
 
     expect(res.isError).toBe(true);
-    expect(res.json()["error"]).toMatch(/project/i);
+    expect(res.json()["error"]).toContain("adjutant init");
     expect(service.listTasks({ status: "all" })).toEqual([]);
+  });
+
+  it("should say so when there is no project with the given id", async () => {
+    const res = await call("create_task", { title: "Nowhere", projectId: "shop" });
+
+    expect(res.isError).toBe(true);
+    expect(res.json()["error"]).toBe('There is no project with the id "shop".');
   });
 
   it("should return an error when the calling agent cannot be identified", async () => {

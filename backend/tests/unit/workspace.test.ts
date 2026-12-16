@@ -4,9 +4,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { basename, join } from "path";
+import { basename, dirname, join } from "path";
+import { fileURLToPath } from "url";
 
 import { loadWorkspaceConfig, resolveWorkspaceRoot } from "../../src/services/workspace.js";
+
+/** The repository these tests belong to. */
+const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
 let dir: string;
 
@@ -25,16 +29,19 @@ describe("resolveWorkspaceRoot", () => {
     expect(resolveWorkspaceRoot()).toBe(dir);
   });
 
-  it("should fall back to the working directory when it points nowhere", () => {
+  it("should fall back to the repository when it points nowhere", () => {
     vi.stubEnv("ADJUTANT_PROJECT_ROOT", join(dir, "missing"));
 
-    expect(resolveWorkspaceRoot()).toBe(process.cwd());
+    expect(resolveWorkspaceRoot()).toBe(REPO);
   });
 
-  it("should fall back to the working directory when it is not set", () => {
+  // Regression: the server is started from `backend/`, which made it register a project
+  // called "backend" and run agents in there.
+  it("should fall back to the repository when it is not set, not to the folder the server started in", () => {
     vi.stubEnv("ADJUTANT_PROJECT_ROOT", "");
 
-    expect(resolveWorkspaceRoot()).toBe(process.cwd());
+    expect(process.cwd()).toBe(join(REPO, "backend"));
+    expect(resolveWorkspaceRoot()).toBe(REPO);
   });
 });
 

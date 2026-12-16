@@ -8,6 +8,7 @@
 import { execFile } from "child_process";
 import { logInfo, logWarn } from "../utils/index.js";
 import type { SessionRegistry, SessionMode, WorkspaceType } from "./session-registry.js";
+import { resolveWorkspaceRoot } from "./workspace.js";
 
 // ============================================================================
 // Types
@@ -349,7 +350,7 @@ export class LifecycleManager {
     // Clean up git worktree if this was a worktree-isolated session (adj-085)
     if (session.workspaceType === "worktree") {
       try {
-        const projectRoot = process.env["ADJUTANT_PROJECT_ROOT"] || process.cwd();
+        const projectRoot = resolveWorkspaceRoot();
         await new Promise<void>((resolve, reject) => {
           execFile("git", ["worktree", "remove", session.projectPath, "--force"],
             { cwd: projectRoot },

@@ -104,6 +104,11 @@ describe("worktree-service — worktree MCP identity (adj-vevei)", () => {
       expect(out.mcpServers.adjutant.headers["X-Project-Root"]).toBe("/p/worktrees/alarak");
     });
 
+    it("should still tell when the user opens the worktree in the Claude app", () => {
+      const out = JSON.parse(buildWorktreeMcpConfig("alarak", "/p/worktrees/alarak", null));
+      expect(out.mcpServers.adjutant.headers["X-Claude-Session"]).toBe("${CLAUDE_CODE_HOST_SESSION_ID:-}");
+    });
+
     it("should mirror the source project's url/type instead of hardcoding", () => {
       const source = JSON.stringify({
         mcpServers: { adjutant: { type: "http", url: "https://tunnel.example/mcp" } },
@@ -140,7 +145,7 @@ describe("worktree-service — worktree MCP identity (adj-vevei)", () => {
     it("should REPAIR a fragile ${...} X-Agent-Id in an existing .mcp.json to the literal callsign (adj-ibcy6)", () => {
       // The real-world desync: worktree .mcp.json is copied from the repo root
       // during dep provisioning and carries "${ADJUTANT_AGENT_ID:-unknown}".
-      // The old skip-if-exists left it fragile → agent bound as unknown-agent-*.
+      // The old skip-if-exists left it fragile → the agent connected without its name.
       const existing = JSON.stringify({
         mcpServers: {
           adjutant: {

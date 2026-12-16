@@ -23,15 +23,9 @@ vi.mock("../../src/services/event-bus.js", () => ({
   resetEventBus: vi.fn(),
 }));
 
-// Mock projects-service for resolveProjectContext tests
-const { mockListProjects, mockGetProject } = vi.hoisted(() => ({
-  mockListProjects: vi.fn(),
-  mockGetProject: vi.fn(),
-}));
-
 vi.mock("../../src/services/projects-service.js", () => ({
-  listProjects: mockListProjects,
-  getProject: mockGetProject,
+  listProjects: vi.fn(),
+  getProject: vi.fn(),
 }));
 
 // Mock MCP SDK
@@ -99,19 +93,40 @@ import {
   getAgentBySession,
   getTransportBySession,
   disconnectAgent,
-  resolveAgentId,
-  resolveProjectContext,
   createSessionTransport,
   setToolRegistrar,
   recoverSession,
   reapStaleSessions,
+  isAnonymousSession,
   DISCONNECT_DEBOUNCE_MS,
 } from "../../src/services/mcp-server.js";
+import type { McpIdentity } from "../../src/services/mcp-identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { getEventBus } from "../../src/services/event-bus.js";
 import { getAgentStatuses, resetAgentStatuses } from "../../src/services/mcp-tools/status.js";
 
 const MockedMcpServer = vi.mocked(McpServer);
+
+/** An agent that Adjutant started. */
+function agent(agentId: string, sessionId = "session-1"): McpIdentity {
+  return { sessionId, agentId, anonymous: false, attended: false };
+}
+
+/** Connect a session, as the SDK does once the client has introduced itself. */
+async function open(session: McpIdentity) {
+  await createSessionTransport(session);
+  const transport = createdTransports[createdTransports.length - 1]!;
+  transport.sessionId = session.sessionId;
+  transport._onsessioninitialized!(session.sessionId);
+  return transport;
+}
+
+/** Connect an agent that Adjutant started. */
+const connect = (agentId: string, sessionId: string) => open(agent(agentId, sessionId));
+
+/** Connect a session the user opened, whose name is made up. */
+const connectAnonymously = (agentId: string, sessionId: string) =>
+  open({ sessionId, agentId, anonymous: true, attended: true });
 
 describe("MCP Server", () => {
   beforeEach(() => {
@@ -129,94 +144,43 @@ describe("MCP Server", () => {
       // adj-083 Bug 1: createMcpServer must refuse to create a server
       // without tools, preventing agents from connecting with zero tools.
       resetMcpServer(); // Clear the registrar set in beforeEach
-      expect(() => createMcpServer()).toThrow(/tool registrar/i);
+      expect(() => createMcpServer(agent("raynor"))).toThrow(/tool registrar/i);
     });
 
     it("should create an MCP server instance when registrar is set", () => {
       setToolRegistrar(vi.fn());
-      const server = createMcpServer();
+      const server = createMcpServer(agent("raynor"));
       expect(server).toBeDefined();
       expect(server.connect).toBeDefined();
     });
 
-    it("should configure server with name 'adjutant'", () => {
+    it("should introduce itself as adjutant and hand over the instructions for the session", () => {
       setToolRegistrar(vi.fn());
-      createMcpServer();
+      createMcpServer(agent("raynor"));
       expect(MockedMcpServer).toHaveBeenCalledWith(
         expect.objectContaining({ name: "adjutant" }),
-        expect.anything(),
+        expect.objectContaining({ instructions: expect.stringContaining("You are raynor.") }),
       );
     });
 
     it("should call toolRegistrar when set", () => {
       const registrar = vi.fn();
       setToolRegistrar(registrar);
-      const server = createMcpServer();
+      const server = createMcpServer(agent("raynor"));
       expect(registrar).toHaveBeenCalledWith(server);
-    });
-  });
-
-  describe("resolveAgentId", () => {
-    it("should resolve from query param agentId", () => {
-      const id = resolveAgentId({ agentId: "researcher" }, {});
-      expect(id).toBe("researcher");
-    });
-
-    it("should resolve from X-Agent-Id header", () => {
-      const id = resolveAgentId({}, { "x-agent-id": "builder" });
-      expect(id).toBe("builder");
-    });
-
-    it("should prefer query param over header", () => {
-      const id = resolveAgentId(
-        { agentId: "from-query" },
-        { "x-agent-id": "from-header" },
-      );
-      expect(id).toBe("from-query");
-    });
-
-    it("should generate fallback ID when no identity provided", () => {
-      const id = resolveAgentId({}, {});
-      expect(id).toMatch(/^unknown-agent-/);
-    });
-
-    it("should generate unique fallback IDs", () => {
-      const id1 = resolveAgentId({}, {});
-      const id2 = resolveAgentId({}, {});
-      expect(id1).not.toBe(id2);
-    });
-
-    // adj-6iwin: `.mcp.json` sends `X-Agent-Id: ${ADJUTANT_AGENT_ID:-unknown}`, so a
-    // client launched without ADJUTANT_AGENT_ID sends the LITERAL id "unknown".
-    // That is not a real identity — many distinct clients share it, colliding in
-    // the connections Map. Treat it as absent → unique fallback per client.
-    it("should treat a literal 'unknown' query agentId as absent (unique fallback)", () => {
-      const id = resolveAgentId({ agentId: "unknown" }, {});
-      expect(id).toMatch(/^unknown-agent-/);
-    });
-
-    it("should treat a literal 'unknown' X-Agent-Id header as absent (unique fallback)", () => {
-      const id = resolveAgentId({}, { "x-agent-id": "unknown" });
-      expect(id).toMatch(/^unknown-agent-/);
-    });
-
-    it("should give two clients both sending 'unknown' DISTINCT ids", () => {
-      const id1 = resolveAgentId({}, { "x-agent-id": "unknown" });
-      const id2 = resolveAgentId({}, { "x-agent-id": "unknown" });
-      expect(id1).not.toBe(id2);
     });
   });
 
   describe("createSessionTransport", () => {
     it("should create a transport and connect server to it", async () => {
-      await createSessionTransport("researcher");
+      await createSessionTransport(agent("researcher"));
 
       expect(createdTransports).toHaveLength(1);
       expect(mockConnect).toHaveBeenCalledTimes(1);
     });
 
     it("should configure transport with sessionIdGenerator", async () => {
-      await createSessionTransport("researcher");
+      await createSessionTransport(agent("researcher"));
 
       const { StreamableHTTPServerTransport } = await import(
         "@modelcontextprotocol/sdk/server/streamableHttp.js"
@@ -229,21 +193,21 @@ describe("MCP Server", () => {
     });
 
     it("should configure transport with onsessioninitialized callback", async () => {
-      await createSessionTransport("researcher");
+      await createSessionTransport(agent("researcher"));
 
       const transport = createdTransports[0]!;
       expect(transport._onsessioninitialized).toBeTypeOf("function");
     });
 
     it("should configure transport with onsessionclosed callback", async () => {
-      await createSessionTransport("researcher");
+      await createSessionTransport(agent("researcher"));
 
       const transport = createdTransports[0]!;
       expect(transport._onsessionclosed).toBeTypeOf("function");
     });
 
     it("should return transport and server", async () => {
-      const result = await createSessionTransport("researcher");
+      const result = await createSessionTransport(agent("researcher"));
 
       expect(result.transport).toBeDefined();
       expect(result.server).toBeDefined();
@@ -256,12 +220,7 @@ describe("MCP Server", () => {
     });
 
     it("should track agent after onsessioninitialized fires", async () => {
-      await createSessionTransport("researcher");
-
-      const transport = createdTransports[0]!;
-      // Simulate the SDK calling onsessioninitialized after processing initialize request
-      transport.sessionId = "session-abc";
-      transport._onsessioninitialized!("session-abc");
+      const transport = await connect("researcher", "session-abc");
 
       const agents = getConnectedAgents();
       expect(agents).toHaveLength(1);
@@ -271,11 +230,7 @@ describe("MCP Server", () => {
 
     it("should record connection timestamp", async () => {
       const before = new Date();
-      await createSessionTransport("researcher");
-
-      const transport = createdTransports[0]!;
-      transport.sessionId = "session-abc";
-      transport._onsessioninitialized!("session-abc");
+      const transport = await connect("researcher", "session-abc");
       const after = new Date();
 
       const agents = getConnectedAgents();
@@ -285,11 +240,7 @@ describe("MCP Server", () => {
 
     it("should emit mcp:agent_connected event", async () => {
       const bus = getEventBus();
-      await createSessionTransport("researcher");
-
-      const transport = createdTransports[0]!;
-      transport.sessionId = "session-abc";
-      transport._onsessioninitialized!("session-abc");
+      const transport = await connect("researcher", "session-abc");
 
       expect(bus.emit).toHaveBeenCalledWith(
         "mcp:agent_connected",
@@ -301,13 +252,8 @@ describe("MCP Server", () => {
     });
 
     it("should track multiple agents independently", async () => {
-      await createSessionTransport("researcher");
-      await createSessionTransport("builder");
-
-      createdTransports[0]!.sessionId = "session-1";
-      createdTransports[0]!._onsessioninitialized!("session-1");
-      createdTransports[1]!.sessionId = "session-2";
-      createdTransports[1]!._onsessioninitialized!("session-2");
+      await connect("researcher", "session-1");
+      await connect("builder", "session-2");
 
       const agents = getConnectedAgents();
       expect(agents).toHaveLength(2);
@@ -319,11 +265,7 @@ describe("MCP Server", () => {
 
   describe("session cleanup via onsessionclosed", () => {
     it("should remove agent when onsessionclosed fires", async () => {
-      await createSessionTransport("researcher");
-
-      const transport = createdTransports[0]!;
-      transport.sessionId = "session-abc";
-      transport._onsessioninitialized!("session-abc");
+      const transport = await connect("researcher", "session-abc");
       expect(getConnectedAgents()).toHaveLength(1);
 
       // Simulate DELETE request triggering onsessionclosed
@@ -336,11 +278,7 @@ describe("MCP Server", () => {
       vi.useFakeTimers();
       try {
         const bus = getEventBus();
-        await createSessionTransport("researcher");
-
-        const transport = createdTransports[0]!;
-        transport.sessionId = "session-abc";
-        transport._onsessioninitialized!("session-abc");
+        const transport = await connect("researcher", "session-abc");
         vi.clearAllMocks();
 
         transport._onsessionclosed!("session-abc");
@@ -367,13 +305,8 @@ describe("MCP Server", () => {
     });
 
     it("should only remove the specified session", async () => {
-      await createSessionTransport("researcher");
-      await createSessionTransport("builder");
-
-      createdTransports[0]!.sessionId = "session-1";
-      createdTransports[0]!._onsessioninitialized!("session-1");
-      createdTransports[1]!.sessionId = "session-2";
-      createdTransports[1]!._onsessioninitialized!("session-2");
+      await connect("researcher", "session-1");
+      await connect("builder", "session-2");
 
       createdTransports[0]!._onsessionclosed!("session-1");
 
@@ -383,7 +316,7 @@ describe("MCP Server", () => {
     });
 
     it("should handle onsessionclosed for unknown session gracefully", async () => {
-      await createSessionTransport("researcher");
+      await createSessionTransport(agent("researcher"));
       const transport = createdTransports[0]!;
       expect(() => { transport._onsessionclosed!("nonexistent"); }).not.toThrow();
     });
@@ -391,10 +324,7 @@ describe("MCP Server", () => {
 
   describe("disconnectAgent (manual)", () => {
     it("should remove agent from connections", async () => {
-      await createSessionTransport("researcher");
-      const transport = createdTransports[0]!;
-      transport.sessionId = "session-abc";
-      transport._onsessioninitialized!("session-abc");
+      const transport = await connect("researcher", "session-abc");
 
       disconnectAgent("session-abc");
       expect(getConnectedAgents()).toHaveLength(0);
@@ -404,10 +334,7 @@ describe("MCP Server", () => {
       vi.useFakeTimers();
       try {
         const bus = getEventBus();
-        await createSessionTransport("researcher");
-        const transport = createdTransports[0]!;
-        transport.sessionId = "session-abc";
-        transport._onsessioninitialized!("session-abc");
+        const transport = await connect("researcher", "session-abc");
         vi.clearAllMocks();
 
         disconnectAgent("session-abc");
@@ -438,10 +365,7 @@ describe("MCP Server", () => {
 
   describe("getAgentBySession", () => {
     it("should return agentId for known session", async () => {
-      await createSessionTransport("researcher");
-      const transport = createdTransports[0]!;
-      transport.sessionId = "session-abc";
-      transport._onsessioninitialized!("session-abc");
+      const transport = await connect("researcher", "session-abc");
 
       expect(getAgentBySession("session-abc")).toBe("researcher");
     });
@@ -453,10 +377,7 @@ describe("MCP Server", () => {
 
   describe("getTransportBySession", () => {
     it("should return transport for known session", async () => {
-      await createSessionTransport("researcher");
-      const transport = createdTransports[0]!;
-      transport.sessionId = "session-abc";
-      transport._onsessioninitialized!("session-abc");
+      const transport = await connect("researcher", "session-abc");
 
       expect(getTransportBySession("session-abc")).toBe(transport);
     });
@@ -468,16 +389,13 @@ describe("MCP Server", () => {
 
   describe("transport onclose cleanup", () => {
     it("should set onclose handler on transport", async () => {
-      await createSessionTransport("researcher");
+      await createSessionTransport(agent("researcher"));
       const transport = createdTransports[0]!;
       expect(transport.onclose).toBeTypeOf("function");
     });
 
     it("should disconnect agent when transport onclose fires", async () => {
-      await createSessionTransport("researcher");
-      const transport = createdTransports[0]!;
-      transport.sessionId = "session-abc";
-      transport._onsessioninitialized!("session-abc");
+      const transport = await connect("researcher", "session-abc");
 
       expect(getConnectedAgents()).toHaveLength(1);
       transport.onclose!();
@@ -485,79 +403,16 @@ describe("MCP Server", () => {
     });
 
     it("should not throw if onclose fires after manual disconnect", async () => {
-      await createSessionTransport("researcher");
-      const transport = createdTransports[0]!;
-      transport.sessionId = "session-abc";
-      transport._onsessioninitialized!("session-abc");
+      const transport = await connect("researcher", "session-abc");
 
       disconnectAgent("session-abc");
       expect(() => { transport.onclose!(); }).not.toThrow();
     });
   });
 
-  describe("resolveProjectContext", () => {
-    const cwdProject = {
-      id: "adjutant",
-      name: "Adjutant",
-      path: "/Users/test/code/adjutant",
-      status: "active" as const,
-    };
-
-    beforeEach(() => {
-      mockListProjects.mockReturnValue({ success: true, data: [cwdProject] });
-      mockGetProject.mockReturnValue({ success: true, data: cwdProject });
-    });
-
-    it("should resolve from explicit X-Project-Id header", () => {
-      const ctx = resolveProjectContext({}, { "x-project-id": "adjutant" });
-      expect(ctx).toBeDefined();
-      expect(ctx!.projectId).toBe("adjutant");
-    });
-
-    it("should resolve from X-Project-Root header", () => {
-      const ctx = resolveProjectContext({}, { "x-project-root": "/Users/test/code/adjutant" });
-      expect(ctx).toBeDefined();
-      expect(ctx!.projectId).toBe("adjutant");
-    });
-
-    it("should return undefined when X-Project-Root is empty string and no CWD fallback available", () => {
-      mockListProjects.mockReturnValue({ success: true, data: [] });
-      const ctx = resolveProjectContext({}, { "x-project-root": "" });
-      expect(ctx).toBeUndefined();
-    });
-
-    it("should fall back to CWD project when X-Project-Root is empty string", () => {
-      // Mock CWD to match the registered project path
-      const cwdProject = { id: "cwd-proj", name: "CWD Project", path: process.cwd(), status: "active" as const };
-      mockListProjects.mockReturnValue({ success: true, data: [cwdProject] });
-
-      const ctx = resolveProjectContext({}, { "x-project-root": "" });
-      expect(ctx).toBeDefined();
-      expect(ctx!.projectId).toBe("cwd-proj");
-    });
-
-    it("should fall back to CWD project when no headers provided", () => {
-      const cwdProject = { id: "cwd-proj", name: "CWD Project", path: process.cwd(), status: "active" as const };
-      mockListProjects.mockReturnValue({ success: true, data: [cwdProject] });
-
-      const ctx = resolveProjectContext({}, {});
-      expect(ctx).toBeDefined();
-      expect(ctx!.projectId).toBe("cwd-proj");
-    });
-
-    it("should prefer X-Project-Id over CWD fallback", () => {
-      const otherProject = { id: "other", name: "Other", path: "/other", status: "active" as const };
-      mockGetProject.mockReturnValue({ success: true, data: otherProject });
-
-      const ctx = resolveProjectContext({}, { "x-project-id": "other" });
-      expect(ctx).toBeDefined();
-      expect(ctx!.projectId).toBe("other");
-    });
-  });
-
   describe("recoverSession", () => {
     it("should set _initialized on inner WebStandard transport", async () => {
-      const result = await recoverSession("stale-session", "researcher");
+      const result = await recoverSession(agent("researcher", "stale-session"));
 
       expect(result).toBeDefined();
       const transport = createdTransports[0]!;
@@ -565,14 +420,14 @@ describe("MCP Server", () => {
     });
 
     it("should set sessionId on inner WebStandard transport", async () => {
-      await recoverSession("stale-session", "researcher");
+      await recoverSession(agent("researcher", "stale-session"));
 
       const transport = createdTransports[0]!;
       expect(transport._webStandardTransport.sessionId).toBe("stale-session");
     });
 
     it("should register connection in connections map", async () => {
-      await recoverSession("stale-session", "researcher");
+      await recoverSession(agent("researcher", "stale-session"));
 
       expect(getAgentBySession("stale-session")).toBe("researcher");
       expect(getConnectedAgents()).toHaveLength(1);
@@ -580,7 +435,7 @@ describe("MCP Server", () => {
 
     it("should emit mcp:agent_connected event", async () => {
       const bus = getEventBus();
-      await recoverSession("stale-session", "researcher");
+      await recoverSession(agent("researcher", "stale-session"));
 
       expect(bus.emit).toHaveBeenCalledWith(
         "mcp:agent_connected",
@@ -592,7 +447,7 @@ describe("MCP Server", () => {
     });
 
     it("should return the transport on success", async () => {
-      const result = await recoverSession("stale-session", "researcher");
+      const result = await recoverSession(agent("researcher", "stale-session"));
 
       expect(result).toBeDefined();
       expect(result).toBe(createdTransports[0]);
@@ -602,13 +457,13 @@ describe("MCP Server", () => {
       // Make McpServer.connect throw
       mockConnect.mockRejectedValueOnce(new Error("connect failed"));
 
-      const result = await recoverSession("stale-session", "researcher");
+      const result = await recoverSession(agent("researcher", "stale-session"));
 
       expect(result).toBeUndefined();
     });
 
-    it("should pass reuseSessionId to createSessionTransport", async () => {
-      await recoverSession("reuse-me", "researcher");
+    it("should keep the session id the client already has", async () => {
+      await recoverSession(agent("researcher", "reuse-me"));
 
       const { StreamableHTTPServerTransport } = await import(
         "@modelcontextprotocol/sdk/server/streamableHttp.js"
@@ -627,14 +482,6 @@ describe("MCP Server", () => {
   // entry lingers forever with its ~37K-closure Ajv validator graph. Fix: when a
   // new session initializes for an agentId, evict that agent's prior session(s).
   describe("session supersession — connections leak prevention (adj-6iwin)", () => {
-    async function connect(agentId: string, sessionId: string) {
-      await createSessionTransport(agentId);
-      const t = createdTransports[createdTransports.length - 1]!;
-      t.sessionId = sessionId;
-      t._onsessioninitialized!(sessionId);
-      return t;
-    }
-
     it("should evict a prior session when the same agent reconnects with a new session", async () => {
       await connect("researcher", "session-1");
       expect(getConnectedAgents()).toHaveLength(1);
@@ -697,27 +544,13 @@ describe("MCP Server", () => {
       }
     });
 
-    // Regression: supersession must NOT collapse non-unique placeholder ids.
-    // A literal "unknown" agentId (or a generated unknown-agent-* fallback) can
-    // belong to many distinct clients; superseding by it makes them evict each
-    // other in a reconnect war (observed live: ~180 supersedes/min, all
-    // agentId='unknown'). Placeholders must coexist; the reaper reclaims them.
-    it("should NOT evict other sessions sharing the placeholder 'unknown' id", async () => {
-      await connect("unknown", "u1");
-      await connect("unknown", "u2");
-      await connect("unknown", "u3");
+    // Regression: sessions without a name of their own once shared one, and pushed each other
+    // out over and over (observed live: ~180 times a minute). Made-up names can match too.
+    it("should NOT evict an anonymous session when another one happens to have its name", async () => {
+      await connectAnonymously("bloomfolio-7f3a", "a1");
+      await connectAnonymously("bloomfolio-7f3a", "a2");
 
-      const ids = getConnectedAgents().map((a) => a.sessionId).sort();
-      expect(ids).toEqual(["u1", "u2", "u3"]);
-    });
-
-    it("should NOT evict other sessions sharing an 'unknown-agent-*' fallback id", async () => {
-      await connect("unknown-agent-aaaa", "a1");
-      await connect("unknown-agent-bbbb", "b1");
-      await connect("unknown-agent-cccc", "c1");
-
-      // Different generated fallbacks are distinct clients — none evicts another.
-      expect(getConnectedAgents()).toHaveLength(3);
+      expect(getConnectedAgents().map((a) => a.sessionId)).toEqual(["a1", "a2"]);
     });
 
     // Regression: a client that returns with the session it had is alive, and so may be
@@ -728,7 +561,7 @@ describe("MCP Server", () => {
       await connect("researcher", "window-2");
       mockClose.mockClear();
 
-      await recoverSession("window-1", "researcher");
+      await recoverSession(agent("researcher", "window-1"));
 
       expect(getConnectedAgents().map((a) => a.sessionId).sort()).toEqual(["window-1", "window-2"]);
       expect(mockClose).not.toHaveBeenCalled();
@@ -737,7 +570,7 @@ describe("MCP Server", () => {
     it("should still clean up every older session when an agent connects afresh", async () => {
       await connect("researcher", "window-1");
       await connect("researcher", "window-2");
-      await recoverSession("window-1", "researcher");
+      await recoverSession(agent("researcher", "window-1"));
 
       await connect("researcher", "window-3");
 
@@ -747,8 +580,8 @@ describe("MCP Server", () => {
 
   describe("status of an agent with two sessions", () => {
     beforeEach(async () => {
-      await recoverSession("window-1", "researcher");
-      await recoverSession("window-2", "researcher");
+      await recoverSession(agent("researcher", "window-1"));
+      await recoverSession(agent("researcher", "window-2"));
       resetAgentStatuses();
       getAgentStatuses().set("researcher", {
         agentId: "researcher",
@@ -787,17 +620,9 @@ describe("MCP Server", () => {
     });
   });
 
-  // adj-6iwin backstop: idle/vanished sessions (anonymous unknown-agent-* clients
-  // and agents that drop without a clean DELETE) are reclaimed by the reaper.
+  // adj-6iwin backstop: idle/vanished sessions (anonymous ones, and
+  // agents that drop without a clean DELETE) are reclaimed by the reaper.
   describe("idle session reaper (adj-6iwin backstop)", () => {
-    async function connect(agentId: string, sessionId: string) {
-      await createSessionTransport(agentId);
-      const t = createdTransports[createdTransports.length - 1]!;
-      t.sessionId = sessionId;
-      t._onsessioninitialized!(sessionId);
-      return t;
-    }
-
     it("should reap a session idle beyond the timeout", async () => {
       await connect("ghost", "g1");
       // 10s of simulated idle against a 1s timeout → reaped.
@@ -863,14 +688,6 @@ describe("MCP Server", () => {
   // cancels the pending event entirely. mcp:agent_connected stays immediate.
   // ==========================================================================
   describe("agent_disconnected debounce (adj-vnl3r)", () => {
-    async function connect(agentId: string, sessionId: string) {
-      await createSessionTransport(agentId);
-      const t = createdTransports[createdTransports.length - 1]!;
-      t.sessionId = sessionId;
-      t._onsessioninitialized!(sessionId);
-      return t;
-    }
-
     it("should suppress agent_disconnected entirely when the agent reconnects within the window", async () => {
       vi.useFakeTimers();
       try {
@@ -968,26 +785,18 @@ describe("MCP Server", () => {
       }
     });
 
-    it("should not emit at fire time if the agent has a live connection (belt and braces)", async () => {
+    it("should not emit when the agent still has another session", async () => {
       vi.useFakeTimers();
       try {
         const bus = getEventBus();
-        // Two concurrent sessions for one agent id can exist transiently for
-        // placeholder ids; the fire-time liveness re-check must keep a live
-        // agent from being reported dead even if cancel-on-connect was missed.
-        await connect("unknown-agent-x1", "ux1");
+        await recoverSession(agent("researcher", "window-1"));
+        await recoverSession(agent("researcher", "window-2"));
         vi.clearAllMocks();
 
-        // Schedule a disconnect for a session, then hand-register a live one
-        // via the normal connect path before the timer fires.
-        disconnectAgent("ux1");
-        await connect("unknown-agent-x1", "ux2");
+        disconnectAgent("window-1");
         vi.advanceTimersByTime(DISCONNECT_DEBOUNCE_MS * 2);
 
-        expect(bus.emit).not.toHaveBeenCalledWith(
-          "mcp:agent_disconnected",
-          expect.anything(),
-        );
+        expect(bus.emit).not.toHaveBeenCalled();
       } finally {
         vi.useRealTimers();
       }
@@ -1011,6 +820,37 @@ describe("MCP Server", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  // Regression: when the user closed a session of their own, the coordinator was woken to
+  // look into the death of an agent (observed live: 250 times a day).
+  describe("anonymous sessions", () => {
+    it("should be tracked without being announced when they come and go", async () => {
+      vi.useFakeTimers();
+      try {
+        const bus = getEventBus();
+        await connectAnonymously("bloomfolio-7f3a", "a1");
+        expect(getAgentBySession("a1")).toBe("bloomfolio-7f3a");
+
+        await recoverSession({ ...agent("bloomfolio-7f3a", "a1"), anonymous: true });
+        disconnectAgent("a1");
+        vi.advanceTimersByTime(DISCONNECT_DEBOUNCE_MS * 2);
+
+        expect(getConnectedAgents()).toEqual([]);
+        expect(bus.emit).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("should be told apart from agents", async () => {
+      await connectAnonymously("bloomfolio-7f3a", "a1");
+      await connect("raynor", "r1");
+
+      expect(isAnonymousSession("a1")).toBe(true);
+      expect(isAnonymousSession("r1")).toBe(false);
+      expect(isAnonymousSession("gone")).toBe(false);
     });
   });
 });

@@ -51,6 +51,7 @@ import {
   setProjectStyleGuide,
 } from "../../src/services/projects-service.js";
 import type { Project } from "../../src/services/projects-service.js";
+import { resolveWorkspaceRoot } from "../../src/services/workspace.js";
 
 function createTestDb(): Database.Database {
   const db = new Database(":memory:");
@@ -135,7 +136,7 @@ describe("projects-service", () => {
     it("should auto-seed on empty store via discoverLocalProjects", () => {
       // Table is empty, so listProjects calls discoverLocalProjects
       // Mock: project root exists and has .git
-      const projectRoot = resolve(process.env["ADJUTANT_PROJECT_ROOT"] ?? process.cwd());
+      const projectRoot = resolveWorkspaceRoot();
       vi.mocked(existsSync).mockImplementation((p: unknown) => {
         const ps = String(p);
         if (ps === projectRoot) return true;
@@ -428,7 +429,7 @@ describe("projects-service", () => {
   // ===========================================================================
 
   describe("discoverLocalProjects", () => {
-    const PROJECT_ROOT = resolve(process.env["ADJUTANT_PROJECT_ROOT"] ?? process.cwd());
+    const PROJECT_ROOT = resolveWorkspaceRoot();
 
     function mockDiscoverFs(dirs: Record<string, { hasGit?: boolean; children?: string[] }>) {
       vi.mocked(existsSync).mockImplementation((p: unknown) => {

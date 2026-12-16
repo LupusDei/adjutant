@@ -265,11 +265,6 @@ describe("Query MCP Tools", () => {
           createdAt: new Date().toISOString(),
         }),
       );
-      (mockStore.getUnreadCounts as ReturnType<typeof vi.fn>).mockReturnValue([
-        { agentId: "researcher", count: 3 },
-        { agentId: "builder", count: 1 },
-      ]);
-
       const result = await invokeTool("get_project_state", {}, { sessionId: "sess-1" });
 
       expect(mockGetProjectContextBySession).toHaveBeenCalledWith("sess-1");
@@ -278,10 +273,6 @@ describe("Query MCP Tools", () => {
         openTasks: { todo: 2, inProgress: 1 },
         connectedAgents: 2,
         recentMessages: 5,
-        unreadCounts: [
-          { agentId: "researcher", count: 3 },
-          { agentId: "builder", count: 1 },
-        ],
       });
     });
 

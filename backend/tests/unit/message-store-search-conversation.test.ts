@@ -8,7 +8,7 @@
  * term and involve the same agent/user pair.
  *
  * Row shapes are exercised against the real `messages` + `messages_fts` schema
- * via runMigrations, not hand-crafted from TS types (Constitution Rule 1).
+ * via runMigrations, not hand-crafted from TS types.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";

@@ -7,7 +7,7 @@
  *     Authorization: Bearer <RUNWAYML_API_SECRET>, X-Runway-Version: 2024-11-06
  *   -> { transcript:[{role:"user"|"assistant", content}], status, startedAt, endedAt, ... }
  * map each turn's role to a {@link TranscriptSpeaker} (user→commander, assistant→avatar) and
- * feed it through the EXISTING {@link BridgeTranscriptPersister} (Rules 4 + 9 — no new store),
+ * feed it through the EXISTING {@link BridgeTranscriptPersister} (no new store),
  * oldest→newest. This replaces the dead lk.transcription listener path (Runway GWM-1 publishes
  * zero transcription streams — verified live).
  *

@@ -11,6 +11,7 @@ import { getAgentBySession, getProjectContextBySession, resolveToolProjectContex
 import type { ProposalStore } from "../proposal-store.js";
 import { getProject, getProjectStyleGuide } from "../projects-service.js";
 import { logInfo } from "../../utils/index.js";
+import { noProject } from "./no-project.js";
 
 /**
  * Project ID format regex: accepts both full UUIDs (8-4-4-4-12 hex with dashes)
@@ -93,7 +94,7 @@ function validateProjectAccess(
   }
   const projectContext = resolveToolProjectContext(explicitProjectId, extra.sessionId);
   if (!projectContext) {
-    return { error: "No project context — cannot access proposals across projects" };
+    return { error: noProject(explicitProjectId) };
   }
   // Allow access to unscoped legacy proposals (empty/null project field)
   if (!proposal.project) {
@@ -114,16 +115,16 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "create_proposal",
+    "Suggest an improvement that the user can accept or turn down in Adjutant. It belongs to the project of this session unless you pass a projectId.",
     {
       title: z.string().describe("Concise proposal title"),
       description: z.string().describe("Deep description of the improvement: what, why, and how"),
       type: z.enum(["product", "engineering"]).describe("Proposal type: 'product' for UX/product improvements, 'engineering' for refactoring/architecture"),
-      project: z.string().describe("Project this proposal is for (e.g., 'adjutant')"),
       projectId: z.string().optional().describe("Project UUID for cross-project operations (defaults to session project)"),
       html: z.string().max(MAX_HTML_CHARS, `html must be at most ${MAX_HTML_CHARS} characters (256 KiB)`).optional().describe(HTML_AUTHORING_CONTRACT),
       public: z.boolean().optional().describe("When true, immediately publish the proposal and return a no-API-key public URL (publicUrl) anyone can open — no API key required. Defaults to private."),
     },
-    async ({ title, description, type, project: _clientProject, projectId, html, public: makePublic }, extra) => {
+    async ({ title, description, type, projectId, html, public: makePublic }, extra) => {
       const agentId = extra.sessionId ? getAgentBySession(extra.sessionId) : undefined;
       if (!agentId) {
         return {
@@ -131,11 +132,10 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
         };
       }
 
-      // Server-side project resolution — ignore client-supplied project
       const projectContext = resolveToolProjectContext(projectId, extra.sessionId);
       if (!projectContext) {
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ error: "No project context — cannot create proposal" }) }],
+          content: [{ type: "text" as const, text: JSON.stringify({ error: noProject(projectId) }) }],
         };
       }
 
@@ -203,6 +203,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "get_proposal",
+    "Get a proposal with its full text.",
     {
       id: z.string().describe("Proposal UUID to fetch"),
       projectId: z.string().optional().describe("Project UUID for cross-project operations (defaults to session project)"),
@@ -234,13 +235,13 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "get_project_style",
+    "Get the brand colors to use in a project's proposal pages, or null when it has none.",
     {
       // Authoring note surfaced at the tool: read the project's brand color(s) and honor them
       // in the proposal html (accent borders/headings/links) so shared pages look on-brand.
       // Enforcement is authoring-only — the server does NOT inject these tokens.
       projectId: z.string().optional().describe(
-        "Project UUID to read the style guide for (defaults to the session's project). " +
-        "Supports cross-project reads (adj-146).",
+        "Project id. Defaults to the project of this session.",
       ),
     },
     async ({ projectId }, extra) => {
@@ -248,7 +249,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
       const projectContext = resolveToolProjectContext(projectId, extra.sessionId);
       if (!projectContext) {
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ error: "No project context — cannot read project style guide" }) }],
+          content: [{ type: "text" as const, text: JSON.stringify({ error: noProject(projectId) }) }],
         };
       }
 
@@ -278,6 +279,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "discuss_proposal",
+    "Get a proposal in order to review it with the user: the same as get_proposal plus a note on what to look at.",
     {
       id: z.string().describe("Proposal UUID to discuss"),
     },
@@ -314,6 +316,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "comment_on_proposal",
+    "Add a comment to a proposal. The user sees it there together with the other comments.",
     {
       id: z.string().describe("Proposal UUID to comment on"),
       body: z.string().min(1).describe("Comment text"),
@@ -363,6 +366,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "list_proposal_comments",
+    "List the comments on a proposal, oldest first.",
     {
       id: z.string().describe("Proposal UUID to list comments for"),
     },
@@ -397,6 +401,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "revise_proposal",
+    "Change the title, description, type or page of a proposal. The previous version is kept, and your changelog tells the user what changed and why.",
     {
       id: z.string().describe("Proposal UUID to revise"),
       title: z.string().min(1).optional().describe("New title (optional — omit to keep current)"),
@@ -509,6 +514,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "list_revisions",
+    "List the earlier versions of a proposal, oldest first, with what changed each time.",
     {
       id: z.string().describe("Proposal UUID to list revisions for"),
     },
@@ -543,6 +549,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "publish_proposal",
+    "Give a proposal a public link that anyone can open without signing in. Only do this when the user wants to share it.",
     {
       // Authoring note surfaced here so it is read at the publish step too: the page served
       // at the returned URL is composed from the proposal's html (or its markdown description
@@ -597,6 +604,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "unpublish_proposal",
+    "Turn off a proposal's public link. Publishing it again brings the same link back.",
     {
       id: z.string().describe("Proposal UUID to unpublish (revoke the public share link)"),
       projectId: z.string().optional().describe("Project UUID for cross-project operations (defaults to session project)"),
@@ -644,6 +652,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
   // ---------------------------------------------------------------------------
   server.tool(
     "list_proposals",
+    "List proposals, newest first, with the start of each description. Covers the project of this session unless you pass another one.",
     {
       status: z.enum(["pending", "accepted", "dismissed", "completed"]).optional().describe("Filter by status"),
       type: z.enum(["product", "engineering"]).optional().describe("Filter by type"),

@@ -26,6 +26,7 @@ import type { EventStore } from "../event-store.js";
 import type { CronScheduleStore } from "../adjutant/cron-schedule-store.js";
 import { computeNextFireAt } from "../adjutant/cron-schedule-store.js";
 import { cronToIntervalMs } from "../adjutant/adjutant-core.js";
+import { resolveWorkspaceRoot } from "../workspace.js";
 
 // ============================================================================
 // Constants
@@ -203,7 +204,7 @@ export function registerCoordinationTools(
       }
 
       const name = agentName ?? generateAgentName();
-      const resolvedProjectPath = projectPath ?? process.env["ADJUTANT_PROJECT_ROOT"] ?? process.cwd();
+      const resolvedProjectPath = projectPath ?? resolveWorkspaceRoot();
 
       // Living Personas (adj-158.3.2): Check if the callsign has a linked persona.
       // If yes, write agent file with persona prompt and pass --agent flag.

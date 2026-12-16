@@ -8,8 +8,6 @@
  *   GET  /api/questions                — list questions with optional filters
  *   POST /api/questions/:id/answer     — answer a question
  *   POST /api/questions/:id/dismiss    — dismiss a question
- *
- * Architecture: route → service → store (per .claude/rules/04-architecture.md).
  */
 
 import { Router } from "express";

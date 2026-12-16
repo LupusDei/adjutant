@@ -292,7 +292,7 @@ export function createQuestionService({
           .trim();
         notifyAgentSession?.(
           existing.agentId,
-          `[ANSWER from the General] Your question "${truncate(existing.body)}" was answered: ${answerSummary}`,
+          `[ANSWER from the user] Your question "${truncate(existing.body)}" was answered: ${answerSummary}`,
         );
       } catch (err) {
         logWarn("question-service: failed to notify agent session of answer", {

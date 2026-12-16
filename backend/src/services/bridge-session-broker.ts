@@ -14,7 +14,7 @@
  *   shouldDisconnectIdle() / meterSession() / recordSessionEnd()
  *                       idle auto-disconnect hook + live meter + end-of-session accounting
  *
- * Security (Constitution Rule 4): the Runway API secret lives inside the client and is NEVER
+ * Security: the Runway API secret lives inside the client and is NEVER
  * part of the creds returned — only `sessionKey` (the short-lived WebRTC cred) flows outward.
  *
  * Cost accounting: Runway charges the upfront credits the moment a session is created, so the

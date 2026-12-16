@@ -29,6 +29,7 @@ import {
   type Task,
 } from "../../types/tasks.js";
 import { logInfo } from "../../utils/index.js";
+import { noProject } from "./no-project.js";
 
 // ============================================================================
 // Results
@@ -85,8 +86,6 @@ const NO_PARENT = "none";
 const DEFAULT_LIST_LIMIT = 50;
 
 const NO_IDENTITY = "Unknown session — cannot resolve agent identity";
-const NO_PROJECT =
-  "No project context for this session. Pass an explicit projectId (see list_agents / get_project_state).";
 
 interface Extra {
   sessionId?: string | undefined;
@@ -129,7 +128,7 @@ export function registerTaskTools(server: McpServer, taskService: TaskService): 
       const agentId = callerId(extra);
       if (!agentId) return fail(NO_IDENTITY);
       const project = resolveToolProjectContext(projectId, extra.sessionId);
-      if (!project) return fail(NO_PROJECT);
+      if (!project) return fail(noProject(projectId));
 
       try {
         const task = taskService.createTask(
@@ -236,7 +235,7 @@ export function registerTaskTools(server: McpServer, taskService: TaskService): 
     },
     async ({ status, assignee, parentId, search, limit, projectId, allProjects }, extra) => {
       const project = allProjects ? undefined : resolveToolProjectContext(projectId, extra.sessionId);
-      if (!allProjects && !project) return fail(NO_PROJECT);
+      if (!allProjects && !project) return fail(noProject(projectId));
 
       let assigneeFilter = assignee?.trim();
       if (assigneeFilter?.toLowerCase() === ME) {

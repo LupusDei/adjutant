@@ -86,6 +86,7 @@ import { registerMemoryTools } from "./services/mcp-tools/memory.js";
 import { registerCoordinationTools } from "./services/mcp-tools/coordination.js";
 import { registerPersonaTools } from "./services/mcp-tools/personas.js";
 import { createMemoryRouter } from "./routes/memory.js";
+import { resolveWorkspaceRoot } from "./services/workspace.js";
 import { CronScheduleStore } from "./services/adjutant/cron-schedule-store.js";
 
 const app = express();
@@ -270,7 +271,7 @@ const bridgeSessionCollector = createBridgeSessionCollector({ memoryStore });
 // adj-202.6.6 — make the Bridge a PERSISTENT CHAT with default history: on session end the
 // session's transcript is fetched from Runway's conversations REST API and each turn (the
 // Commander's speech + the avatar's responses) is persisted into the SAME user↔adjutant DM the
-// Commander already has, via the REAL conversation + message stores (Rules 4 + 9 — no new store).
+// Commander already has, via the REAL conversation + message stores (no new store).
 // wsBroadcast fans each turn out live so the dashboard/iOS Chat update once the transcript lands.
 // (Runway GWM-1 publishes no lk.transcription streams — verified live — so the REST fetch is the
 // proven path; the transport-layer listener has been retired.)
@@ -321,20 +322,20 @@ const bridgeRpcManager = createBridgeRpcManager({
       deliveredToSessions: result.deliveredToSessions,
     };
   },
-  // adj-202.4.2/.3/.4 — more safe-write command tools, each reusing the REAL service
-  // (Rules 4+9): nudge → session bridge, answer_question → question-service, create_task
+  // adj-202.4.2/.3/.4 — more safe-write command tools, each reusing the REAL service:
+  // nudge → session bridge, answer_question → question-service, create_task
   // → task-service. Reversible → no confirm gate; attributed to the coordinator; logged.
   nudgeAgent: async (input) =>
     nudgeAgentViaBridge({ agentId: await resolveBridgeAgent(input.agentId), message: input.message }),
   answerQuestion: (input) => answerQuestionViaBridge(questionService, input),
   createTask: async (input) => createTaskViaBridge(taskService, input),
-  // adj-202.4.5 — spawn_worker: HEAVY, so it reuses the REAL spawn service (Rules 4+9)
+  // adj-202.4.5 — spawn_worker: HEAVY, so it reuses the REAL spawn service
   // behind a read-back/confirm gate (no spawn unless confirm:true). decommission/destroy
   // intentionally stay OUT of the avatar's toolset.
   spawnWorker: (input) => spawnWorkerViaBridge(input),
   // adj-202.6.1 — the avatar LEARNS from the Commander: persist stated preferences/decisions,
   // reinforce reaffirmed memories, and capture corrections — all through the SAME adjutant
-  // MemoryStore the MCP tools use (Rules 4+9). Reversible → no confirm gate; logged.
+  // MemoryStore the MCP tools use. Reversible → no confirm gate; logged.
   storeMemory: async (input) => storeMemoryViaBridge(memoryStore, input),
   reinforceMemory: async (input) => reinforceMemoryViaBridge(memoryStore, input),
   recordCorrection: async (input) => recordCorrectionViaBridge(memoryStore, input),
@@ -517,11 +518,9 @@ app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-// Eagerly register the CWD (or ADJUTANT_PROJECT_ROOT) as a project on startup.
-// This ensures the current directory is always registered and active, even when
-// the projects table already has entries from a previous session in a different directory.
+// Register the workspace as a project, also when the projects table already has
+// entries from a previous start in a different folder.
 discoverLocalProjects();
-logInfo("CWD project auto-registered on startup");
 
 // Bind IPv4 explicitly (adj-plck0). Without a host Node binds the dual-stack
 // wildcard, so the backend also answers on ::1 — and connections arriving over
@@ -534,6 +533,9 @@ const BIND_HOST = process.env["ADJUTANT_BIND_HOST"] ?? "0.0.0.0";
 // listen(port, host, cb) requires a numeric port (the port-only overload
 // accepted the raw string), so normalize what PORT may hold from the env.
 const PORT_NUMBER = typeof PORT === "number" ? PORT : Number.parseInt(PORT, 10);
+
+// The coordinator is an agent that the server starts and keeps running by itself.
+const COORDINATOR_ENABLED = process.env["ADJUTANT_COORDINATOR"] !== "off";
 
 const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
   logInfo("backend server listening", { port: PORT_NUMBER, host: BIND_HOST });
@@ -572,7 +574,7 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
   // NOTE: adjutantState and stimulusEngine must be created BEFORE
   // spawnAdjutant() so the tool registrar is ready when agents connect.
   // (adj-083 Bug 1: MCP tool registration race condition)
-  const projectRoot = process.env["ADJUTANT_PROJECT_ROOT"] || process.cwd();
+  const projectRoot = resolveWorkspaceRoot();
   const adjutantState = createAdjutantState(messageDb);
 
   // On server restart, no agents are connected — mark all as disconnected.
@@ -585,7 +587,7 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
   const behaviorRegistry = new BehaviorRegistry();
 
   behaviorRegistry.register(agentLifecycleBehavior);
-  behaviorRegistry.register(createHealthMonitorBehavior(projectRoot));
+  if (COORDINATOR_ENABLED) behaviorRegistry.register(createHealthMonitorBehavior(projectRoot));
   // adj-y2vq PART B: detect + auto-recover mid-session soft-stalls.
   const tmuxForStall = (args: string[]): Promise<string> =>
     new Promise((resolve) => {
@@ -662,7 +664,7 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
   initMcpServer();
 
   // adj-6iwin: reap idle/vanished MCP sessions so leaked per-connection McpServers
-  // (anonymous unknown-agent-* clients + agents that drop without a clean DELETE)
+  // (anonymous ones + agents that drop without a clean DELETE)
   // can't accumulate in the connections Map.
   startMcpSessionReaper();
 
@@ -698,7 +700,7 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
 
   bridge
     .init()
-    .then(() => spawnAdjutant(projectRoot))
+    .then(() => (COORDINATOR_ENABLED ? spawnAdjutant(projectRoot) : undefined))
     .catch((err) => {
       logInfo("session bridge init failed (non-fatal)", { error: String(err) });
     });

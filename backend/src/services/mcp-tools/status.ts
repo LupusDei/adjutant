@@ -8,7 +8,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { wsBroadcast } from "../ws-server.js";
-import { getAgentBySession, getProjectContextBySession } from "../mcp-server.js";
+import { getAgentBySession, getProjectContextBySession, isAnonymousSession } from "../mcp-server.js";
 import { getSessionBridge } from "../session-bridge.js";
 import type { SessionStatus } from "../session-registry.js";
 import { isAPNsConfigured, sendNotificationToAll } from "../apns-service.js";
@@ -65,25 +65,9 @@ export function setAgentStatusStore(store: AgentStatusStore | null): void {
   persistentStore = store;
 }
 
-/**
- * Placeholder identities minted for MCP clients that connect without a usable
- * `X-Agent-Id` (`resolveAgentId` in mcp-server.ts). They are sessions, not
- * agents, and must never earn a permanent record.
- */
-function isPlaceholderAgentId(agentId: string): boolean {
-  return agentId === "unknown" || agentId.startsWith("unknown-agent-");
-}
-
 /** Mirror a status transition into the persistent snapshot (best-effort). */
 function persistStatus(s: AgentStatus): void {
-  if (!persistentStore) return;
-  // adj-xugvt: never persist a placeholder identity. Nothing removes
-  // agent_status rows (clearAgentStatus deliberately drops only the in-memory
-  // entry) and every boot re-hydrates them, so one row per identity-less
-  // connect accumulates forever in the map a coordinator's census reads. The
-  // live session is still tracked in memory; only the permanent record is refused.
-  if (isPlaceholderAgentId(s.agentId)) return;
-  persistentStore.upsert({
+  persistentStore?.upsert({
     agentId: s.agentId,
     status: s.status,
     currentTask: s.task,
@@ -234,7 +218,9 @@ export function registerStatusTools(server: McpServer, store: MessageStore, even
       agentStatuses.set(agentId, snapshot);
       // adj-pyhm4: write-through to the persistent snapshot so this survives a
       // backend restart. Single mutation point — do NOT scatter this elsewhere.
-      persistStatus(snapshot);
+      // Not for anonymous sessions: nothing ever removes a row, and every one of
+      // them would leave its own behind.
+      if (!extra.sessionId || !isAnonymousSession(extra.sessionId)) persistStatus(snapshot);
 
       // Sync to SessionBridge so /api/agents reflects this change
       syncToSessionBridge(agentId, status);
