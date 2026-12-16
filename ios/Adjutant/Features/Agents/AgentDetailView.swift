@@ -2,10 +2,9 @@ import SwiftUI
 import AdjutantKit
 
 /// The page of an agent: what it does, its persona and its tasks. From here, you can write to
-/// the agent, give it a task, or end it if it runs in a terminal on the server's computer.
+/// the agent or give it a task.
 struct AgentDetailView: View {
     @Environment(\.crtTheme) private var theme
-    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var coordinator: AppCoordinator
     @StateObject private var viewModel: AgentDetailViewModel
     @StateObject private var tasksViewModel: TasksViewModel
@@ -58,19 +57,6 @@ struct AgentDetailView: View {
             if tab == .persona, viewModel.persona == nil, !viewModel.isLoadingPersona {
                 Task { await viewModel.loadPersona() }
             }
-        }
-        .onChange(of: viewModel.didTerminate) { _, didTerminate in
-            if didTerminate {
-                dismiss()
-            }
-        }
-        .alert("TERMINATE \(viewModel.member.name.uppercased())?", isPresented: $viewModel.showTerminateConfirmation) {
-            Button("CANCEL", role: .cancel) { }
-            Button("TERMINATE", role: .destructive) {
-                Task { await viewModel.terminateAgent() }
-            }
-        } message: {
-            Text("This action cannot be undone. The agent session will be killed.")
         }
         .sheet(isPresented: $isAssigningTask) {
             AssignTaskSheet(agent: viewModel.member.name) {
@@ -196,9 +182,6 @@ struct AgentDetailView: View {
                 infoCard
                 chatButton
                 assignTaskButton
-                if viewModel.member.canBeTerminated {
-                    terminateButton
-                }
             }
             .padding(CRTTheme.Spacing.md)
         }
@@ -246,14 +229,6 @@ struct AgentDetailView: View {
             isAssigningTask = true
         }
         .frame(maxWidth: .infinity)
-    }
-
-    private var terminateButton: some View {
-        CRTButton("TERMINATE", variant: .danger, isLoading: viewModel.isTerminating) {
-            viewModel.showTerminateConfirmation = true
-        }
-        .frame(maxWidth: .infinity)
-        .disabled(viewModel.isTerminating)
     }
 
     // MARK: - PERSONA Tab

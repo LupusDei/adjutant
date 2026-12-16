@@ -10,7 +10,6 @@ struct ChatView: View {
     @State private var showRecipientSelector = false
     @State private var showConnectionDetails = false
     @State private var showSearch = false
-    @State private var selectedSession: ManagedSession?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -80,22 +79,6 @@ struct ChatView: View {
                 pollingInterval: ChatViewModel.pollingInterval
             )
         }
-        .fullScreenCover(item: $selectedSession) { session in
-            let wsClient = WebSocketClient(
-                baseURL: AppState.shared.apiBaseURL,
-                apiKey: AppState.shared.apiKey
-            )
-            SessionChatView(session: session, wsClient: wsClient, showDismiss: true)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .switchToSession)) { notification in
-            if let sessionId = notification.userInfo?["sessionId"] as? String {
-                Task {
-                    if let session = try? await AppState.shared.apiClient.getSession(id: sessionId) {
-                        selectedSession = session
-                    }
-                }
-            }
-        }
     }
 
     // MARK: - Header
@@ -138,7 +121,6 @@ struct ChatView: View {
             .accessibilityLabel("Search messages")
 
             ChatModeToggle(controller: modeController)
-            SessionSwitcherButton(onSessionSelected: { selectedSession = $0 })
             ConnectionStatusBadge(
                 method: viewModel.communicationMethod,
                 state: viewModel.connectionState,

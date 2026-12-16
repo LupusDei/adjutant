@@ -2,71 +2,54 @@ import XCTest
 @testable import AdjutantKit
 @testable import AdjutantUI
 
-/// The page of a project.
+/// The page of a project, with its Claude sessions.
 @MainActor
 final class SwarmProjectDetailViewModelTests: XCTestCase {
+    /// `GET /api/sessions`, captured from the sandbox: four sessions in corner-shop, one of them ended.
+    private static let sessionsJSON = """
+    {"success":true,"data":[{"id":"sandbox-tassadar","agentId":"tassadar","projectId":"eef22e28","projectName":"corner-shop","cwd":"/tmp/sandbox/corner-shop","title":"Tidy the shelf labels","status":"ended","startedAt":"2026-12-16T16:11:35.978Z","lastActivityAt":"2026-12-16T16:11:36.004Z","endedAt":"2026-12-16T16:11:36.004Z","remoteUrl":null},{"id":"sandbox-zeratul","agentId":"zeratul","projectId":"eef22e28","projectName":"corner-shop","cwd":"/tmp/sandbox/corner-shop","title":"Check the stock of the oat milk","status":"working","startedAt":"2026-12-16T16:11:35.952Z","lastActivityAt":"2026-12-16T16:11:35.965Z","endedAt":null,"remoteUrl":"https://claude.ai/code/session_01RemoteAbc"},{"id":"sandbox-raynor","agentId":"raynor","projectId":"eef22e28","projectName":"corner-shop","cwd":"/tmp/sandbox/corner-shop","title":"Print the receipt after a card payment","status":"finished","startedAt":"2026-12-16T16:10:53.715Z","lastActivityAt":"2026-12-16T16:11:25.389Z","endedAt":null,"remoteUrl":null},{"id":"sandbox-nova","agentId":"nova","projectId":"eef22e28","projectName":"corner-shop","cwd":"/tmp/sandbox/corner-shop","title":"Correct the price of the oat milk","status":"waiting","startedAt":"2026-12-16T16:10:53.722Z","lastActivityAt":"2026-12-16T16:10:53.727Z","endedAt":null,"remoteUrl":null}],"timestamp":"2026-12-16T16:11:36.018Z"}
+    """
+
+    /// `GET /api/projects/eef22e28`, captured from the same sandbox.
+    private static let projectJSON = """
+    {"success":true,"data":{"id":"eef22e28","name":"corner-shop","path":"/tmp/sandbox/corner-shop","mode":"swarm","sessions":[],"createdAt":"2026-12-16T16:10:53.414Z","autoDevelop":false,"brandColorPrimary":null,"brandColorSecondary":null},"timestamp":"2026-12-16T16:11:06.537Z"}
+    """
+
     override func tearDown() async throws {
         MockURLProtocol.mockHandler = nil
         try await super.tearDown()
     }
 
-    /// The server only knows how far auto-develop is while it's on, and refuses to answer otherwise.
-    func testAProjectWithoutAutoDevelopShowsNoError() async throws {
-        let page = makePage(autoDevelop: false)
+    func testShowsTheOpenSessionsOfTheProjectLatestFirst() async {
+        let page = makePage(projectId: "eef22e28")
 
         await page.refresh()
 
         XCTAssertNil(page.errorMessage)
-        XCTAssertFalse(page.autoDevelopEnabled)
-        XCTAssertNil(page.autoDevelopStatus)
+        XCTAssertEqual(page.sessions.map(\.agentId), ["zeratul", "raynor", "nova"])
     }
 
-    func testAProjectWithAutoDevelopShowsHowFarItIs() async throws {
-        let page = makePage(autoDevelop: true)
+    func testShowsNoSessionsOfOtherProjects() async {
+        let page = makePage(projectId: "0e578d15")
 
         await page.refresh()
 
         XCTAssertNil(page.errorMessage)
-        XCTAssertTrue(page.autoDevelopEnabled)
-        XCTAssertEqual(page.autoDevelopStatus?.currentPhase, "ideate")
+        XCTAssertEqual(page.sessions, [])
     }
 
-    private func makePage(autoDevelop: Bool) -> SwarmProjectDetailViewModel {
-        let project: [String: Any] = [
-            "id": "0e578d15", "name": "corner-shop", "path": "/tmp/corner-shop", "mode": "swarm",
-            "sessions": [String](), "createdAt": "2026-02-16T20:39:13.691Z", "autoDevelop": autoDevelop
-        ]
-        let progress: [String: Any] = [
-            "enabled": true, "paused": false, "pausedAt": NSNull(), "currentPhase": "ideate",
-            "activeCycleId": "58139428-b088-4769-ac41-53bd4dcf77d4", "visionContext": "Sell more",
-            "proposals": ["inReview": 0, "accepted": 0, "escalated": 0, "dismissed": 0],
-            "cycleStats": ["totalCycles": 1, "completedCycles": 0, "currentCycleNumber": 1],
-            "productOwner": "adjutant-coordinator"
-        ]
+    private func makePage(projectId: String) -> SwarmProjectDetailViewModel {
         MockURLProtocol.mockHandler = { request in
-            let answer: Any
-            switch request.url!.lastPathComponent {
-            case "0e578d15":
-                answer = project
-            case "auto-develop" where autoDevelop:
-                answer = progress
-            case "auto-develop":
-                return try MockURLProtocol.mockError(
-                    statusCode: 400, code: "BAD_REQUEST", message: "Auto-develop is not enabled for this project"
-                )(request)
-            default:
-                answer = [String]()
-            }
-            return try MockURLProtocol.mockResponse(json: [
-                "success": true, "data": answer, "timestamp": "2026-12-16T03:29:07.304Z"
-            ])(request)
+            let body = request.url!.lastPathComponent == "sessions" ? Self.sessionsJSON : Self.projectJSON
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(body.utf8))
         }
         let session = URLSessionConfiguration.ephemeral
         session.protocolClasses = [MockURLProtocol.self]
         return SwarmProjectDetailViewModel(
             project: Project(
-                id: "0e578d15", name: "corner-shop", path: "/tmp/corner-shop", mode: "swarm",
-                createdAt: "2026-02-16T20:39:13.691Z"
+                id: projectId, name: "corner-shop", path: "/tmp/sandbox/corner-shop", mode: "swarm",
+                createdAt: "2026-12-16T16:10:53.414Z"
             ),
             apiClient: APIClient(
                 configuration: APIClientConfiguration(

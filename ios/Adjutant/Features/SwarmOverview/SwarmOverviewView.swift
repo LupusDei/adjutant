@@ -7,7 +7,6 @@ struct SwarmOverviewView: View {
     @EnvironmentObject private var coordinator: AppCoordinator
     @Environment(\.crtTheme) private var theme
     @State private var skeletonPulse = false
-    @State private var isStartingAgent = false
     /// Overview segmented control (adj-208.3.4) — default Summary; Mission Control is opt-in.
     @State private var segment: MissionControlSegment = .defaultSegment
     /// Drives the Mission Control map: loading/loaded/error + pull-to-refresh + ~30s poll.
@@ -29,9 +28,6 @@ struct SwarmOverviewView: View {
         .onDisappear {
             viewModel.onDisappear()
             missionControl.onDisappear()  // stop the map poll when leaving the Overview tab
-        }
-        .sheet(isPresented: $isStartingAgent) {
-            SpawnAgentSheet { Task { await viewModel.refresh() } }
         }
     }
 
@@ -192,10 +188,6 @@ struct SwarmOverviewView: View {
             VStack(alignment: .leading, spacing: CRTTheme.Spacing.sm) {
                 // Action buttons row
                 HStack(spacing: CRTTheme.Spacing.sm) {
-                    CRTButton("START AGENT", variant: .secondary, size: .medium) {
-                        isStartingAgent = true
-                    }
-
                     // Asks every agent what it is doing
                     CRTButton(
                         viewModel.isBroadcasting ? "ASKING..." : "ASK FOR NEWS",

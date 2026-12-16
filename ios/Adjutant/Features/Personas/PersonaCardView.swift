@@ -1,19 +1,17 @@
 import SwiftUI
 import AdjutantKit
 
-/// A standby persona card for the spawnable roster.
-/// Features a dashed border, diamond icon, description, mini radar chart, and DEPLOY button.
+/// A persona card for the roster: a dashed border, diamond icon, description and mini radar chart.
 struct PersonaCardView: View {
     @Environment(\.crtTheme) private var theme
 
     let persona: Persona
-    let onDeploy: () -> Void
     let onTap: () -> Void
 
     var body: some View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: CRTTheme.Spacing.xs) {
-                // Top row: diamond icon + name + DEPLOY button
+                // Top row: diamond icon + name
                 HStack(alignment: .top, spacing: CRTTheme.Spacing.xs) {
                     // Diamond icon prefix
                     Text("\u{25C7}")
@@ -36,25 +34,6 @@ struct PersonaCardView: View {
                     }
 
                     Spacer()
-
-                    // DEPLOY button
-                    Button(action: onDeploy) {
-                        Text("DEPLOY")
-                            .font(CRTTheme.Typography.font(size: 10, weight: .bold))
-                            .tracking(CRTTheme.Typography.letterSpacing)
-                            .foregroundColor(theme.primary)
-                            .padding(.horizontal, CRTTheme.Spacing.xs)
-                            .padding(.vertical, CRTTheme.Spacing.xxs)
-                            .background(
-                                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                                    .fill(theme.primary.opacity(0.12))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                                    .stroke(theme.primary.opacity(0.5), lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
                 }
 
                 // Radar chart
@@ -94,7 +73,7 @@ struct PersonaCardView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Persona \(persona.name)")
-        .accessibilityHint("Tap for details, or use Deploy button to spawn")
+        .accessibilityHint("Tap for details")
     }
 }
 
@@ -128,8 +107,8 @@ struct PersonaCardView: View {
 
     ScrollView {
         VStack(spacing: 12) {
-            PersonaCardView(persona: sentinel, onDeploy: {}, onTap: {})
-            PersonaCardView(persona: architect, onDeploy: {}, onTap: {})
+            PersonaCardView(persona: sentinel, onTap: {})
+            PersonaCardView(persona: architect, onTap: {})
         }
         .padding()
     }

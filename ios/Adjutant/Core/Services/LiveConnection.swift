@@ -15,6 +15,8 @@ final class LiveConnection: ObservableObject {
     let agentStatusChange = PassthroughSubject<String, Never>()
     /// An agent has asked something, or a question has been answered or dismissed.
     let questionChange = PassthroughSubject<Void, Never>()
+    /// A Claude session that started, changed its status or ended.
+    let sessionChange = PassthroughSubject<ClaudeSession, Never>()
 
     private let makeClient: @MainActor (APIClientConfiguration) -> WebSocketClient
     /// Nil while no screen needs it.
@@ -109,6 +111,8 @@ final class LiveConnection: ObservableObject {
             agentStatusChange.send(agent)
         } else if event.type.hasPrefix("question:") {
             questionChange.send()
+        } else if event.type == "claude_session", let session = event.claudeSession {
+            sessionChange.send(session)
         }
     }
 }

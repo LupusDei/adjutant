@@ -11,12 +11,9 @@ public struct Project: Codable, Identifiable, Equatable, Hashable {
     public let mode: String
     public let sessions: [String]
     public let createdAt: String
-    public let autoDevelop: Bool?
-    public let visionContext: String?
-    public let autoDevelopPausedAt: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, path, gitRemote, mode, sessions, createdAt, autoDevelop, visionContext, autoDevelopPausedAt
+        case id, name, path, gitRemote, mode, sessions, createdAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -28,9 +25,6 @@ public struct Project: Codable, Identifiable, Equatable, Hashable {
         self.mode = try container.decode(String.self, forKey: .mode)
         self.sessions = try container.decodeIfPresent([String].self, forKey: .sessions) ?? []
         self.createdAt = try container.decode(String.self, forKey: .createdAt)
-        self.autoDevelop = try container.decodeIfPresent(Bool.self, forKey: .autoDevelop)
-        self.visionContext = try container.decodeIfPresent(String.self, forKey: .visionContext)
-        self.autoDevelopPausedAt = try container.decodeIfPresent(String.self, forKey: .autoDevelopPausedAt)
     }
 
     public init(
@@ -40,10 +34,7 @@ public struct Project: Codable, Identifiable, Equatable, Hashable {
         gitRemote: String? = nil,
         mode: String,
         sessions: [String] = [],
-        createdAt: String,
-        autoDevelop: Bool? = nil,
-        visionContext: String? = nil,
-        autoDevelopPausedAt: String? = nil
+        createdAt: String
     ) {
         self.id = id
         self.name = name
@@ -52,9 +43,6 @@ public struct Project: Codable, Identifiable, Equatable, Hashable {
         self.mode = mode
         self.sessions = sessions
         self.createdAt = createdAt
-        self.autoDevelop = autoDevelop
-        self.visionContext = visionContext
-        self.autoDevelopPausedAt = autoDevelopPausedAt
     }
 }
 

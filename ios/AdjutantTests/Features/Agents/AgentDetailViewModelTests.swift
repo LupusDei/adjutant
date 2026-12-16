@@ -28,34 +28,6 @@ final class AgentDetailViewModelTests: XCTestCase {
         XCTAssertEqual(sut.member.name, "raynor")
     }
 
-    func testEndsTheSessionOfAnAgent() async {
-        let sut = viewModel(of: .sample("raynor", sessionId: "session-1", injectable: true))
-
-        await sut.terminateAgent()
-
-        XCTAssertEqual(server.requests, ["DELETE /sessions/session-1"])
-        XCTAssertTrue(sut.didTerminate)
-        XCTAssertFalse(sut.isTerminating)
-    }
-
-    func testSaysWhyAnAgentIsStillThere() async {
-        server.failure = (404, "Session not found: session-1")
-        let sut = viewModel(of: .sample("raynor", sessionId: "session-1", injectable: true))
-
-        await sut.terminateAgent()
-
-        XCTAssertFalse(sut.didTerminate)
-        XCTAssertFalse(sut.isTerminating)
-        XCTAssertEqual(sut.errorMessage, "Session not found: session-1")
-    }
-
-    /// Their session is only their connection, and the server has no way to end it.
-    func testOnlyAgentsInATerminalCanBeTerminated() {
-        XCTAssertTrue(CrewMember.sample("raynor", injectable: true).canBeTerminated)
-        XCTAssertFalse(CrewMember.sample("raynor", injectable: false).canBeTerminated)
-        XCTAssertFalse(CrewMember.sample("raynor").canBeTerminated)
-    }
-
     func testAnAgentWithoutAPersonaIsNoError() async {
         for member in [CrewMember.sample("raynor"), .sample("nova", personaId: "deleted")] {
             let sut = viewModel(of: member)

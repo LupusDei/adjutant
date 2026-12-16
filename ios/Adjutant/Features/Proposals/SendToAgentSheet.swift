@@ -25,8 +25,9 @@ enum SendToAgentMode: Identifiable {
     }
 }
 
-/// Sheet for choosing how to send an accepted proposal to an agent.
-/// Two paths: pick an existing active agent, or spawn a new one.
+/// Sheet for choosing which agent gets a proposal. The agent is sent a message asking it to use the
+/// proposal skill: a Claude session gets it when it next stops, or is woken if it is idle. New
+/// sessions are started in the Claude app.
 struct SendToAgentSheet: View {
     @Environment(\.crtTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -36,22 +37,9 @@ struct SendToAgentSheet: View {
     var mode: SendToAgentMode = .execute
     let onSent: (String) -> Void
 
-    enum Tab: String, CaseIterable {
-        case existing = "EXISTING AGENT"
-        case spawn = "SPAWN NEW"
-    }
-
-    @State private var selectedTab: Tab = .existing
     @State private var agents: [CrewMember] = []
     @State private var selectedAgent: String?
     @State private var isLoadingAgents = true
-
-    // Spawn tab state
-    @State private var projects: [Project] = []
-    @State private var callsigns: [Callsign] = []
-    @State private var selectedProject: Project?
-    @State private var callsign: String = ""
-    @State private var showingCallsignPicker = false
 
     @State private var isSending = false
     @State private var errorMessage: String?
@@ -62,7 +50,6 @@ struct SendToAgentSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 proposalSummary
-                tabBar
                 content
                 if let errorMessage {
                     errorBanner(errorMessage)
@@ -91,12 +78,6 @@ struct SendToAgentSheet: View {
         }
         .task {
             await loadAgents()
-            await loadSpawnData()
-        }
-        .sheet(isPresented: $showingCallsignPicker) {
-            CallsignPickerView { name in
-                callsign = name
-            }
         }
     }
 
@@ -130,46 +111,12 @@ struct SendToAgentSheet: View {
         .background(theme.dim.opacity(0.05))
     }
 
-    // MARK: - Tab Bar
-
-    private var tabBar: some View {
-        HStack(spacing: 0) {
-            ForEach(Tab.allCases, id: \.self) { tab in
-                Button {
-                    withAnimation(.easeInOut(duration: 0.15)) {
-                        selectedTab = tab
-                    }
-                } label: {
-                    VStack(spacing: 4) {
-                        CRTText(
-                            tab.rawValue,
-                            style: .caption,
-                            glowIntensity: selectedTab == tab ? .medium : .none,
-                            color: selectedTab == tab ? theme.primary : theme.dim
-                        )
-                        Rectangle()
-                            .fill(selectedTab == tab ? theme.primary : Color.clear)
-                            .frame(height: 2)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, CRTTheme.Spacing.sm)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
     // MARK: - Content
 
     @ViewBuilder
     private var content: some View {
         ScrollView {
-            switch selectedTab {
-            case .existing:
-                existingAgentList
-            case .spawn:
-                spawnForm
-            }
+            existingAgentList
         }
         .frame(minHeight: 200)
     }
@@ -182,8 +129,14 @@ struct SendToAgentSheet: View {
                 LoadingIndicator(size: .small)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else if agents.isEmpty {
-                CRTText("NO ACTIVE AGENTS FOUND", style: .body, glowIntensity: .subtle, color: theme.dim)
-                    .frame(maxWidth: .infinity, minHeight: 120)
+                CRTText(
+                    "NO ACTIVE AGENTS FOUND. START A CLAUDE SESSION IN THIS PROJECT FIRST.",
+                    style: .body,
+                    glowIntensity: .subtle,
+                    color: theme.dim
+                )
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 120)
             } else {
                 ForEach(agents) { agent in
                     agentRow(agent)
@@ -259,125 +212,6 @@ struct SendToAgentSheet: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Spawn Form
-
-    private var spawnForm: some View {
-        VStack(alignment: .leading, spacing: CRTTheme.Spacing.lg) {
-            // Callsign
-            VStack(alignment: .leading, spacing: CRTTheme.Spacing.sm) {
-                CRTText("CALLSIGN", style: .caption, glowIntensity: .subtle, color: theme.dim)
-
-                Button {
-                    showingCallsignPicker = true
-                } label: {
-                    HStack(spacing: CRTTheme.Spacing.sm) {
-                        Image(systemName: "person.text.rectangle")
-                            .font(.system(size: 16))
-                            .foregroundColor(theme.primary)
-
-                        CRTText(
-                            callsign.isEmpty ? "SELECT CALLSIGN" : callsign.uppercased(),
-                            style: .body,
-                            glowIntensity: .medium,
-                            color: callsign.isEmpty ? theme.dim : theme.primary
-                        )
-
-                        Spacer()
-
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 10))
-                            CRTText("TAP TO CHANGE", style: .caption, glowIntensity: .subtle, color: theme.dim.opacity(0.6))
-                        }
-                        .foregroundColor(theme.dim.opacity(0.6))
-                    }
-                    .padding(.vertical, CRTTheme.Spacing.sm)
-                    .padding(.horizontal, CRTTheme.Spacing.sm)
-                    .background(
-                        RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                            .fill(theme.primary.opacity(0.08))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                            .stroke(theme.primary.opacity(0.3), lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-
-            // Project
-            VStack(alignment: .leading, spacing: CRTTheme.Spacing.sm) {
-                CRTText("PROJECT", style: .caption, glowIntensity: .subtle, color: theme.dim)
-
-                if projects.isEmpty {
-                    CRTText("NO PROJECTS FOUND", style: .body, glowIntensity: .subtle, color: theme.dim)
-                        .padding(.vertical, CRTTheme.Spacing.md)
-                        .frame(maxWidth: .infinity)
-                } else {
-                    ForEach(projects) { project in
-                        projectRow(project)
-                    }
-                }
-            }
-
-            CRTText(
-                mode == .discuss
-                    ? "A new agent will be spawned and asked to review this proposal for discussion."
-                    : "A new agent will be spawned and given this proposal as its initial task.",
-                style: .caption,
-                glowIntensity: .subtle,
-                color: theme.dim.opacity(0.7)
-            )
-        }
-        .padding(.horizontal, CRTTheme.Spacing.md)
-        .padding(.vertical, CRTTheme.Spacing.md)
-    }
-
-    private func projectRow(_ project: Project) -> some View {
-        let isSelected = selectedProject?.id == project.id
-
-        return Button {
-            withAnimation(.easeInOut(duration: 0.15)) {
-                selectedProject = project
-            }
-        } label: {
-            HStack(spacing: CRTTheme.Spacing.sm) {
-                Image(systemName: "folder.fill")
-                    .font(.system(size: 14))
-                    .foregroundColor(isSelected ? theme.primary : theme.dim)
-
-                CRTText(
-                    project.name.uppercased(),
-                    style: .body,
-                    glowIntensity: isSelected ? .medium : .subtle,
-                    color: isSelected ? theme.primary : theme.dim
-                )
-
-                Spacer()
-
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundColor(theme.primary)
-                }
-            }
-            .padding(.vertical, CRTTheme.Spacing.sm)
-            .padding(.horizontal, CRTTheme.Spacing.sm)
-            .background(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                    .fill(isSelected ? theme.primary.opacity(0.15) : theme.dim.opacity(0.05))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                    .stroke(
-                        isSelected ? theme.primary.opacity(0.5) : theme.dim.opacity(0.15),
-                        lineWidth: 1
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
     // MARK: - Error Banner
 
     private func errorBanner(_ message: String) -> some View {
@@ -398,35 +232,17 @@ struct SendToAgentSheet: View {
         HStack(spacing: CRTTheme.Spacing.md) {
             Spacer()
             CRTButton(
-                actionButtonLabel,
+                "SEND MESSAGE",
                 variant: .primary,
                 size: .large,
                 isLoading: isSending
             ) {
                 Task<Void, Never> { await handleSend() }
             }
-            .disabled(!canSend || isSending)
+            .disabled(selectedAgent == nil || isSending)
         }
         .padding(.horizontal, CRTTheme.Spacing.md)
         .padding(.vertical, CRTTheme.Spacing.md)
-    }
-
-    private var actionButtonLabel: String {
-        switch selectedTab {
-        case .existing:
-            return "SEND MESSAGE"
-        case .spawn:
-            return callsign.isEmpty ? "SPAWN & SEND" : "SPAWN \(callsign.uppercased()) & SEND"
-        }
-    }
-
-    private var canSend: Bool {
-        switch selectedTab {
-        case .existing:
-            return selectedAgent != nil
-        case .spawn:
-            return selectedProject != nil && !callsign.isEmpty
-        }
     }
 
     // MARK: - Data Loading
@@ -443,34 +259,10 @@ struct SendToAgentSheet: View {
         }
     }
 
-    private func loadSpawnData() async {
-        do {
-            async let projectsFetch = apiClient.getProjects()
-            async let callsignsFetch = apiClient.getCallsigns()
-
-            let (fetchedProjects, fetchedCallsigns) = try await (projectsFetch, callsignsFetch)
-            projects = fetchedProjects
-            callsigns = fetchedCallsigns
-
-            if let selected = AppState.shared.selectedProject,
-               projects.contains(where: { $0.id == selected.id }) {
-                selectedProject = selected
-            } else if projects.count == 1 {
-                selectedProject = projects.first
-            }
-
-            let available = callsigns.filter { $0.available }
-            if let random = available.randomElement() {
-                callsign = random.name
-            }
-        } catch {
-            // Non-critical — spawn tab still usable if projects loaded
-        }
-    }
-
     // MARK: - Actions
 
     private func handleSend() async {
+        guard let agentName = selectedAgent else { return }
         isSending = true
         errorMessage = nil
 
@@ -480,54 +272,23 @@ struct SendToAgentSheet: View {
         let messageBody = mode.trigger(proposalId: proposal.id)
 
         do {
-            switch selectedTab {
-            case .existing:
-                guard let agentName = selectedAgent else { return }
-                _ = try await apiClient.sendChatMessage(
-                    agentId: agentName,
-                    body: messageBody,
-                    threadId: "proposal-\(proposal.id)"
-                )
+            _ = try await apiClient.sendChatMessage(
+                agentId: agentName,
+                body: messageBody,
+                threadId: "proposal-\(proposal.id)"
+            )
 
-                #if canImport(UIKit)
-                let feedback = UINotificationFeedbackGenerator()
-                feedback.notificationOccurred(.success)
-                #endif
+            #if canImport(UIKit)
+            let feedback = UINotificationFeedbackGenerator()
+            feedback.notificationOccurred(.success)
+            #endif
 
-                isSending = false
-                onSent(agentName)
+            isSending = false
+            onSent(agentName)
 
-                coordinator.pendingChatAgentId = agentName
-                coordinator.selectTab(.chat)
-                dismiss()
-
-            case .spawn:
-                guard let project = selectedProject else { return }
-                let session = try await apiClient.createSession(
-                    CreateSessionRequest(
-                        name: callsign.isEmpty ? nil : callsign,
-                        projectPath: project.path,
-                        mode: "swarm",
-                        workspaceType: "primary"
-                    )
-                )
-
-                // Send message as terminal input after session starts
-                try await Task.sleep(nanoseconds: 5_000_000_000)
-                _ = try? await apiClient.sendSessionInput(id: session.id, text: messageBody)
-
-                #if canImport(UIKit)
-                let feedback = UINotificationFeedbackGenerator()
-                feedback.notificationOccurred(.success)
-                #endif
-
-                isSending = false
-                onSent(session.name)
-
-                coordinator.pendingChatAgentId = session.name
-                coordinator.selectTab(.chat)
-                dismiss()
-            }
+            coordinator.pendingChatAgentId = agentName
+            coordinator.selectTab(.chat)
+            dismiss()
         } catch {
             isSending = false
             errorMessage = error.localizedDescription

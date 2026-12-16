@@ -133,7 +133,7 @@ private struct TabContent: View {
         case .chat:
             ChatShellView(session: chatSession)
         case .crew:
-            AgentListView(apiClient: AppState.shared.apiClient) { member in
+            SessionsTabView { member in
                 coordinator.navigateReplacingPath(to: .agentDetail(member: member))
             }
         case .projects:

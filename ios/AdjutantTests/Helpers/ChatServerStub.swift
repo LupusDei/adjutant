@@ -99,8 +99,6 @@ final class ChatServerStub: @unchecked Sendable {
                 )(request)
             case "GET /personas":
                 return try MockURLProtocol.mockSuccess(data: [Persona]())(request)
-            case let path where path.hasPrefix("DELETE /sessions/"):
-                return try MockURLProtocol.mockSuccess(data: ["killed": true])(request)
             case let path where path.hasPrefix("GET /conversations/"):
                 let conversation = path.split(separator: "/")[2]
                 let all = messages.filter { $0.conversationId.map { $0 == conversation } ?? false }

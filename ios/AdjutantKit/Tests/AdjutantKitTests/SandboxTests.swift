@@ -305,13 +305,6 @@ final class SandboxTests: XCTestCase {
         let cleared = try await client.updateProjectStyleGuide(projectId: made.id, primary: "", secondary: nil)
         XCTAssertNil(cleared.brandColorPrimary)
 
-        let developing = try await client.updateProjectAutoDevelop(projectId: made.id, autoDevelop: true, visionContext: "Sell more")
-        XCTAssertEqual(developing.autoDevelop, true)
-        let progress = try await client.getAutoDevelopStatus(projectId: made.id)
-        XCTAssertTrue(progress.enabled)
-        let stopped = try await client.updateProjectAutoDevelop(projectId: made.id, autoDevelop: false)
-        XCTAssertEqual(stopped.autoDevelop, false)
-
         let removed = try await client.deleteProject(id: made.id)
         XCTAssertTrue(removed.deleted)
         _ = try await client.discoverProjects()
@@ -332,31 +325,20 @@ final class SandboxTests: XCTestCase {
         XCTAssertEqual(agents.first { $0.name == "raynor" }?.status, .working)
         let assignable = try await client.getAssignableAgents()
         XCTAssertTrue(assignable.contains("nova"))
-        _ = try await client.getSessions()
-        _ = try await client.getSwarms()
         _ = try await client.broadcastStatusRequest()
-
-        let callsigns = try await client.getCallsigns()
-        let name = try XCTUnwrap(callsigns.first).name
-        let off = try await client.toggleCallsign(name: name, enabled: false)
-        XCTAssertEqual(off.enabled, false)
-        _ = try await client.toggleAllCallsigns(enabled: true)
-        let toggles = try await client.getCallsignToggles()
-        XCTAssertTrue(toggles.masterEnabled)
-
-        // There is no tmux in the sandbox. What counts is that the app can show why it didn't work.
-        await XCTAssertRefused { try await self.client.spawnAgent(projectId: self.project.id) }
-        await XCTAssertRefused("NOT_FOUND") { try await self.client.getSession(id: "nobody") }
     }
 
-    func testPermissions() async throws {
-        let before = try await client.getPermissionConfig()
-        let after = try await client.updatePermissionConfig(PermissionConfigUpdate(
-            defaultMode: before.defaultMode, toolOverrides: ["Bash": "manual"]
-        ))
-        XCTAssertEqual(after.toolOverrides["Bash"], "manual")
-        let mode = try await client.getSessionPermissionMode(sessionId: "anybody")
-        XCTAssertEqual(mode.mode, after.defaultMode)
+    func testSessions() async throws {
+        // The sandbox reports a Claude session for each of its two pretend agents.
+        let sessions = try await client.getSessions()
+        let raynor = try XCTUnwrap(sessions.first { $0.agentId == "raynor" })
+        XCTAssertEqual(raynor.projectId, project.id)
+        XCTAssertEqual(raynor.place, project.name)
+        XCTAssertNotNil(raynor.title)
+        XCTAssertTrue(raynor.isOpen)
+        let one = try await client.getSession(id: raynor.id)
+        XCTAssertEqual(one.agentId, "raynor")
+        await XCTAssertRefused("NOT_FOUND") { try await self.client.getSession(id: "nobody") }
     }
 
     func testPersonas() async throws {

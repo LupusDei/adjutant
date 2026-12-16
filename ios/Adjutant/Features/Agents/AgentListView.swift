@@ -7,11 +7,7 @@ struct AgentListView: View {
     @Environment(\.crtTheme) private var theme
     @EnvironmentObject private var coordinator: AppCoordinator
     @StateObject private var viewModel: AgentListViewModel
-    @State private var showingSpawnSheet = false
-    @State private var agentToTerminate: CrewMember?
-    @State private var showTerminateConfirmation = false
     @State private var showingPersonaEditor = false
-    @State private var personaToDeploy: Persona?
     @State private var selectedPersona: Persona?
 
     /// Callback when an agent is selected
@@ -39,7 +35,6 @@ struct AgentListView: View {
             PersonaRosterSection(
                 personas: viewModel.personas,
                 onBuildPersona: { showingPersonaEditor = true },
-                onDeploy: { persona in personaToDeploy = persona },
                 onSelectPersona: { persona in selectedPersona = persona }
             )
             .padding(.bottom, CRTTheme.Spacing.xs)
@@ -54,22 +49,12 @@ struct AgentListView: View {
         .onDisappear {
             viewModel.onDisappear()
         }
-        .sheet(isPresented: $showingSpawnSheet) {
-            SpawnAgentSheet {
-                Task { await viewModel.refresh() }
-            }
-        }
         .sheet(isPresented: $showingPersonaEditor) {
             PersonaEditorView(
                 onSaved: {
                     Task { await viewModel.fetchPersonas() }
                 }
             )
-        }
-        .sheet(item: $personaToDeploy) { persona in
-            DeployPersonaSheet(persona: persona) {
-                Task { await viewModel.refresh() }
-            }
         }
         .sheet(item: $selectedPersona) { persona in
             PersonaDetailView(persona: persona, onDeleted: {
@@ -88,32 +73,6 @@ struct AgentListView: View {
             }
 
             Spacer()
-
-            // Spawn button
-            Button {
-                showingSpawnSheet = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 20, weight: .semibold))
-                    Text("SPAWN")
-                        .font(CRTTheme.Typography.font(size: 12, weight: .bold))
-                        .tracking(CRTTheme.Typography.letterSpacing)
-                }
-                .foregroundColor(theme.primary)
-                .padding(.horizontal, CRTTheme.Spacing.sm)
-                .padding(.vertical, CRTTheme.Spacing.xs)
-                .background(
-                    RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                        .fill(theme.primary.opacity(0.12))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                        .stroke(theme.primary.opacity(0.4), lineWidth: 1)
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Spawn agent")
 
             // Refresh button
             Button {
@@ -484,29 +443,10 @@ struct AgentListView: View {
                             }
                             .tint(CRTTheme.State.info)
                         }
-                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                            if member.canBeTerminated {
-                                Button(role: .destructive) {
-                                    agentToTerminate = member
-                                    showTerminateConfirmation = true
-                                } label: {
-                                    Label("Terminate", systemImage: "xmark.circle")
-                                }
-                                .tint(CRTTheme.State.error)
-                            }
-                        }
                     }
                 } header: {
                     sectionHeader(for: group)
                 }
-            }
-
-            // Callsign roster toggles (collapsed by default)
-            Section {
-                CallsignRosterSection()
-                    .listRowBackground(theme.background.screen)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets())
             }
         }
         .listStyle(.plain)
@@ -515,24 +455,6 @@ struct AgentListView: View {
         .background(theme.background.screen)
         .pullToRefresh {
             await viewModel.refresh()
-        }
-        .alert(
-            "TERMINATE \(agentToTerminate?.name.uppercased() ?? "")?",
-            isPresented: $showTerminateConfirmation
-        ) {
-            Button("Cancel", role: .cancel) {
-                agentToTerminate = nil
-            }
-            Button("TERMINATE", role: .destructive) {
-                if let agent = agentToTerminate {
-                    agentToTerminate = nil
-                    Task {
-                        await viewModel.terminateAgent(agent)
-                    }
-                }
-            }
-        } message: {
-            Text("This will kill the agent's session. This action cannot be undone.")
         }
     }
 

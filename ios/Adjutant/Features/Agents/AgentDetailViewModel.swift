@@ -1,8 +1,5 @@
 import AdjutantKit
 import Foundation
-#if canImport(UIKit)
-import UIKit
-#endif
 
 /// What the page of an agent shows besides its tasks.
 @MainActor
@@ -21,11 +18,6 @@ final class AgentDetailViewModel: BaseViewModel {
     @Published private(set) var persona: Persona?
     @Published private(set) var personaPromptText: String?
     @Published private(set) var isLoadingPersona = false
-
-    @Published var showTerminateConfirmation = false
-    @Published private(set) var isTerminating = false
-    /// The page closes then.
-    @Published private(set) var didTerminate = false
 
     private let apiClient: APIClient
     private let dataSync: DataSyncService
@@ -70,21 +62,5 @@ final class AgentDetailViewModel: BaseViewModel {
         if let id = member.personaId { return try await apiClient.getPersona(id: id) }
         return try await apiClient.getPersonas(includeCallsign: true)
             .first { $0.name.lowercased() == member.name.lowercased() }
-    }
-
-    func terminateAgent() async {
-        guard let session = member.sessionId else { return }
-        isTerminating = true
-        defer { isTerminating = false }
-
-        do {
-            _ = try await apiClient.killSession(id: session)
-            didTerminate = true
-            #if canImport(UIKit)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            #endif
-        } catch {
-            handleError(error)
-        }
     }
 }

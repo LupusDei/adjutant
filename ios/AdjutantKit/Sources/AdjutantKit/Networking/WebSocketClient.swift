@@ -10,28 +10,11 @@ public struct WsClientMessage: Encodable {
     /// Conversation id for `subscribe`/`unsubscribe` room-scoped fan-out
     /// (adj-164.6). Matches the server's `handleSubscribe`/`handleUnsubscribe`.
     public var conversationId: String?
-    // Session v2 fields
-    public var sessionId: String?
-    public var text: String?
-    public var approved: Bool?
-    public var replay: Bool?
 
-    public init(
-        type: String,
-        apiKey: String? = nil,
-        conversationId: String? = nil,
-        sessionId: String? = nil,
-        text: String? = nil,
-        approved: Bool? = nil,
-        replay: Bool? = nil
-    ) {
+    public init(type: String, apiKey: String? = nil, conversationId: String? = nil) {
         self.type = type
         self.apiKey = apiKey
         self.conversationId = conversationId
-        self.sessionId = sessionId
-        self.text = text
-        self.approved = approved
-        self.replay = replay
     }
 }
 
@@ -59,14 +42,9 @@ public struct WsServerMessage: Decodable, Equatable {
     public let lastSeq: Int?
     public let serverTime: String?
     public let missed: [WsServerMessage]?
-    // Session v2 fields
-    public let output: String?
-    public let data: String?
-    public let buffer: [String]?
     public let status: String?
-    public let name: String?
-    public let events: [OutputEventDTO]?
-    public let raw: String?
+    /// A Claude session that started, changed or ended (`claude_session`).
+    public let claudeSession: ClaudeSession?
 
     public init(
         type: String,
@@ -89,13 +67,8 @@ public struct WsServerMessage: Decodable, Equatable {
         lastSeq: Int? = nil,
         serverTime: String? = nil,
         missed: [WsServerMessage]? = nil,
-        output: String? = nil,
-        data: String? = nil,
-        buffer: [String]? = nil,
         status: String? = nil,
-        name: String? = nil,
-        events: [OutputEventDTO]? = nil,
-        raw: String? = nil
+        claudeSession: ClaudeSession? = nil
     ) {
         self.type = type
         self.id = id
@@ -117,84 +90,10 @@ public struct WsServerMessage: Decodable, Equatable {
         self.lastSeq = lastSeq
         self.serverTime = serverTime
         self.missed = missed
-        self.output = output
-        self.data = data
-        self.buffer = buffer
         self.status = status
-        self.name = name
-        self.events = events
-        self.raw = raw
+        self.claudeSession = claudeSession
     }
 }
-
-// MARK: - Output Event DTO
-
-/// Flat DTO for structured output events from the backend OutputParser.
-public struct OutputEventDTO: Decodable, Equatable {
-    public let type: String
-    public let content: String?
-    public let tool: String?
-    public let input: [String: String]?
-    public let output: String?
-    public let truncated: Bool?
-    public let state: String?
-    public let action: String?
-    public let details: String?
-    public let message: String?
-    public let data: String?
-    public let requestId: String?
-    public let cost: Double?
-}
-
-// MARK: - Session Event Types
-
-/// Event emitted when raw session output arrives (terminal view)
-public struct SessionOutputEvent: Equatable {
-    public let sessionId: String
-    public let output: String
-
-    public init(sessionId: String, output: String) {
-        self.sessionId = sessionId
-        self.output = output
-    }
-}
-
-/// Event emitted when structured output events arrive (chat view)
-public struct SessionEventsEvent: Equatable {
-    public let sessionId: String
-    public let events: [OutputEventDTO]
-
-    public init(sessionId: String, events: [OutputEventDTO]) {
-        self.sessionId = sessionId
-        self.events = events
-    }
-}
-
-/// Event emitted when a session connection is confirmed
-public struct SessionConnectedEvent: Equatable {
-    public let sessionId: String
-    public let buffer: [String]
-
-    public init(sessionId: String, buffer: [String]) {
-        self.sessionId = sessionId
-        self.buffer = buffer
-    }
-}
-
-/// Event emitted when a session status changes
-public struct SessionStatusEvent: Equatable {
-    public let sessionId: String
-    public let status: String
-    public let name: String?
-
-    public init(sessionId: String, status: String, name: String? = nil) {
-        self.sessionId = sessionId
-        self.status = status
-        self.name = name
-    }
-}
-
-// MARK: - Connection State
 
 public enum WebSocketConnectionState: Equatable {
     /// Not connected, and not trying to.
@@ -216,13 +115,6 @@ public final class WebSocketClient {
 
     public let messageSubject = PassthroughSubject<WsServerMessage, Never>()
     public let connectionStateSubject = CurrentValueSubject<WebSocketConnectionState, Never>(.disconnected)
-
-    // Session v2 publishers
-    public let sessionOutputSubject = PassthroughSubject<SessionOutputEvent, Never>()
-    public let sessionEventsSubject = PassthroughSubject<SessionEventsEvent, Never>()
-    public let sessionConnectedSubject = PassthroughSubject<SessionConnectedEvent, Never>()
-    public let sessionDisconnectedSubject = PassthroughSubject<String, Never>()
-    public let sessionStatusSubject = PassthroughSubject<SessionStatusEvent, Never>()
 
     // MARK: - Private State
 
@@ -288,44 +180,6 @@ public final class WebSocketClient {
     public func unsubscribeFromChannel(_ conversationId: String) {
         send(WsClientMessage(type: "unsubscribe", conversationId: conversationId))
     }
-
-    // MARK: - Session v2 API
-
-    /// Connect to a session to start receiving output.
-    public func sendSessionConnect(sessionId: String, replay: Bool = false) {
-        let msg = WsClientMessage(type: "session_connect", sessionId: sessionId, replay: replay)
-        send(msg)
-    }
-
-    /// Disconnect from a session.
-    public func sendSessionDisconnect(sessionId: String) {
-        let msg = WsClientMessage(type: "session_disconnect", sessionId: sessionId)
-        send(msg)
-    }
-
-    /// Send text input to a session.
-    public func sendSessionInput(sessionId: String, text: String) {
-        let msg = WsClientMessage(type: "session_input", sessionId: sessionId, text: text)
-        send(msg)
-    }
-
-    /// Send interrupt (Ctrl-C) to a session.
-    public func sendSessionInterrupt(sessionId: String) {
-        let msg = WsClientMessage(type: "session_interrupt", sessionId: sessionId)
-        send(msg)
-    }
-
-    /// Send a permission response to a session.
-    public func sendSessionPermissionResponse(sessionId: String, approved: Bool) {
-        let msg = WsClientMessage(
-            type: "session_permission_response",
-            sessionId: sessionId,
-            approved: approved
-        )
-        send(msg)
-    }
-
-    // MARK: - Private: Connection
 
     private func openSocket() {
         // Not with `waitsForConnectivity`: it waits for a change in the network, and so never
@@ -452,50 +306,6 @@ public final class WebSocketClient {
             // A wrong key doesn't become right by trying again.
             if msg.code == "auth_failed" { disconnect() }
             messageSubject.send(msg)
-
-        // Session v2 message types
-        case "session_connected":
-            if let sessionId = msg.sessionId {
-                sessionConnectedSubject.send(SessionConnectedEvent(
-                    sessionId: sessionId,
-                    buffer: msg.buffer ?? []
-                ))
-            }
-
-        case "session_disconnected":
-            if let sessionId = msg.sessionId {
-                sessionDisconnectedSubject.send(sessionId)
-            }
-
-        case "session_output":
-            if let sessionId = msg.sessionId, let events = msg.events, !events.isEmpty {
-                sessionEventsSubject.send(SessionEventsEvent(
-                    sessionId: sessionId,
-                    events: events
-                ))
-            }
-
-        case "session_raw":
-            if let sessionId = msg.sessionId, let output = msg.data ?? msg.output {
-                sessionOutputSubject.send(SessionOutputEvent(
-                    sessionId: sessionId,
-                    output: output
-                ))
-            }
-
-        case "session_status":
-            if let sessionId = msg.sessionId, let status = msg.status {
-                sessionStatusSubject.send(SessionStatusEvent(
-                    sessionId: sessionId,
-                    status: status,
-                    name: msg.name
-                ))
-            }
-
-        case "session_ended":
-            if let sessionId = msg.sessionId {
-                sessionDisconnectedSubject.send(sessionId)
-            }
 
         default:
             messageSubject.send(msg)

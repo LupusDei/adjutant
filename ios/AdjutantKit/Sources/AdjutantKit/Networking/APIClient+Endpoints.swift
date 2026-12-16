@@ -19,138 +19,21 @@ extension APIClient {
     public func getAgents() async throws -> [CrewMember] {
         try await requestWithEnvelope(.get, path: "/agents")
     }
-
-    /// Spawn a new agent session
-    public func spawnAgent(projectPath: String? = nil, projectId: String? = nil, callsign: String? = nil, personaId: String? = nil) async throws -> SpawnAgentResponse {
-        let request = SpawnAgentRequest(projectPath: projectPath, projectId: projectId, callsign: callsign, personaId: personaId)
-        return try await requestWithEnvelope(.post, path: "/agents/spawn", body: request)
-    }
 }
 
 // MARK: - Sessions Endpoints
 
 extension APIClient {
-    /// List all managed sessions
-    public func getSessions() async throws -> [ManagedSession] {
+    /// The Claude Code sessions that report to Adjutant: the open ones, and those that ended in
+    /// the last day, latest activity first.
+    public func getSessions() async throws -> [ClaudeSession] {
         try await requestWithEnvelope(.get, path: "/sessions")
     }
 
-    /// Get a single session by ID
-    public func getSession(id: String) async throws -> ManagedSession {
+    /// One session.
+    public func getSession(id: String) async throws -> ClaudeSession {
         let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         return try await requestWithEnvelope(.get, path: "/sessions/\(encodedId)")
-    }
-
-    /// Create a new session
-    public func createSession(_ request: CreateSessionRequest) async throws -> ManagedSession {
-        try await requestWithEnvelope(.post, path: "/sessions", body: request)
-    }
-
-    /// Kill a session
-    public func killSession(id: String) async throws -> KillSessionResponse {
-        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        return try await requestWithEnvelope(.delete, path: "/sessions/\(encodedId)")
-    }
-
-    /// Send text input to a session's terminal
-    public func sendSessionInput(id: String, text: String) async throws -> SendSessionInputResponse {
-        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let request = SendSessionInputRequest(text: text)
-        return try await requestWithEnvelope(.post, path: "/sessions/\(encodedId)/input", body: request)
-    }
-
-    /// Get all StarCraft callsigns with availability status
-    public func getCallsigns() async throws -> [Callsign] {
-        try await requestWithEnvelope(.get, path: "/sessions/callsigns")
-    }
-}
-
-// MARK: - Swarms Endpoints
-
-extension APIClient {
-    /// List all swarms
-    public func getSwarms() async throws -> [SwarmInfo] {
-        try await requestWithEnvelope(.get, path: "/swarms")
-    }
-
-    /// Get swarm status with live agent info
-    public func getSwarm(id: String) async throws -> SwarmInfo {
-        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        return try await requestWithEnvelope(.get, path: "/swarms/\(encodedId)")
-    }
-
-    /// Create a new swarm
-    public func createSwarm(_ request: CreateSwarmRequest) async throws -> SwarmInfo {
-        try await requestWithEnvelope(.post, path: "/swarms", body: request)
-    }
-
-    /// Add an agent to a swarm
-    public func addAgentToSwarm(id: String, name: String? = nil) async throws -> SwarmAgent {
-        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let request = AddSwarmAgentRequest(name: name)
-        return try await requestWithEnvelope(.post, path: "/swarms/\(encodedId)/agents", body: request)
-    }
-
-    /// Remove an agent from a swarm
-    public func removeAgentFromSwarm(id: String, sessionId: String, removeWorktree: Bool = false) async throws -> RemoveAgentResponse {
-        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let encodedSession = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
-        var queryItems: [URLQueryItem] = []
-        if removeWorktree {
-            queryItems.append(URLQueryItem(name: "removeWorktree", value: "true"))
-        }
-        return try await requestWithEnvelope(
-            .delete,
-            path: "/swarms/\(encodedId)/agents/\(encodedSession)",
-            queryItems: queryItems.isEmpty ? nil : queryItems
-        )
-    }
-
-    /// Get branch status for all agents in a swarm
-    public func getSwarmBranches(id: String) async throws -> [BranchStatus] {
-        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        return try await requestWithEnvelope(.get, path: "/swarms/\(encodedId)/branches")
-    }
-
-    /// Merge an agent's branch back into main
-    public func mergeSwarmBranch(id: String, branch: String) async throws -> MergeResult {
-        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let request = MergeBranchRequest(branch: branch)
-        return try await requestWithEnvelope(.post, path: "/swarms/\(encodedId)/merge", body: request)
-    }
-
-    /// Destroy a swarm
-    public func destroySwarm(id: String, removeWorktrees: Bool = true) async throws -> DestroySwarmResponse {
-        let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        var queryItems: [URLQueryItem] = []
-        if !removeWorktrees {
-            queryItems.append(URLQueryItem(name: "removeWorktrees", value: "false"))
-        }
-        return try await requestWithEnvelope(
-            .delete,
-            path: "/swarms/\(encodedId)",
-            queryItems: queryItems.isEmpty ? nil : queryItems
-        )
-    }
-}
-
-// MARK: - Permissions Endpoints
-
-extension APIClient {
-    /// Get current permission configuration
-    public func getPermissionConfig() async throws -> PermissionConfigResponse {
-        try await requestWithEnvelope(.get, path: "/permissions")
-    }
-
-    /// Update permission configuration
-    public func updatePermissionConfig(_ update: PermissionConfigUpdate) async throws -> PermissionConfigResponse {
-        try await requestWithEnvelope(.patch, path: "/permissions", body: update)
-    }
-
-    /// Get effective permission mode for a session
-    public func getSessionPermissionMode(sessionId: String) async throws -> SessionPermissionMode {
-        let encodedId = sessionId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionId
-        return try await requestWithEnvelope(.get, path: "/permissions/\(encodedId)")
     }
 }
 
@@ -225,34 +108,6 @@ extension APIClient {
         let encodedId = projectId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectId
         let request = SetProjectStyleGuideRequest(primary: primary, secondary: secondary)
         return try await requestWithEnvelope(.put, path: "/projects/\(encodedId)/style-guide", body: request)
-    }
-}
-
-// MARK: - Auto-Develop Endpoints
-
-extension APIClient {
-    /// Update the auto-develop setting for a project.
-    public func updateProjectAutoDevelop(projectId: String, autoDevelop: Bool, visionContext: String? = nil) async throws -> Project {
-        let encodedId = projectId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectId
-        let request = AutoDevelopUpdateRequest(autoDevelop: autoDevelop, visionContext: visionContext)
-        return try await requestWithEnvelope(.patch, path: "/projects/\(encodedId)", body: request)
-    }
-
-    /// Get the auto-develop loop status for a project.
-    public func getAutoDevelopStatus(projectId: String) async throws -> AutoDevelopStatus {
-        let encodedId = projectId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectId
-        return try await requestWithEnvelope(.get, path: "/projects/\(encodedId)/auto-develop")
-    }
-}
-
-/// Request body for updating auto-develop settings.
-public struct AutoDevelopUpdateRequest: Encodable {
-    public let autoDevelop: Bool
-    public let visionContext: String?
-
-    public init(autoDevelop: Bool, visionContext: String? = nil) {
-        self.autoDevelop = autoDevelop
-        self.visionContext = visionContext
     }
 }
 

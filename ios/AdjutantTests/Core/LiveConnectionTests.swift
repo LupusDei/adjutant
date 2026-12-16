@@ -76,4 +76,20 @@ final class LiveConnectionTests: XCTestCase {
         XCTAssertEqual(agents, ["nova"])
         XCTAssertEqual(questions, 3)
     }
+
+    /// What the server sent when raynor's session stopped, decoded as the client does.
+    func testPassesOnAChangedSession() throws {
+        let sent = """
+        {"type": "claude_session", "claudeSession": {"id": "sandbox-raynor", "agentId": "raynor", "projectId": "eef22e28", "projectName": "corner-shop", "cwd": "/tmp/sandbox/corner-shop", "title": "Print the receipt after a card payment", "status": "finished", "startedAt": "2026-12-16T16:10:53.715Z", "lastActivityAt": "2026-12-16T16:11:25.389Z", "endedAt": null, "remoteUrl": null}, "seq": 43}
+        """
+        var sessions: [ClaudeSession] = []
+        connection.sessionChange.sink { sessions.append($0) }.store(in: &cancellables)
+        connection.connect(to: server)
+
+        live.clients[0].messageSubject.send(try JSONDecoder().decode(WsServerMessage.self, from: Data(sent.utf8)))
+        live.clients[0].messageSubject.send(WsServerMessage(type: "claude_session"))
+
+        XCTAssertEqual(sessions.map(\.id), ["sandbox-raynor"])
+        XCTAssertEqual(sessions.first?.status, .finished)
+    }
 }

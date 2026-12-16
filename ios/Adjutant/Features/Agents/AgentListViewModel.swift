@@ -194,31 +194,6 @@ final class AgentListViewModel: BaseViewModel {
         selectedStatus = nil
     }
 
-    // MARK: - Agent Actions
-
-    /// Terminates an agent's session
-    /// - Parameter member: The crew member to terminate
-    /// - Returns: True if termination was successful
-    @discardableResult
-    func terminateAgent(_ member: CrewMember) async -> Bool {
-        guard let session = member.sessionId else { return false }
-
-        do {
-            _ = try await apiClient.killSession(id: session)
-
-            #if canImport(UIKit)
-            let feedback = UINotificationFeedbackGenerator()
-            feedback.notificationOccurred(.success)
-            #endif
-
-            await refresh()
-            return true
-        } catch {
-            handleError(error)
-            return false
-        }
-    }
-
     // MARK: - Computed Properties
 
     /// Total count of displayed crew members

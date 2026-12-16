@@ -1,14 +1,13 @@
 import SwiftUI
 import AdjutantKit
 
-/// Section displaying personas as a spawnable roster on the Agents page.
+/// Section displaying the personas on the Agents page.
 /// Shows persona cards in a scrollable grid with a BUILD PERSONA button.
 struct PersonaRosterSection: View {
     @Environment(\.crtTheme) private var theme
 
     let personas: [Persona]
     let onBuildPersona: () -> Void
-    let onDeploy: (Persona) -> Void
     let onSelectPersona: (Persona) -> Void
 
     var body: some View {
@@ -71,7 +70,6 @@ struct PersonaRosterSection: View {
                 ForEach(personas) { persona in
                     PersonaCardView(
                         persona: persona,
-                        onDeploy: { onDeploy(persona) },
                         onTap: { onSelectPersona(persona) }
                     )
                     .frame(width: 200)
@@ -146,7 +144,6 @@ struct PersonaRosterSection: View {
     PersonaRosterSection(
         personas: personas,
         onBuildPersona: {},
-        onDeploy: { _ in },
         onSelectPersona: { _ in }
     )
     .background(CRTTheme.ColorTheme.pipboy.background.screen)
@@ -156,7 +153,6 @@ struct PersonaRosterSection: View {
     PersonaRosterSection(
         personas: [],
         onBuildPersona: {},
-        onDeploy: { _ in },
         onSelectPersona: { _ in }
     )
     .background(CRTTheme.ColorTheme.pipboy.background.screen)

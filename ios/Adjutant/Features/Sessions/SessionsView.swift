@@ -1,110 +1,103 @@
-import SwiftUI
 import AdjutantKit
+import SwiftUI
 
-/// Agent switcher view showing all active sessions with status.
-/// Presented as a bottom sheet from the chat or dashboard view.
-/// Tap to switch active session. Start/stop agent buttons.
+/// The Claude Code sessions that report to Adjutant through the plugin's hooks, open ones first.
+/// Sessions are started in the Claude apps, not here. Tapping one opens the chat with its agent,
+/// and what is written there reaches the session when it next stops.
 struct SessionsView: View {
     @Environment(\.crtTheme) private var theme
-    @Environment(\.dismiss) private var dismiss
-    @StateObject private var viewModel: SessionsViewModel
+    @EnvironmentObject private var coordinator: AppCoordinator
+    @StateObject private var viewModel = SessionsViewModel(apiClient: { AppState.shared.apiClient })
+    @StateObject private var live = LiveConnection()
 
-    /// Callback when user switches to a session
-    var onSessionSelected: ((ManagedSession) -> Void)?
-
-    init(apiClient: APIClient? = nil, onSessionSelected: ((ManagedSession) -> Void)? = nil) {
-        _viewModel = StateObject(wrappedValue: SessionsViewModel(apiClient: apiClient))
-        self.onSessionSelected = onSessionSelected
-    }
+    /// How often the list is loaded again while it is shown, for sessions whose process went away
+    /// without a word.
+    private static let reloadInterval: Duration = .seconds(30)
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header
-            headerView
-
-            // Content
-            contentView
+            header
+            content
         }
         .background(theme.background.screen)
-        .onAppear {
-            viewModel.onAppear()
+        .onAppear { live.connect(to: AppState.shared.apiClient.configuration) }
+        .onDisappear { live.disconnect() }
+        .onReceive(live.sessionChange) { viewModel.apply($0) }
+        // What happened while the connection was down is lost.
+        .onReceive(live.$state.removeDuplicates().filter { $0 == .connected }) { _ in
+            Task { await viewModel.load() }
         }
-        .onDisappear {
-            viewModel.onDisappear()
+        .task {
+            await viewModel.load()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.reloadInterval)
+                if Task.isCancelled { break }
+                await viewModel.load()
+            }
         }
     }
 
     // MARK: - Header
 
-    private var headerView: some View {
+    private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 CRTText("SESSIONS", style: .subheader, glowIntensity: .medium)
-                CRTText(
-                    "\(viewModel.liveSessionCount) ACTIVE",
-                    style: .caption,
-                    glowIntensity: .subtle,
-                    color: theme.dim
-                )
+                CRTText("\(viewModel.open.count) OPEN", style: .caption, glowIntensity: .subtle, color: theme.dim)
             }
-
             Spacer()
-
-            // Refresh
-            Button {
-                Task { await viewModel.refresh() }
-            } label: {
-                if viewModel.isLoading {
-                    LoadingIndicator(size: .small)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(theme.primary)
-                }
-            }
-            .disabled(viewModel.isLoading)
-
-            // Close
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark.circle")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundColor(theme.dim)
-            }
+            CRTText(syncLabel, style: .caption, glowIntensity: .subtle, color: theme.dim)
         }
         .padding(.horizontal, CRTTheme.Spacing.md)
         .padding(.vertical, CRTTheme.Spacing.sm)
-        .background(
-            theme.background.panel
-                .overlay(
-                    Rectangle()
-                        .frame(height: 1)
-                        .foregroundColor(theme.dim.opacity(0.3)),
-                    alignment: .bottom
-                )
-        )
+        .background(theme.background.panel)
+    }
+
+    private var syncLabel: String {
+        if viewModel.isLoading { return "SYNCING..." }
+        return live.state == .connected ? "LIVE" : "OFFLINE"
     }
 
     // MARK: - Content
 
     @ViewBuilder
-    private var contentView: some View {
+    private var content: some View {
         if viewModel.isLoading && viewModel.sessions.isEmpty {
-            loadingView
-        } else if viewModel.sessions.isEmpty {
-            emptyView
+            VStack(spacing: CRTTheme.Spacing.md) {
+                LoadingIndicator(size: .large)
+                CRTText("LOADING SESSIONS...", style: .caption, glowIntensity: .subtle, color: theme.dim)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            sessionsList
-        }
-    }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: CRTTheme.Spacing.sm) {
+                    if let error = viewModel.loadError {
+                        ErrorBanner(
+                            message: error,
+                            onRetry: { Task { await viewModel.load() } }
+                        )
+                    }
 
-    private var loadingView: some View {
-        VStack(spacing: CRTTheme.Spacing.md) {
-            LoadingIndicator(size: .large)
-            CRTText("SCANNING SESSIONS...", style: .caption, glowIntensity: .subtle, color: theme.dim)
+                    if viewModel.sessions.isEmpty && viewModel.loadError == nil {
+                        emptyView
+                    }
+
+                    ForEach(viewModel.open) { session in
+                        SessionRow(session: session) { openChat(with: session) }
+                    }
+
+                    if !viewModel.ended.isEmpty {
+                        CRTText("ENDED TODAY", style: .caption, glowIntensity: .subtle, color: theme.dim)
+                            .padding(.top, CRTTheme.Spacing.sm)
+                        ForEach(viewModel.ended) { session in
+                            SessionRow(session: session) { openChat(with: session) }
+                        }
+                    }
+                }
+                .padding(CRTTheme.Spacing.md)
+            }
+            .pullToRefresh { await viewModel.load() }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var emptyView: some View {
@@ -112,102 +105,145 @@ struct SessionsView: View {
             Image(systemName: "terminal")
                 .font(.system(size: 48))
                 .foregroundColor(theme.dim)
-
-            CRTText("NO ACTIVE SESSIONS", style: .subheader, glowIntensity: .subtle, color: theme.dim)
+            CRTText("NO SESSIONS YET", style: .subheader, glowIntensity: .subtle, color: theme.dim)
             CRTText(
-                "Sessions will appear here when agents are running.",
-                style: .body,
-                glowIntensity: .none,
-                color: theme.dim.opacity(0.6)
+                "Start Claude Code with the Adjutant plugin in one of your projects, and it shows up here.",
+                style: .body, glowIntensity: .none, color: theme.dim.opacity(0.6)
             )
             .multilineTextAlignment(.center)
         }
         .padding(CRTTheme.Spacing.xl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
     }
 
-    private var sessionsList: some View {
-        ScrollView {
-            LazyVStack(spacing: CRTTheme.Spacing.sm) {
-                ForEach(viewModel.sessions) { session in
-                    SessionRowView(
-                        session: session,
-                        isActive: session.id == viewModel.activeSessionId,
-                        onTap: {
-                            viewModel.switchTo(sessionId: session.id)
-                            onSessionSelected?(session)
-                            dismiss()
-                        },
-                        onKill: {
-                            Task { await viewModel.killSession(id: session.id) }
-                        }
-                    )
-                }
-
-                // Error banner
-                if let error = viewModel.errorMessage {
-                    ErrorBanner(
-                        message: error,
-                        onRetry: {
-                            Task { await viewModel.refresh() }
-                        },
-                        onDismiss: { viewModel.clearError() }
-                    )
-                }
-            }
-            .padding(.horizontal, CRTTheme.Spacing.md)
-            .padding(.vertical, CRTTheme.Spacing.sm)
-        }
-        .pullToRefresh {
-            await viewModel.refresh()
-        }
+    private func openChat(with session: ClaudeSession) {
+        coordinator.pendingChatAgentId = session.agentId
+        coordinator.selectTab(.chat)
     }
 }
 
-// MARK: - Session Switcher Button
+// MARK: - A session
 
-/// Compact button that shows the active session and opens the switcher sheet.
-struct SessionSwitcherButton: View {
+/// One session: its status, agent, project, first prompt and last activity. Tapping it opens the
+/// chat with its agent. While Remote Control is on for it, it can also be opened in the Claude app.
+struct SessionRow: View {
     @Environment(\.crtTheme) private var theme
-    @State private var showingSessions = false
+    @Environment(\.openURL) private var openURL
 
-    /// Optional callback when a session is selected
-    var onSessionSelected: ((ManagedSession) -> Void)?
+    let session: ClaudeSession
+    let onOpenChat: () -> Void
 
     var body: some View {
-        Button {
-            showingSessions = true
-        } label: {
-            Image(systemName: "terminal")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(theme.primary)
-                .frame(width: 32, height: 44)
+        VStack(alignment: .leading, spacing: CRTTheme.Spacing.xs) {
+            Button(action: onOpenChat) {
+                HStack(alignment: .top, spacing: CRTTheme.Spacing.sm) {
+                    StatusDot(session.status.badge, size: 10, pulse: session.status == .working)
+                        .padding(.top, 4)
+
+                    VStack(alignment: .leading, spacing: CRTTheme.Spacing.xxxs) {
+                        HStack(spacing: CRTTheme.Spacing.xs) {
+                            Text(session.status.label)
+                                .font(CRTTheme.Typography.font(size: 10, weight: .bold))
+                                .tracking(0.5)
+                                .foregroundColor(session.status.badge.color)
+                            Spacer(minLength: 0)
+                            Text(ServerTime.age(of: session.lastActivityAt))
+                                .font(CRTTheme.Typography.font(size: 10))
+                                .foregroundColor(theme.dim)
+                        }
+
+                        HStack(spacing: CRTTheme.Spacing.xs) {
+                            CRTText(
+                                session.agentId,
+                                style: .body,
+                                glowIntensity: .medium,
+                                color: theme.colorPalette?.color(for: session.agentId) ?? theme.primary
+                            )
+                            Text(session.place.uppercased())
+                                .font(CRTTheme.Typography.font(size: 8, weight: .bold))
+                                .tracking(0.5)
+                                .foregroundColor(theme.dim)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 3)
+                                        .stroke(theme.dim.opacity(0.4), lineWidth: 0.5)
+                                )
+                        }
+
+                        Text(session.title ?? "No prompt yet")
+                            .font(CRTTheme.Typography.font(size: 11))
+                            .foregroundColor(theme.primary.opacity(session.title == nil ? 0.4 : 0.7))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(theme.dim)
+                        .padding(.top, 4)
+                }
                 .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(session.agentId), \(session.status.label.lowercased()), \(session.place)")
+            .accessibilityHint("Opens the chat")
+
+            if let remote = session.remoteURL {
+                Button {
+                    openURL(remote)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.system(size: 11))
+                        Text("OPEN IN CLAUDE")
+                            .font(CRTTheme.Typography.font(size: 10, weight: .bold))
+                            .tracking(CRTTheme.Typography.letterSpacing)
+                    }
+                    .foregroundColor(theme.primary)
+                    .padding(.horizontal, CRTTheme.Spacing.sm)
+                    .padding(.vertical, CRTTheme.Spacing.xxs)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
+                            .stroke(theme.primary.opacity(0.4), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 10 + CRTTheme.Spacing.sm)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Sessions")
-        .sheet(isPresented: $showingSessions) {
-            SessionsView(onSessionSelected: onSessionSelected)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
+        .padding(.vertical, CRTTheme.Spacing.sm)
+        .padding(.horizontal, CRTTheme.Spacing.md)
+        .background(theme.background.panel.opacity(0.3))
+        .overlay(
+            RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
+                .stroke(theme.primary.opacity(session.isOpen ? 0.2 : 0.1), lineWidth: 1)
+        )
+        .cornerRadius(CRTTheme.CornerRadius.sm)
+        .opacity(session.isOpen ? 1 : 0.7)
     }
 }
 
-// MARK: - Preview
+// MARK: - Status
 
-#Preview("Sessions View") {
-    SessionsView()
-}
-
-#Preview("Session Switcher Button") {
-    VStack {
-        Spacer()
-        HStack {
-            SessionSwitcherButton()
-            Spacer()
+/// What a session's status looks like, the same on every screen.
+extension ClaudeSession.Status {
+    var label: String {
+        switch self {
+        case .working: return "WORKING"
+        case .waiting: return "WAITING FOR YOU"
+        case .finished: return "FINISHED"
+        case .ended: return "ENDED"
+        case .unknown: return "UNKNOWN"
         }
-        .padding()
     }
-    .background(CRTTheme.ColorTheme.pipboy.background.screen)
+
+    var badge: BadgeView.Style.StatusType {
+        switch self {
+        case .working: return .success
+        case .waiting: return .warning
+        case .finished: return .info
+        case .ended, .unknown: return .offline
+        }
+    }
 }

@@ -1,15 +1,13 @@
 import SwiftUI
 import AdjutantKit
 
-/// Detail view for a swarm project.
-/// Shows project info, active sessions, swarms, and actions to start agents or teams.
+/// Detail view for a project: its info, its Claude sessions, its style guide and files.
+/// Sessions are started in the Claude apps; tapping one opens the chat with its agent.
 struct SwarmProjectDetailView: View {
     @Environment(\.crtTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel: SwarmProjectDetailViewModel
     @EnvironmentObject private var coordinator: AppCoordinator
-    @State private var selectedSession: ManagedSession?
-    @State private var showCallsignPicker = false
 
     init(project: Project) {
         _viewModel = StateObject(wrappedValue: SwarmProjectDetailViewModel(project: project))
@@ -19,10 +17,8 @@ struct SwarmProjectDetailView: View {
         ScrollView {
             VStack(spacing: CRTTheme.Spacing.md) {
                 projectHeaderCard
-                autoDevelopCard
-                styleGuideCard
                 sessionsCard
-                swarmsCard
+                styleGuideCard
                 filesCard
                 actionsCard
             }
@@ -57,23 +53,6 @@ struct SwarmProjectDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This will unregister the project. Source files will not be deleted.")
-        }
-        .fullScreenCover(item: $selectedSession) { session in
-            let wsClient = WebSocketClient(
-                baseURL: AppState.shared.apiBaseURL,
-                apiKey: AppState.shared.apiKey
-            )
-            SessionChatView(session: session, wsClient: wsClient, showDismiss: true)
-        }
-        .sheet(isPresented: $showCallsignPicker) {
-            CallsignPickerView { callsignName in
-                Task {
-                    if let session = await viewModel.createSession(name: callsignName) {
-                        selectedSession = session
-                    }
-                }
-            }
-            .presentationDetents([.large])
         }
     }
 
@@ -112,72 +91,6 @@ struct SwarmProjectDetailView: View {
                     }
                 }
 
-                // Stats row
-                HStack(spacing: CRTTheme.Spacing.lg) {
-                    statItem(
-                        label: "SESSIONS",
-                        value: "\(viewModel.sessions.count)",
-                        color: viewModel.hasActiveSessions ? CRTTheme.State.success : theme.dim
-                    )
-                    statItem(
-                        label: "SWARMS",
-                        value: "\(viewModel.swarms.count)",
-                        color: !viewModel.swarms.isEmpty ? CRTTheme.State.info : theme.dim
-                    )
-                    statItem(
-                        label: "MODE",
-                        value: viewModel.project.mode.uppercased(),
-                        color: theme.dim
-                    )
-                }
-                .padding(.top, CRTTheme.Spacing.xs)
-            }
-        }
-    }
-
-    private func statItem(label: String, value: String, color: Color) -> some View {
-        VStack(spacing: CRTTheme.Spacing.xxxs) {
-            CRTText(value, style: .body, glowIntensity: .subtle, color: color)
-            CRTText(label, style: .caption, glowIntensity: .subtle, color: theme.dim)
-        }
-    }
-
-    // MARK: - Auto-Develop Card
-
-    private var autoDevelopCard: some View {
-        CRTCard(style: .standard) {
-            VStack(spacing: CRTTheme.Spacing.sm) {
-                HStack {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .foregroundColor(theme.primary)
-                    CRTText("AUTO-DEVELOP", style: .subheader)
-                    Spacer()
-                    if viewModel.isTogglingAutoDevelop {
-                        LoadingIndicator(size: .small)
-                    } else {
-                        CRTToggle(isOn: Binding(
-                            get: { viewModel.autoDevelopEnabled },
-                            set: { _ in
-                                Task<Void, Never> { await viewModel.toggleAutoDevelop() }
-                            }
-                        ))
-                    }
-                }
-
-                if viewModel.autoDevelopEnabled, let status = viewModel.autoDevelopStatus {
-                    Divider()
-                        .background(theme.dim.opacity(0.3))
-
-                    if status.paused {
-                        EscalationBannerView(
-                            onSubmitVision: { vision in
-                                Task<Void, Never> { await viewModel.updateVisionContext(vision) }
-                            }
-                        )
-                    } else {
-                        AutoDevelopStatusView(status: status)
-                    }
-                }
             }
         }
     }
@@ -295,7 +208,7 @@ struct SwarmProjectDetailView: View {
                 HStack {
                     Image(systemName: "terminal")
                         .foregroundColor(theme.primary)
-                    CRTText("SESSIONS", style: .subheader)
+                    CRTText("OPEN SESSIONS", style: .subheader)
                     Spacer()
                     CRTText("\(viewModel.sessions.count)", style: .caption, glowIntensity: .subtle, color: theme.dim)
                 }
@@ -304,132 +217,24 @@ struct SwarmProjectDetailView: View {
                     .background(theme.dim.opacity(0.3))
 
                 if viewModel.sessions.isEmpty {
-                    CRTText("NO ACTIVE SESSIONS", style: .caption, glowIntensity: .subtle, color: theme.dim)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, CRTTheme.Spacing.sm)
-                } else {
-                    ForEach(viewModel.sessions) { session in
-                        sessionRow(session)
-                    }
-                }
-            }
-        }
-    }
-
-    private func sessionRow(_ session: ManagedSession) -> some View {
-        Button {
-            selectedSession = session
-        } label: {
-            HStack(spacing: CRTTheme.Spacing.sm) {
-                StatusDot(
-                    sessionStatusDot(session.status),
-                    size: 8,
-                    pulse: session.status == .working
-                )
-
-                VStack(alignment: .leading, spacing: 2) {
-                    CRTText(session.name.uppercased(), style: .caption, color: theme.primary)
                     CRTText(
-                        "\(session.mode.rawValue.uppercased()) \u{2022} \(session.workspaceType.rawValue.uppercased())",
+                        "NO OPEN SESSIONS. START CLAUDE CODE IN THIS PROJECT.",
                         style: .caption,
+                        glowIntensity: .subtle,
                         color: theme.dim
                     )
-                }
-
-                Spacer()
-
-                // Status label
-                CRTText(
-                    session.status.rawValue.replacingOccurrences(of: "_", with: " ").uppercased(),
-                    style: .caption,
-                    color: sessionStatusColor(session.status)
-                )
-
-                // Kill button
-                Button {
-                    Task { await viewModel.killSession(session) }
-                } label: {
-                    Image(systemName: "xmark.circle")
-                        .font(.system(size: 14))
-                        .foregroundColor(CRTTheme.State.error.opacity(0.7))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.vertical, CRTTheme.Spacing.xs)
-            .padding(.horizontal, CRTTheme.Spacing.xs)
-            .background(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                    .fill(theme.dim.opacity(0.05))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                    .stroke(
-                        session.status != .offline ? theme.primary.opacity(0.2) : theme.dim.opacity(0.15),
-                        lineWidth: 1
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Swarms Card
-
-    private var swarmsCard: some View {
-        CRTCard(style: .standard) {
-            VStack(alignment: .leading, spacing: CRTTheme.Spacing.sm) {
-                HStack {
-                    Image(systemName: "person.3.sequence")
-                        .foregroundColor(theme.primary)
-                    CRTText("SWARMS", style: .subheader)
-                    Spacer()
-                    CRTText("\(viewModel.swarms.count)", style: .caption, glowIntensity: .subtle, color: theme.dim)
-                }
-
-                Divider()
-                    .background(theme.dim.opacity(0.3))
-
-                if viewModel.swarms.isEmpty {
-                    CRTText("NO ACTIVE SWARMS", style: .caption, glowIntensity: .subtle, color: theme.dim)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, CRTTheme.Spacing.sm)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, CRTTheme.Spacing.sm)
                 } else {
-                    ForEach(viewModel.swarms) { swarm in
-                        swarmRow(swarm)
+                    ForEach(viewModel.sessions) { session in
+                        SessionRow(session: session) {
+                            coordinator.pendingChatAgentId = session.agentId
+                            coordinator.selectTab(.chat)
+                        }
                     }
                 }
             }
         }
-    }
-
-    private func swarmRow(_ swarm: SwarmInfo) -> some View {
-        HStack(spacing: CRTTheme.Spacing.sm) {
-            StatusDot(.success, size: 8, pulse: true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                CRTText("SWARM \(swarm.id.prefix(8).uppercased())", style: .caption, color: theme.primary)
-                CRTText(
-                    "\(swarm.agents.count) AGENTS",
-                    style: .caption,
-                    color: theme.dim
-                )
-            }
-
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(theme.dim)
-        }
-        .padding(.vertical, CRTTheme.Spacing.xs)
-        .padding(.horizontal, CRTTheme.Spacing.xs)
-        .background(
-            RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                .fill(theme.dim.opacity(0.05))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                .stroke(theme.primary.opacity(0.2), lineWidth: 1)
-        )
     }
 
     // MARK: - Files Card
@@ -481,36 +286,6 @@ struct SwarmProjectDetailView: View {
 
                 Divider()
                     .background(theme.dim.opacity(0.3))
-
-                // Start Agent button — tap for random callsign, long-press to choose
-                actionButton(
-                    icon: "plus.circle",
-                    label: "START AGENT",
-                    isLoading: viewModel.isCreatingSession
-                ) {
-                    Task {
-                        if let session = await viewModel.createSession() {
-                            selectedSession = session
-                        }
-                    }
-                }
-                .simultaneousGesture(
-                    LongPressGesture(minimumDuration: 0.5)
-                        .onEnded { _ in
-                            let impact = UIImpactFeedbackGenerator(style: .heavy)
-                            impact.impactOccurred()
-                            showCallsignPicker = true
-                        }
-                )
-
-                // Start Team button
-                actionButton(
-                    icon: "person.3.fill",
-                    label: "START TEAM (3 AGENTS)",
-                    isLoading: viewModel.isCreatingSwarm
-                ) {
-                    Task { _ = await viewModel.createSwarm() }
-                }
 
                 // Select as current project (if not already selected)
                 if AppState.shared.selectedProject?.id != viewModel.project.id {
@@ -594,25 +369,6 @@ struct SwarmProjectDetailView: View {
         .disabled(isLoading)
     }
 
-    // MARK: - Helpers
-
-    private func sessionStatusDot(_ status: SessionStatus) -> BadgeView.Style.StatusType {
-        switch status {
-        case .working: return .success
-        case .idle: return .info
-        case .waitingPermission: return .warning
-        case .offline: return .offline
-        }
-    }
-
-    private func sessionStatusColor(_ status: SessionStatus) -> Color {
-        switch status {
-        case .working: return CRTTheme.State.success
-        case .idle: return CRTTheme.State.info
-        case .waitingPermission: return CRTTheme.State.warning
-        case .offline: return theme.dim
-        }
-    }
 }
 
 // MARK: - Color(hexString:)

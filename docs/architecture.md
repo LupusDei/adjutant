@@ -99,7 +99,7 @@ How to write such pages is described in [proposal-page-authoring.md](proposal-pa
 
 ## Claude sessions
 
-Adjutant starts no agents. The user starts Claude Code, in the desktop app or a terminal, and the plugin's hooks (`hooks/hooks.json`) tell Adjutant about it: when the session starts, at every prompt, when it stops, when it waits for the user and when it ends. `claude-session-service.ts` keeps them, and the web app lists them under Sessions.
+Adjutant starts no agents. The user starts Claude Code, in the desktop app or a terminal, and the plugin's hooks (`hooks/hooks.json`) tell Adjutant about it: when the session starts, at every prompt, when it stops, when it waits for the user and when it ends. `claude-session-service.ts` keeps them, and the web app and the iPhone app list them under Sessions.
 
 **The hooks must never get in the way.** They give up after a second or two and stay silent when Adjutant doesn't answer, so Claude Code works the same with Adjutant switched off. `ADJUTANT_URL` points them, and the MCP connection, at another Adjutant, such as the sandbox.
 

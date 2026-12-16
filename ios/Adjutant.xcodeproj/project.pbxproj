@@ -47,7 +47,6 @@
 		A0123456000000000000C139 /* AgentListViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C139 /* AgentListViewModelTests.swift */; };
 		A0123456000000000000C10D /* NotificationSuppressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C10D /* NotificationSuppressionTests.swift */; };
 		A0123456000000000000C10C /* DependencyContainerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C10C /* DependencyContainerTests.swift */; };
-		A0123456000000000000C1A1 /* SessionChatViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C1A1 /* SessionChatViewModelTests.swift */; };
 		A0123456000000000000C191 /* OpenQuestionsViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C191 /* OpenQuestionsViewModelTests.swift */; };
 		A0123456000000000000C159 /* SpeechRecognitionServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C159 /* SpeechRecognitionServiceTests.swift */; };
 		A0123456000000000000C158 /* BaseViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C158 /* BaseViewModelTests.swift */; };
@@ -165,7 +164,6 @@
 		A0123457000000000000C139 /* AgentListViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentListViewModelTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C10D /* NotificationSuppressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSuppressionTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C10C /* DependencyContainerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyContainerTests.swift; sourceTree = "<group>"; };
-		A0123457000000000000C1A1 /* SessionChatViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionChatViewModelTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C191 /* OpenQuestionsViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenQuestionsViewModelTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C159 /* SpeechRecognitionServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognitionServiceTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C158 /* BaseViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BaseViewModelTests.swift; sourceTree = "<group>"; };
@@ -375,7 +373,6 @@
 				A012345D000000000000C160 /* SwarmOverview */,
 				A012345D000000000000C170 /* Projects */,
 				A012345D000000000000C190 /* Questions */,
-				A012345D000000000000C1A0 /* Sessions */,
 				A012345D000000000000C180 /* Proposals */,
 				A012345D000000000000C1B0 /* Settings */,
 			);
@@ -388,14 +385,6 @@
 				A0123457000000000000C191 /* OpenQuestionsViewModelTests.swift */,
 			);
 			path = Questions;
-			sourceTree = "<group>";
-		};
-		A012345D000000000000C1A0 /* Sessions */ = {
-			isa = PBXGroup;
-			children = (
-				A0123457000000000000C1A1 /* SessionChatViewModelTests.swift */,
-			);
-			path = Sessions;
 			sourceTree = "<group>";
 		};
 		A012345D000000000000C180 /* Proposals */ = {
@@ -767,7 +756,6 @@
 				A0123456000000000000C139 /* AgentListViewModelTests.swift in Sources */,
 				A0123456000000000000C10D /* NotificationSuppressionTests.swift in Sources */,
 				A0123456000000000000C10C /* DependencyContainerTests.swift in Sources */,
-				A0123456000000000000C1A1 /* SessionChatViewModelTests.swift in Sources */,
 				A0123456000000000000C191 /* OpenQuestionsViewModelTests.swift in Sources */,
 				A0123456000000000000C159 /* SpeechRecognitionServiceTests.swift in Sources */,
 				A0123456000000000000C158 /* BaseViewModelTests.swift in Sources */,

@@ -80,26 +80,4 @@ final class AgentListViewModelTests: XCTestCase {
         XCTAssertEqual(names, ["nova"])
         XCTAssertEqual(sut.statusCounts, [.working: 2, .blocked: 1])
     }
-
-    func testEndsTheSessionOfAnAgent() async {
-        let agent = CrewMember.sample("raynor", sessionId: "session-1", injectable: true)
-        server.agents = [agent]
-        await sut.refresh()
-        server.agents = []
-
-        let isGone = await sut.terminateAgent(agent)
-
-        XCTAssertTrue(isGone)
-        XCTAssertTrue(server.requests.contains("DELETE /sessions/session-1"))
-        XCTAssertEqual(names, [])
-    }
-
-    func testSaysWhyAnAgentIsStillThere() async {
-        server.failure = (404, "Session not found: session-1")
-
-        let isGone = await sut.terminateAgent(.sample("raynor", sessionId: "session-1", injectable: true))
-
-        XCTAssertFalse(isGone)
-        XCTAssertEqual(sut.errorMessage, "Session not found: session-1")
-    }
 }

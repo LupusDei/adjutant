@@ -3,7 +3,7 @@ import AdjutantKit
 
 /// Detail view for a persona showing full trait breakdown, radar chart, and prompt preview.
 /// Displays trait values as read-only stepped bars grouped by category, with a scrollable
-/// prompt preview section and action buttons for edit and deploy.
+/// prompt preview section and action buttons for edit and delete.
 struct PersonaDetailView: View {
     @Environment(\.crtTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -14,7 +14,6 @@ struct PersonaDetailView: View {
     @State private var promptText: String?
     @State private var isLoadingPrompt = false
     @State private var showingEditor = false
-    @State private var showingDeploySheet = false
     @State private var showDeleteConfirmation = false
     @State private var isDeleting = false
 
@@ -59,9 +58,6 @@ struct PersonaDetailView: View {
         }
         .sheet(isPresented: $showingEditor) {
             PersonaEditorView(persona: persona, onSaved: { dismiss() })
-        }
-        .sheet(isPresented: $showingDeploySheet) {
-            DeployPersonaSheet(persona: persona, onDeployed: { dismiss() })
         }
     }
 
@@ -212,11 +208,6 @@ struct PersonaDetailView: View {
             HStack(spacing: CRTTheme.Spacing.sm) {
                 CRTButton("EDIT", variant: .secondary, size: .medium) {
                     showingEditor = true
-                }
-                .frame(maxWidth: .infinity)
-
-                CRTButton("DEPLOY", variant: .primary, size: .medium) {
-                    showingDeploySheet = true
                 }
                 .frame(maxWidth: .infinity)
             }

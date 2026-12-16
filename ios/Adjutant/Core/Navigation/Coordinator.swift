@@ -79,7 +79,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
         switch self {
         case .overview: return "OVERVIEW"
         case .chat: return "CHAT"
-        case .crew: return "AGENTS"
+        case .crew: return "SESSIONS"
         case .projects: return "PROJECTS"
         case .tasks: return "TASKS"
         case .timeline: return "TIMELINE"

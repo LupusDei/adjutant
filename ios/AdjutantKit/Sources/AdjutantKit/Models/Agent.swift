@@ -30,11 +30,8 @@ public struct CrewMember: Codable, Identifiable, Equatable, Hashable {
     public let contextPercent: Double?
     /// Linked persona ID (nil if agent has no persona)
     public let personaId: String?
-    /// Whether the agent runs in a terminal on the server's computer. The others are only connected,
-    /// and Adjutant can't end them.
+    /// Whether Adjutant hands the agent its messages, rather than waiting for it to read them.
     public let injectable: Bool?
-
-    public var canBeTerminated: Bool { injectable == true }
 
     public init(
         id: String,
@@ -74,29 +71,4 @@ public struct CrewMember: Codable, Identifiable, Equatable, Hashable {
         case id, name, type, status, project, currentTask, unreadMail
         case firstSubject, firstFrom, branch, sessionId, cost, contextPercent, personaId, injectable
     }
-}
-
-/// Request to spawn a new agent session
-public struct SpawnAgentRequest: Encodable {
-    public let projectPath: String?
-    public let projectId: String?
-    public let callsign: String?
-    public let personaId: String?
-
-    public init(projectPath: String? = nil, projectId: String? = nil, callsign: String? = nil, personaId: String? = nil) {
-        self.projectPath = projectPath
-        self.projectId = projectId
-        self.callsign = callsign
-        self.personaId = personaId
-    }
-}
-
-/// Response from spawning a new agent session
-public struct SpawnAgentResponse: Codable {
-    public let sessionId: String?
-    public let callsign: String?
-    public let projectPath: String?
-    public let spawned: Bool
-    public let personaId: String?
-    public let personaName: String?
 }
