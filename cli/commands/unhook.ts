@@ -1,8 +1,8 @@
 /**
- * `adjutant unhook` — Remove Adjutant plugin hooks from Claude Code.
+ * `adjutant unhook` — Remove the Adjutant plugin from Claude Code.
  *
  * Disables and uninstalls the adjutant-agent plugin, then removes
- * any legacy manual hook entries from settings.json.
+ * any hook entries that older versions left in settings.json.
  *
  * Idempotent: safe to run multiple times.
  */
@@ -81,6 +81,6 @@ export async function runUnhook(): Promise<number> {
 
   for (const r of results) printCheck(r);
   printSummary(results);
-  printSuccess("\nAdjutant hooks removed. Run `adjutant init` to re-enable.");
+  printSuccess("\nAdjutant plugin removed. Run `adjutant init` to re-enable.");
   return 0;
 }

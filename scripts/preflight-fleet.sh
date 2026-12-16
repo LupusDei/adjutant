@@ -119,6 +119,7 @@ fi
   echo ""
   echo "What to do instead:"
   echo "  - Use the supervised fleet that is already up (http://localhost:$FRONTEND_PORT)."
+  echo "  - Try out a change on a separate copy:  npm run sandbox"
   echo "  - Restart it:  launchctl kickstart -k gui/\$UID/com.adjutant.backend"
   echo "  - Stop it first if you really want a foreground dev stack:"
   echo "      launchctl bootout gui/\$UID/com.adjutant.backend gui/\$UID/com.adjutant.frontend"

@@ -1,13 +1,14 @@
 /**
- * `adjutant init` — Bootstrap a fresh Adjutant installation.
+ * `adjutant init` — Connect a project to Adjutant.
  *
- * Creates .adjutant/PRIME.md, .mcp.json, registers Claude Code hooks,
- * checks dependencies, and initializes the SQLite database.
+ * Writes .mcp.json, installs the Claude Code plugin and the persona hook, and registers the
+ * project with the backend. Inside the Adjutant repo it also checks the dependencies and the
+ * database.
  *
  * Idempotent: safe to run multiple times.
  */
 
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { readFileSync } from "fs";
 import { basename, dirname, join } from "path";
 import { fileURLToPath } from "url";
 
@@ -18,68 +19,18 @@ import {
   parseJsonFile,
   writeJsonFile,
   getAdjutantDbPath,
-  getGlobalAdjutantDir,
 } from "../lib/checks.js";
+import { MCP_SERVER_ENTRY } from "../lib/mcp-config.js";
 import { installPlugin } from "../lib/plugin.js";
 import { installPersonaInjectHook } from "../lib/persona-inject.js";
-import { QUALITY_FILES, loadTemplate } from "../lib/quality-templates.js";
 import { printHeader, printCheck, printSummary, printSuccess, printError, type CheckResult } from "../lib/output.js";
-import { PRIME_MD_CONTENT } from "../lib/prime.js";
 
-interface InitOptions {
-  force: boolean;
-}
-
-const MCP_CONFIG = {
-  mcpServers: {
-    adjutant: {
-      type: "http",
-      url: "http://localhost:4201/mcp",
-      headers: {
-        "X-Agent-Id": "${ADJUTANT_AGENT_ID:-unknown}",
-        "X-Project-Root": "${ADJUTANT_PROJECT_ROOT:-}",
-      },
-    },
-  },
-};
-
-function initAdjutantDir(projectRoot: string, force: boolean): CheckResult {
-  const adjDir = join(projectRoot, ".adjutant");
-  const primePath = join(adjDir, "PRIME.md");
-
-  if (!dirExists(adjDir)) {
-    mkdirSync(adjDir, { recursive: true });
-  }
-
-  if (fileExists(primePath) && !force) {
-    return { name: ".adjutant/PRIME.md", status: "skipped", message: "already exists" };
-  }
-
-  writeFileSync(primePath, PRIME_MD_CONTENT, "utf-8");
-  return { name: ".adjutant/PRIME.md", status: "created" };
-}
-
-function initGlobalPrime(force: boolean): CheckResult {
-  const globalDir = getGlobalAdjutantDir();
-  const primePath = join(globalDir, "PRIME.md");
-
-  if (!dirExists(globalDir)) {
-    mkdirSync(globalDir, { recursive: true });
-  }
-
-  if (fileExists(primePath) && !force) {
-    return { name: "~/.adjutant/PRIME.md", status: "skipped", message: "already exists" };
-  }
-
-  writeFileSync(primePath, PRIME_MD_CONTENT, "utf-8");
-  return { name: "~/.adjutant/PRIME.md", status: "created", message: "default global PRIME.md" };
-}
-
-function initMcpJson(projectRoot: string): CheckResult {
+/** Write .mcp.json, or add Adjutant to the servers that are already in it. */
+export function initMcpJson(projectRoot: string): CheckResult {
   const { exists, hasAdjutant, malformed } = mcpJsonValid(projectRoot);
 
   if (!exists) {
-    writeJsonFile(join(projectRoot, ".mcp.json"), MCP_CONFIG);
+    writeJsonFile(join(projectRoot, ".mcp.json"), { mcpServers: { adjutant: MCP_SERVER_ENTRY } });
     return { name: ".mcp.json", status: "created" };
   }
 
@@ -95,7 +46,7 @@ function initMcpJson(projectRoot: string): CheckResult {
   const mcpPath = join(projectRoot, ".mcp.json");
   const existing = parseJsonFile<Record<string, unknown>>(mcpPath) ?? {};
   const servers = (existing.mcpServers ?? {}) as Record<string, unknown>;
-  servers.adjutant = MCP_CONFIG.mcpServers.adjutant;
+  servers.adjutant = MCP_SERVER_ENTRY;
   existing.mcpServers = servers;
   writeJsonFile(mcpPath, existing);
 
@@ -136,50 +87,11 @@ function checkDatabase(): CheckResult {
   };
 }
 
-/**
- * Scaffold quality-gate files (testing rules, code review, CI, etc.) into a project.
- *
- * Copies templates from cli/templates/quality/ to their destination paths.
- * Respects skipIfExists (e.g. ci.yml is never overwritten) and force flag.
- *
- * @param projectRoot - Absolute path to the project root directory
- * @param force - If true, overwrite existing files (except those with skipIfExists)
- * @returns Array of CheckResults describing what was created or skipped
- */
-export function scaffoldQualityFiles(projectRoot: string, force: boolean): CheckResult[] {
-  const results: CheckResult[] = [];
-
-  for (const qf of QUALITY_FILES) {
-    const fullPath = join(projectRoot, qf.destPath);
-
-    if (qf.skipIfExists && fileExists(fullPath)) {
-      results.push({ name: qf.destPath, status: "skipped", message: "existing CI config preserved" });
-      continue;
-    }
-
-    if (fileExists(fullPath) && !force) {
-      results.push({ name: qf.destPath, status: "skipped", message: "already exists" });
-      continue;
-    }
-
-    mkdirSync(dirname(fullPath), { recursive: true });
-    writeFileSync(fullPath, loadTemplate(qf.templateName), "utf-8");
-
-    if (qf.executable) {
-      chmodSync(fullPath, 0o755);
-    }
-
-    results.push({ name: qf.destPath, status: "created" });
-  }
-
-  return results;
-}
-
 // ── registerProject() — register the repo with the backend on init (adj-125) ──
 //
 // Before this, `adjutant init` only wrote local files and NEVER told the backend the
 // project exists, so a freshly-init'd repo was invisible to the dashboard, agents, and
-// MCP routing while init still reported success — a silent skip the Commander noticed
+// MCP routing while init still reported success — a silent skip the user noticed
 // before we did. This posts { path, name } to the backend's POST /api/projects (the same
 // endpoint the manual `curl` workaround used), reading the backend origin from the very
 // `.mcp.json` init just wrote (NOT hardcoded, so a customized port is honored).
@@ -328,16 +240,10 @@ export async function runRealRegisterProject(projectRoot: string): Promise<Check
   });
 }
 
-export async function runInit(options: InitOptions): Promise<number> {
+export async function runInit(): Promise<number> {
   printHeader("Adjutant Init");
   const projectRoot = process.cwd();
   const results: CheckResult[] = [];
-
-  // Global default PRIME.md (~/.adjutant/PRIME.md)
-  results.push(initGlobalPrime(options.force));
-
-  // Local .adjutant/ dir + PRIME.md (repo-specific override)
-  results.push(initAdjutantDir(projectRoot, options.force));
 
   // adj-013.2.3: .mcp.json creation/validation
   results.push(initMcpJson(projectRoot));
@@ -362,9 +268,6 @@ export async function runInit(options: InitOptions): Promise<number> {
     results.push(checkDatabase());
   }
 
-  // Quality-gate files (testing rules, code review, CI, etc.)
-  results.push(...scaffoldQualityFiles(projectRoot, options.force));
-
   // adj-125: register the project with the backend so a freshly-init'd repo appears in
   // the dashboard / agents / MCP routing without a manual step. Runs after .mcp.json is
   // written (it sources the backend origin from there). A down backend WARNS loudly.
@@ -377,7 +280,7 @@ export async function runInit(options: InitOptions): Promise<number> {
   printSummary(results);
 
   // Make a non-registration LOUD: the original bug (adj-125) was that init reported
-  // success while silently skipping registration, so the Commander had no signal. A
+  // success while silently skipping registration, so the user had no signal. A
   // warn/fail here gets an explicit, unmissable banner naming the manual fallback.
   if (registration.status === "warn" || registration.status === "fail") {
     printError(`\n⚠ Project NOT registered with the backend.\n  ${registration.message}`);

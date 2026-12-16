@@ -1,23 +1,24 @@
 /**
- * `adjutant upgrade` — Repair and upgrade local Adjutant files.
+ * `adjutant upgrade` — Bring a project's connection to Adjutant up to date.
  *
- * Updates PRIME.md (local + global), refreshes .mcp.json config,
- * reinstalls the Claude Code plugin, and reports what changed.
+ * Repairs .mcp.json, updates the Claude Code plugin, and removes what older versions left
+ * behind.
  */
 
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { readdirSync, readFileSync, rmSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 
 import {
+  commandAvailable,
   fileExists,
-  dirExists,
   mcpJsonValid,
   parseJsonFile,
   writeJsonFile,
   getGlobalAdjutantDir,
 } from "../lib/checks.js";
-import { installPlugin } from "../lib/plugin.js";
+import { MCP_SERVER_ENTRY, OLD_PROJECT_ROOT } from "../lib/mcp-config.js";
+import { installPlugin, updatePlugin } from "../lib/plugin.js";
 import {
   printHeader,
   printCheck,
@@ -26,7 +27,6 @@ import {
   printError,
   type CheckResult,
 } from "../lib/output.js";
-import { QUALITY_FILES, loadTemplate } from "../lib/quality-templates.js";
 
 /** Resolve the adjutant package root from this module's location. */
 function getPackageRoot(): string {
@@ -34,115 +34,36 @@ function getPackageRoot(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 }
 
-/** Read the canonical PRIME.md from the installed package. */
-function getCanonicalPrimeContent(packageRoot: string): string {
-  const primePath = join(packageRoot, ".adjutant", "PRIME.md");
-  return readFileSync(primePath, "utf-8");
-}
+/** How every version of the agent protocol began that older versions copied into projects. */
+const OLD_PROTOCOL_START = "# Adjutant Agent Protocol";
 
-/** Compare and optionally update a PRIME.md file. Returns the check result. */
-function upgradePrimeFile(
-  targetPath: string,
-  displayName: string,
-  canonicalContent: string,
-): CheckResult {
-  if (!fileExists(targetPath)) {
-    const targetDir = dirname(targetPath);
-    if (!dirExists(targetDir)) {
-      mkdirSync(targetDir, { recursive: true });
-    }
-    writeFileSync(targetPath, canonicalContent, "utf-8");
-    return { name: displayName, status: "created", message: "did not exist — created" };
+/**
+ * Remove the agent protocol that older versions wrote to `PRIME.md`. Nothing loads it any more,
+ * but an agent looking around in the project could still follow it.
+ *
+ * @param dir - The `.adjutant` folder to clean up. It goes too if nothing else is in it.
+ * @returns What happened, or null when there was no such file
+ */
+export function removeOldProtocol(dir: string, displayName: string): CheckResult | null {
+  const path = join(dir, "PRIME.md");
+  if (!fileExists(path)) return null;
+
+  if (!readFileSync(path, "utf-8").startsWith(OLD_PROTOCOL_START)) {
+    return { name: displayName, status: "skipped", message: "not written by Adjutant, left alone" };
   }
 
-  const currentContent = readFileSync(targetPath, "utf-8");
-  if (currentContent === canonicalContent) {
-    return { name: displayName, status: "pass", message: "up to date" };
-  }
-
-  // Content differs — update it
-  const currentLines = currentContent.split("\n").length;
-  const newLines = canonicalContent.split("\n").length;
-  writeFileSync(targetPath, canonicalContent, "utf-8");
-  return {
-    name: displayName,
-    status: "created",
-    message: `updated (${currentLines} → ${newLines} lines)`,
-  };
+  rmSync(path);
+  if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true });
+  return { name: displayName, status: "created", message: "removed, the text comes with Adjutant now" };
 }
-
-/** Sync all quality files from templates into the project. */
-export function syncQualityFiles(projectRoot: string, force = false): CheckResult[] {
-  const results: CheckResult[] = [];
-
-  for (const qf of QUALITY_FILES) {
-    const fullPath = join(projectRoot, qf.destPath);
-    const templateContent = loadTemplate(qf.templateName);
-
-    if (!fileExists(fullPath)) {
-      // Missing file — always create, even for skipIfExists entries
-      const dir = dirname(fullPath);
-      if (!dirExists(dir)) {
-        mkdirSync(dir, { recursive: true });
-      }
-      writeFileSync(fullPath, templateContent, "utf-8");
-      if (qf.executable) {
-        chmodSync(fullPath, 0o755);
-      }
-      results.push({ name: qf.destPath, status: "created", message: "did not exist — created" });
-      continue;
-    }
-
-    // File exists — skipIfExists entries are never overwritten
-    if (qf.skipIfExists) {
-      results.push({ name: qf.destPath, status: "skipped", message: "existing file preserved" });
-      continue;
-    }
-
-    const currentContent = readFileSync(fullPath, "utf-8");
-    if (currentContent === templateContent) {
-      results.push({ name: qf.destPath, status: "pass", message: "up to date" });
-      continue;
-    }
-
-    // Content differs — only overwrite with --force, otherwise skip
-    if (!force) {
-      results.push({ name: qf.destPath, status: "skipped", message: "differs from package (use --force to overwrite)" });
-      continue;
-    }
-
-    const currentLines = currentContent.split("\n").length;
-    const newLines = templateContent.split("\n").length;
-    writeFileSync(fullPath, templateContent, "utf-8");
-    if (qf.executable) {
-      chmodSync(fullPath, 0o755);
-    }
-    results.push({
-      name: qf.destPath,
-      status: "created",
-      message: `updated (${currentLines} → ${newLines} lines)`,
-    });
-  }
-
-  return results;
-}
-
-const MCP_CONFIG_ENTRY = {
-  type: "http",
-  url: "http://localhost:4201/mcp",
-  headers: {
-    "X-Agent-Id": "${ADJUTANT_AGENT_ID:-unknown}",
-    "X-Project-Root": "${ADJUTANT_PROJECT_ROOT:-}",
-  },
-};
 
 /** Check and upgrade .mcp.json. */
-function upgradeMcpJson(projectRoot: string): CheckResult {
+export function upgradeMcpJson(projectRoot: string): CheckResult {
   const { exists, hasAdjutant, malformed } = mcpJsonValid(projectRoot);
   const mcpPath = join(projectRoot, ".mcp.json");
 
   if (!exists) {
-    writeJsonFile(mcpPath, { mcpServers: { adjutant: MCP_CONFIG_ENTRY } });
+    writeJsonFile(mcpPath, { mcpServers: { adjutant: MCP_SERVER_ENTRY } });
     return { name: ".mcp.json", status: "created" };
   }
 
@@ -153,7 +74,7 @@ function upgradeMcpJson(projectRoot: string): CheckResult {
   if (!hasAdjutant) {
     const existing = parseJsonFile<Record<string, unknown>>(mcpPath) ?? {};
     const servers = (existing.mcpServers ?? {}) as Record<string, unknown>;
-    servers.adjutant = MCP_CONFIG_ENTRY;
+    servers.adjutant = MCP_SERVER_ENTRY;
     existing.mcpServers = servers;
     writeJsonFile(mcpPath, existing);
     return { name: ".mcp.json", status: "created", message: "added adjutant server entry" };
@@ -170,32 +91,29 @@ function upgradeMcpJson(projectRoot: string): CheckResult {
 
   // Add type field if missing
   if (!currentConfig.type) {
-    currentConfig.type = "http";
+    currentConfig.type = MCP_SERVER_ENTRY.type;
     updates.push("type: http");
   }
 
-  // adj-138: Add X-Project-Root header if missing — without this, agents
-  // spawned for other projects resolve to Adjutant's project context
+  // Add the headers that are missing. A value someone set by hand stays, such as a fixed
+  // agent name. What older versions wrote for the project folder is replaced.
   const headers = (currentConfig.headers ?? {}) as Record<string, string>;
-  if (!headers["X-Project-Root"]) {
-    headers["X-Project-Root"] = "${ADJUTANT_PROJECT_ROOT:-}";
-    currentConfig.headers = headers;
-    updates.push("X-Project-Root header");
+  for (const [name, value] of Object.entries(MCP_SERVER_ENTRY.headers)) {
+    if (headers[name] && headers[name] !== OLD_PROJECT_ROOT) continue;
+    headers[name] = value;
+    updates.push(`${name} header`);
   }
+  currentConfig.headers = headers;
 
   if (updates.length > 0) {
     writeJsonFile(mcpPath, existing);
-    return { name: ".mcp.json", status: "created", message: `added ${updates.join(", ")}` };
+    return { name: ".mcp.json", status: "created", message: `updated ${updates.join(", ")}` };
   }
 
   return { name: ".mcp.json", status: "pass", message: "up to date" };
 }
 
-interface UpgradeOptions {
-  force?: boolean;
-}
-
-export async function runUpgrade(options: UpgradeOptions = {}): Promise<number> {
+export async function runUpgrade(): Promise<number> {
   const packageRoot = getPackageRoot();
   const pkg = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf-8"));
   const projectRoot = process.cwd();
@@ -203,56 +121,20 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<number> 
   printHeader(`Adjutant Upgrade (v${pkg.version})`);
   const results: CheckResult[] = [];
 
-  // 1. Read canonical PRIME.md from the package
-  let canonicalContent: string;
-  try {
-    canonicalContent = getCanonicalPrimeContent(packageRoot);
-  } catch {
-    results.push({
-      name: "Package PRIME.md",
-      status: "fail",
-      message: "could not read .adjutant/PRIME.md from package",
-    });
-    for (const r of results) printCheck(r);
-    printSummary(results);
-    return 1;
+  // 1. Clear out the copies of the agent protocol, here and in the home folder
+  for (const result of [
+    removeOldProtocol(join(projectRoot, ".adjutant"), ".adjutant/PRIME.md"),
+    removeOldProtocol(getGlobalAdjutantDir(), "~/.adjutant/PRIME.md"),
+  ]) {
+    if (result) results.push(result);
   }
-  results.push({ name: "Package PRIME.md", status: "pass", message: `source: ${packageRoot}` });
 
-  // 2. Upgrade local .adjutant/PRIME.md
-  results.push(
-    upgradePrimeFile(
-      join(projectRoot, ".adjutant", "PRIME.md"),
-      ".adjutant/PRIME.md",
-      canonicalContent,
-    ),
-  );
-
-  // 3. Upgrade global ~/.adjutant/PRIME.md
-  results.push(
-    upgradePrimeFile(
-      join(getGlobalAdjutantDir(), "PRIME.md"),
-      "~/.adjutant/PRIME.md",
-      canonicalContent,
-    ),
-  );
-
-  // 4. Upgrade .mcp.json
+  // 2. Upgrade .mcp.json
   results.push(upgradeMcpJson(projectRoot));
 
-  // 5. Reinstall plugin (skip if running inside Claude Code — claude CLI hangs)
-  if (process.env.CLAUDECODE) {
-    results.push({
-      name: "Plugin installation",
-      status: "skip",
-      message: "skipped inside Claude Code session — run adjutant upgrade from a regular terminal",
-    });
-  } else {
-    results.push(...installPlugin(packageRoot, pkg.version));
-  }
-
-  // 6. Sync quality files (testing rules, code review, CI config, etc.)
-  results.push(...syncQualityFiles(projectRoot, options.force));
+  // 3. Make sure the plugin is there, and current
+  results.push(...installPlugin(packageRoot, pkg.version));
+  if (commandAvailable("claude")) results.push(updatePlugin());
 
   // Print results
   for (const r of results) {

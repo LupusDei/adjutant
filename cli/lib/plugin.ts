@@ -2,8 +2,9 @@
  * Plugin installation logic for Adjutant.
  *
  * Uses Claude Code's own CLI (`claude plugin ...`) to properly register
- * the marketplace, install the plugin, and enable it. Falls back to
- * manual legacy hook cleanup since there's no CLI command for that.
+ * the marketplace, install the plugin, and enable it. Hook entries that
+ * older versions wrote to settings.json are removed by hand, since there's
+ * no CLI command for that.
  */
 
 import { execSync } from "child_process";
@@ -26,18 +27,18 @@ const MARKETPLACE_NAME = "adjutant-agent";
 const PLUGIN_NAME = "adjutant-agent";
 const PLUGIN_KEY = `${PLUGIN_NAME}@${MARKETPLACE_NAME}`;
 
-/** Old hook commands that the plugin.json now handles. */
+/** What the hooks of older versions ran. The server now tells sessions itself what they need. */
 const LEGACY_HOOK_COMMANDS = [
   "cat .adjutant/PRIME.md 2>/dev/null || true",
   "adjutant prime",
 ];
 
 /** Run a claude CLI command, returning stdout or null on failure. */
-function runClaude(args: string): string | null {
+function runClaude(args: string, timeout = 30_000): string | null {
   try {
     return execSync(`claude ${args}`, {
       stdio: ["pipe", "pipe", "pipe"],
-      timeout: 30000,
+      timeout,
       encoding: "utf-8",
     }).trim();
   } catch {
@@ -109,7 +110,27 @@ function enablePluginViaCli(): CheckResult {
 }
 
 /**
- * Remove old manual hook entries that the plugin.json now handles.
+ * Fetch the current plugin. Claude Code keeps the copy from the day it was installed and
+ * doesn't follow the repo by itself.
+ */
+export function updatePlugin(): CheckResult {
+  const name = "Plugin update";
+  const twoMinutes = 120_000; // both fetch the repo
+
+  if (runClaude(`plugin marketplace update ${MARKETPLACE_NAME}`, twoMinutes) === null) {
+    return { name, status: "fail", message: "claude plugin marketplace update failed" };
+  }
+  const output = runClaude(`plugin update ${PLUGIN_KEY}`, twoMinutes);
+  if (output === null) {
+    return { name, status: "fail", message: "claude plugin update failed" };
+  }
+  return output.includes("already at the latest version")
+    ? { name, status: "pass", message: "up to date" }
+    : { name, status: "created", message: "updated, applies to sessions started from now on" };
+}
+
+/**
+ * Remove the hook entries of older versions, whose commands no longer exist.
  * Preserves hooks that are not Adjutant's.
  */
 export function removeOldManualHooks(): CheckResult {

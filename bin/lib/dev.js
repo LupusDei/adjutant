@@ -1,4 +1,4 @@
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { checkNgrok } from './tunnel.js';
@@ -20,6 +20,16 @@ const COLORS = {
  */
 export async function startDev(options) {
   const { tunnel, port, apiPort } = options;
+
+  const ports = { PORT: String(apiPort), VITE_PORT: String(port), VITE_API_PORT: String(apiPort) };
+
+  // A second copy would work on the same database, so don't start one. The script says what is
+  // already running.
+  const check = spawnSync(join(PROJECT_ROOT, 'scripts', 'preflight-fleet.sh'), {
+    stdio: 'inherit',
+    env: { ...process.env, ADJUTANT_FRONTEND_PORT: ports.VITE_PORT, ADJUTANT_BACKEND_PORT: ports.PORT },
+  });
+  if (check.status === 1) process.exit(1);
 
   // Project root is always CWD
   const projectRoot = process.cwd();
@@ -60,7 +70,7 @@ export async function startDev(options) {
       cwd,
       stdio: ['inherit', 'pipe', 'pipe'],
       shell: true,
-      env: { ...process.env, FORCE_COLOR: '1' },
+      env: { ...process.env, ...ports, FORCE_COLOR: '1' },
     });
 
     proc.stdout?.on('data', (data) => {

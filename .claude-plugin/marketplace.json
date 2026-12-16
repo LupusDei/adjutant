@@ -3,17 +3,12 @@
   "owner": { "name": "Adjutant" },
   "plugins": [{
     "name": "adjutant-agent",
-    "description": "Agent skills for Adjutant dashboard: MCP tools, epic planning, messaging, proposals",
+    "description": "Connects Claude Code to Adjutant: tasks, messages, questions and proposals",
     "source": "./",
     "skills": [
-      "./skills/mcp-tools",
-      "./skills/epic-planner",
-      "./skills/broadcast-prompt",
-      "./skills/direct-message",
       "./skills/discuss-proposal",
       "./skills/execute-proposal",
-      "./skills/testflight-deploy",
-      "./skills/squad-execute"
+      "./skills/testflight-deploy"
     ]
   }]
 }

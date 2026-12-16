@@ -6,8 +6,6 @@
  */
 
 import { execSync } from "child_process";
-import { readFileSync } from "fs";
-import { join } from "path";
 
 import { printHeader, printCheck, printSummary, type CheckResult } from "../lib/output.js";
 import {
@@ -25,18 +23,10 @@ import {
 } from "../lib/checks.js";
 import { PLUGIN_KEY, LEGACY_HOOK_COMMANDS } from "../lib/plugin.js";
 import { checkPersonaInjectWiring } from "../lib/persona-inject.js";
-import { QUALITY_FILES, loadTemplate } from "../lib/quality-templates.js";
 
 /** adj-013.3.1: File/directory existence checks. */
 function checkFiles(cwd: string): CheckResult[] {
   const results: CheckResult[] = [];
-
-  // .adjutant/PRIME.md
-  results.push(
-    fileExists(`${cwd}/.adjutant/PRIME.md`)
-      ? { name: ".adjutant/PRIME.md", status: "pass" }
-      : { name: ".adjutant/PRIME.md", status: "fail", message: "run adjutant init" },
-  );
 
   // .mcp.json existence and adjutant entry
   const mcp = mcpJsonValid(cwd);
@@ -177,32 +167,6 @@ function checkPlugin(): CheckResult[] {
   return results;
 }
 
-/** Check presence and freshness of quality gate files (testing rules, CI config, etc.). */
-export function checkQualityFiles(cwd: string): CheckResult[] {
-  const results: CheckResult[] = [];
-  for (const qf of QUALITY_FILES) {
-    const fullPath = join(cwd, qf.destPath);
-    if (!fileExists(fullPath)) {
-      results.push({ name: qf.destPath, status: "fail", message: "run adjutant upgrade" });
-      continue;
-    }
-    // Compare content against template to detect outdated files
-    try {
-      const currentContent = readFileSync(fullPath, "utf-8");
-      const templateContent = loadTemplate(qf.templateName);
-      if (currentContent !== templateContent) {
-        results.push({ name: qf.destPath, status: "warn", message: "outdated — run adjutant upgrade" });
-      } else {
-        results.push({ name: qf.destPath, status: "pass" });
-      }
-    } catch {
-      // Template loading failed — just report existence
-      results.push({ name: qf.destPath, status: "pass" });
-    }
-  }
-  return results;
-}
-
 export async function runDoctor(): Promise<number> {
   printHeader("Adjutant Doctor");
   const cwd = process.cwd();
@@ -210,9 +174,6 @@ export async function runDoctor(): Promise<number> {
 
   // adj-013.3.1 - File/directory existence checks
   results.push(...checkFiles(cwd));
-
-  // Quality gate file checks
-  results.push(...checkQualityFiles(cwd));
 
   // adj-013.3.2 - Network checks (health, MCP)
   results.push(...(await checkNetwork()));

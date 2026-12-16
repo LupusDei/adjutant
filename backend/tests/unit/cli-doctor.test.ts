@@ -60,15 +60,6 @@ describe("cli/commands/doctor", () => {
     expect(exitCode).toBe(0);
   });
 
-  it("returns 1 when PRIME.md is missing", async () => {
-    vi.mocked(fs.existsSync).mockImplementation((p: fs.PathLike) => {
-      if (String(p).includes("PRIME.md")) return false;
-      return true;
-    });
-    const exitCode = await runDoctor();
-    expect(exitCode).toBe(1);
-  });
-
   it("returns 1 when .mcp.json is missing", async () => {
     vi.mocked(fs.existsSync).mockImplementation((p: fs.PathLike) => {
       if (String(p).endsWith(".mcp.json")) return false;
