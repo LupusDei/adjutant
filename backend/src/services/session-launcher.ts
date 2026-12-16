@@ -290,6 +290,9 @@ export function createSessionLauncher(deps: SessionLauncherDeps): SessionLaunche
     rmSync(join(promptDir, `${launch.id}.md`), { force: true });
   }
 
+  // A start that was under way when Adjutant stopped will never finish, and would keep its persona.
+  for (const launch of store.listStarting()) finish(launch, "failed", "Adjutant restarted while the session started.");
+
   async function start(request: StartRequest): Promise<StartResult> {
     const project = deps.project(request.projectId);
     if (!project) return failure(404, "not_found", `There is no project ${request.projectId}.`);

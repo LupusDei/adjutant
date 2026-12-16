@@ -375,6 +375,26 @@ describe("starting a session", () => {
     expect(result.body.error.message).toContain(`cd ${folder} && claude`);
   });
 
+  it("frees a persona whose start was under way when Adjutant stopped", async () => {
+    const store = createSessionLaunchStore(db);
+    store.saveLaunch({
+      id: "0b7c9a52-4d1e-4f7a-8c2b-1e5d3f9a7c60",
+      tmuxSession: "adjutant-raynor-0b7c9a52",
+      agentId: "raynor",
+      projectId: "p-shop",
+      personaId: raynor.id,
+      permissionMode: "ask",
+      resumedSession: null,
+      status: "starting",
+      problem: null,
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+    });
+    expect(store.isStarting(raynor.id)).toBe(true);
+    createSessionLauncher({ store, personas, personaService, project: () => undefined, adjutantUrl: url, env: launcherEnv });
+    expect(store.isStarting(raynor.id)).toBe(false);
+  });
+
   it("checks what it is asked", async () => {
     expect((await start({ permissionMode: "yolo" })).status).toBe(400);
     expect((await start({ projectId: "p-elsewhere" })).status).toBe(404);

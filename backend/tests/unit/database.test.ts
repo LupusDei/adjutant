@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import Database from "better-sqlite3";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -91,7 +91,9 @@ describe("database", () => {
         const migrations = db
           .prepare("SELECT * FROM migrations")
           .all() as { name: string }[];
-        expect(migrations).toHaveLength(42);
+        // One for each file, however many there are by now.
+        const files = readdirSync(join(__dirname, "../../src/services/migrations")).filter((name) => name.endsWith(".sql"));
+        expect(migrations).toHaveLength(files.length);
         expect(migrations[0]?.name).toBe("001-initial.sql");
       } finally {
         db.close();
