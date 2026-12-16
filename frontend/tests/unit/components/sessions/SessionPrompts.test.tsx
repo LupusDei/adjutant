@@ -106,7 +106,7 @@ describe('SessionPrompts', () => {
     fireEvent.click(within(command).getByRole('button', { name: 'ALLOW' }));
 
     expect((await within(command).findByRole('alert')).textContent).toBe('This was settled already: Answered elsewhere');
-    await waitFor(() => { expect((within(command).getByRole('button', { name: 'ALLOW' }) as HTMLButtonElement).disabled).toBe(false); });
+    await waitFor(() => { expect((within(command).getByRole('button', { name: 'ALLOW' })).disabled).toBe(false); });
   });
 
   it('should open the chat of the session that asks', () => {

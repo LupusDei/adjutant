@@ -301,7 +301,7 @@ export function createSessionPromptService(deps: SessionPromptServiceDeps): Sess
       return;
     }
     const timer = setTimeout(send, pushDelayMs);
-    timer.unref?.();
+    timer.unref();
     pushTimers.set(prompt.id, timer);
   }
 
