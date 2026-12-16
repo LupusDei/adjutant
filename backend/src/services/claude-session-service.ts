@@ -328,6 +328,10 @@ export function createClaudeSessionService(deps: ClaudeSessionServiceDeps): Clau
       case "Notification":
         if (WAITS_FOR_USER.has(input.notification_type ?? "")) record.status = "waiting";
         break;
+      case "PermissionRequest":
+        // It asks the user for permission, or asks a question (session-prompt-service.ts).
+        record.status = "waiting";
+        break;
       case "Stop": {
         const text = record.status === "ended" ? undefined : takeMessages(record);
         if (text !== undefined) {

@@ -116,6 +116,32 @@ The text always says that it comes from Adjutant and not from the user, so that 
 
 Schedules (`create_schedule`) send their agent a message when they fire.
 
+### Permission prompts and questions
+
+When a session is about to ask the user for permission to use a tool, Claude Code runs the plugin's `PermissionRequest` hook, `hooks/ask.sh`. Questions with options (the `AskUserQuestion` tool) go through the same step, so they come this way too. The hook hands the prompt to `session-prompt-service.ts`, waits for the answer and prints it as its decision. The apps show what waits, and the phone gets a push.
+
+**Claude Code's own dialog stays.** It is on screen while the hook runs, in the terminal and, with Remote Control, in the Claude app, and whichever answers first decides. This was checked with Claude Code 2.1.329: the hook's answer closes the dialog, and an answer in the dialog lets the session go on while the hook still waits. So the hook may wait as long as it likes (its `timeout` is a day), and nobody at the Mac is kept waiting by it. A `PreToolUse` hook would block the dialog instead, which is why questions don't use one.
+
+**A prompt answered elsewhere has to leave Adjutant.** Claude Code doesn't tell the hook. The session's next reports do: `PostToolUse` or `PostToolUseFailure` of the same call (recognized by a hash of its input) means it was answered elsewhere, and `Stop`, `UserPromptSubmit` or `SessionEnd` mean the session went on without it. When the user says no in the dialog, Claude Code stops the hook, which withdraws the prompt as it goes. A prompt whose hook stopped asking for its answer for three minutes, or whose session ended, is settled by `sweep()`. One case stays: a command allowed at the Mac that runs for a long time is shown until it ends, and an answer given in Adjutant meanwhile has no effect.
+
+**The push** goes at once for a session that Adjutant started (`ADJUTANT_AGENT_ID` is set), where nobody sits at the terminal. For other sessions it waits ten seconds and is dropped if the prompt was answered by then.
+
+**Secrets.** The tool's full input is not kept: a command can hold a password or a token. The prompt keeps a short summary with what looks like a secret blanked out (`session-prompt-text.ts`), a hash to recognize the call, the questions of a question, and Claude Code's "always" suggestions until the prompt is settled.
+
+**"Always allow"** offers the entries of `permission_suggestions` that Claude Code sends with the request, and returns the chosen one as `updatedPermissions`. A mode switch is offered only when Claude Code suggests one. `ExitPlanMode` needs more than an allow, so it is left to Claude Code.
+
+| | |
+|---|---|
+| `POST /hooks/claude/prompt` | the hook input as it is, with the query parameters of `/hooks/claude`. `{"id"}` when Adjutant takes the prompt, 204 when not |
+| `POST /hooks/claude/prompt/:id/wait` | 200 with the JSON for the hook to print, 204 to ask again, 410 when settled elsewhere |
+| `POST /hooks/claude/prompt/:id/withdraw` | the hook was stopped before an answer came |
+| `GET /api/prompts` | the prompts that wait, oldest first: `SessionPrompt[]` |
+| `GET /api/prompts/:id` | one prompt, also once settled |
+| `POST /api/prompts/:id/answer` | `{choice:"allow"}`, `{choice:"deny", message?}`, `{choice:"always", index}` or, for a question, `{choice:"answer", answers:{"<question>": "<label>" \| ["<label>", …] \| "<own text>"}}`. 409 when it was settled already, 400 when the answer doesn't fit |
+| WebSocket `session_prompt` | `sessionPrompt`: a prompt that came, was answered or was settled. Show it while `status` is `pending` |
+
+A `SessionPrompt` has `id`, `sessionId`, `agentId`, `projectId`, `projectName`, `kind` (`permission` or `question`), `toolName`, `toolLabel`, `summary`, `description`, `questions` (each with `question`, `header`, `options` of `label` and `description`, and `multiSelect`), `always` (each with `index` and `label`), `permissionMode`, `startedByAdjutant`, `status` (`pending`, `answered` or `resolved`), `outcome` (how it was settled, in words), `createdAt` and `resolvedAt`. The push carries `type: "session_prompt"`, `promptId`, `sessionId`, `agentId`, `projectId`, `kind` and `screen: "sessions"`, in category `SESSION_PROMPT`.
+
 ## The database
 
 The server applies the files in `backend/src/services/migrations/` when it starts, in the order of their names and each only once. A file that has been on `main` may already have run, so add a new one instead of changing it.

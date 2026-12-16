@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { ChatView } from "./components/chat/ChatView";
 import { SessionsView } from "./components/sessions/SessionsView";
+import { SessionPromptsBadge } from "./components/sessions/SessionPrompts";
 import { OverseerNotificationStatus } from "./components/notifications";
 import { SettingsView } from "./components/settings/SettingsView";
 import { CRTScreen } from "./components/shared/CRTScreen";
@@ -130,6 +131,7 @@ function AppContent() {
               {isSmallScreen && tab.id === "settings" ? tab.icon : tab.label}
               {tab.id === "chat" && <ChatBadge />}
               {tab.id === "questions" && <QuestionsBadge />}
+              {tab.id === "sessions" && <SessionPromptsBadge />}
             </button>
           ))}
         </nav>

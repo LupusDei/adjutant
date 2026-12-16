@@ -11,6 +11,7 @@
  */
 
 import type { ClaudeSession } from "./claude-session-service.js";
+import type { SessionPrompt } from "./session-prompt-service.js";
 import { WebSocketServer, WebSocket } from "ws";
 import type { IncomingMessage, Server as HttpServer } from "http";
 import { randomUUID } from "crypto";
@@ -75,7 +76,9 @@ export interface WsServerMessage {
     // Task tracker: created/updated carry the full `task`, deleted carries `taskIds`.
     | "task:created" | "task:updated" | "task:deleted"
     // A Claude Code session started, changed its status or ended: carries `claudeSession`.
-    | "claude_session";
+    | "claude_session"
+    // A session asked for permission or asked a question, or that was settled: carries `sessionPrompt`.
+    | "session_prompt";
   id?: string | undefined;
   clientId?: string | undefined;
   seq?: number | undefined;
@@ -137,6 +140,7 @@ export interface WsServerMessage {
   task?: Task | undefined;
   taskIds?: string[] | undefined;
   claudeSession?: ClaudeSession | undefined;
+  sessionPrompt?: SessionPrompt | undefined;
 }
 
 /**

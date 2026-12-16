@@ -2,6 +2,7 @@
  * API client service for backend communication.
  * Provides typed fetch wrapper with error handling.
  */
+import type { SessionPrompt, SessionPromptAnswer } from '../types/session-prompts';
 import type {
   ApiResponse,
   CrewMember,
@@ -306,6 +307,18 @@ export const api = {
     /** Open Claude Code sessions, and those that ended in the last day, newest first. */
     async list(): Promise<ClaudeSession[]> {
       return apiFetch('/sessions');
+    },
+  },
+
+  /** What the sessions ask the user: permission for a tool, or a question. */
+  prompts: {
+    /** The prompts that wait for an answer, oldest first. */
+    async list(): Promise<SessionPrompt[]> {
+      return apiFetch('/prompts');
+    },
+    /** Answer a prompt. Fails when it was settled already, at the Mac or in the Claude app. */
+    async answer(id: string, answer: SessionPromptAnswer): Promise<SessionPrompt> {
+      return apiFetch(`/prompts/${encodeURIComponent(id)}/answer`, { method: 'POST', body: answer });
     },
   },
 

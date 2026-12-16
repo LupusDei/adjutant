@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef, type ReactNode } from 'react';
 import type { ClaudeSession, CommunicationPriority, ConnectionStatus, MessageAttachment } from '../types';
 import type { Task, TaskEvent } from '../types/tasks';
+import type { SessionPrompt } from '../types/session-prompts';
 import { getApiKey, api } from '../services/api';
 
 // ============================================================================
@@ -67,6 +68,7 @@ type AgentStatusHandler = (event: IncomingAgentStatus) => void;
 type TaskEventHandler = (event: TaskEvent) => void;
 type QuestionsChangedHandler = () => void;
 type SessionHandler = (session: ClaudeSession) => void;
+type SessionPromptHandler = (prompt: SessionPrompt) => void;
 
 /** Shape of a parsed WebSocket server message. */
 interface WsServerMsg {
@@ -101,6 +103,8 @@ interface WsServerMsg {
   taskIds?: string[];
   // A Claude Code session that started, changed or ended
   claudeSession?: ClaudeSession;
+  // A permission prompt or question of a session that came or was settled
+  sessionPrompt?: SessionPrompt;
 }
 
 /**
@@ -131,6 +135,8 @@ export interface CommunicationActionsContextValue {
   subscribeQuestions: (callback: QuestionsChangedHandler) => () => void;
   /** Subscribe to Claude Code sessions that start, change or end. Returns an unsubscribe function. */
   subscribeSessions: (callback: SessionHandler) => () => void;
+  /** Subscribe to permission prompts and questions of sessions that come or are settled. */
+  subscribeSessionPrompts: (callback: SessionPromptHandler) => () => void;
   /**
    * Join a conversation's room-scoped fan-out on the SHARED connection
    * (adj-83hau). Sends `{type:'subscribe',conversationId}` and remembers the
@@ -232,6 +238,7 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
   const taskSubscribersRef = useRef<Set<TaskEventHandler>>(new Set());
   const questionSubscribersRef = useRef<Set<QuestionsChangedHandler>>(new Set());
   const sessionSubscribersRef = useRef<Set<SessionHandler>>(new Set());
+  const sessionPromptSubscribersRef = useRef<Set<SessionPromptHandler>>(new Set());
   /**
    * Conversations this client wants room-scoped fan-out for (channels). Held in
    * a ref so it survives reconnects: on every `connected` frame we re-send a
@@ -302,6 +309,17 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
   const subscribeSessions = useCallback((callback: SessionHandler) => {
     sessionSubscribersRef.current.add(callback);
     return () => { sessionSubscribersRef.current.delete(callback); };
+  }, []);
+
+  const notifySessionPrompt = useCallback((prompt: SessionPrompt) => {
+    for (const cb of sessionPromptSubscribersRef.current) {
+      try { cb(prompt); } catch { /* ignore subscriber errors */ }
+    }
+  }, []);
+
+  const subscribeSessionPrompts = useCallback((callback: SessionPromptHandler) => {
+    sessionPromptSubscribersRef.current.add(callback);
+    return () => { sessionPromptSubscribersRef.current.delete(callback); };
   }, []);
 
   const subscribeAgentStatus = useCallback((callback: AgentStatusHandler) => {
@@ -598,6 +616,9 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
           case 'claude_session':
             if (msg.claudeSession) notifySession(msg.claudeSession);
             break;
+          case 'session_prompt':
+            if (msg.sessionPrompt) notifySessionPrompt(msg.sessionPrompt);
+            break;
           case 'error':
             if (msg.code === 'auth_failed' || msg.code === 'auth_timeout') {
               // Auth failure — fall back to SSE rather than retrying
@@ -655,7 +676,7 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
     }
 
     return teardown;
-  }, [priority, notify, notifyTimeline, notifyAgentStatus, notifyTask, notifyQuestionsChanged, notifySession]);
+  }, [priority, notify, notifyTimeline, notifyAgentStatus, notifyTask, notifyQuestionsChanged, notifySession, notifySessionPrompt]);
 
   // ---------------------------------------------------------------------------
   // Send message — WebSocket if open, otherwise HTTP fallback
@@ -706,8 +727,8 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
   // Context values — actions are stable; status is volatile
   // ---------------------------------------------------------------------------
   const actionsValue = useMemo<CommunicationActionsContextValue>(
-    () => ({ sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeTasks, subscribeQuestions, subscribeSessions, subscribeConversation, unsubscribeConversation }),
-    [sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeTasks, subscribeQuestions, subscribeSessions, subscribeConversation, unsubscribeConversation],
+    () => ({ sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeTasks, subscribeQuestions, subscribeSessions, subscribeSessionPrompts, subscribeConversation, unsubscribeConversation }),
+    [sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeTasks, subscribeQuestions, subscribeSessions, subscribeSessionPrompts, subscribeConversation, unsubscribeConversation],
   );
 
   const statusValue = useMemo<CommunicationStatusContextValue>(

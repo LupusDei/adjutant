@@ -1,6 +1,7 @@
 import { useClaudeSessions } from '../../hooks/useClaudeSessions';
 import type { ClaudeSession, ClaudeSessionStatus } from '../../types';
 import { formatAge } from '../tasks/task-format';
+import { SessionPrompts } from './SessionPrompts';
 import './SessionsView.css';
 
 const STATUS_LABELS: Record<ClaudeSessionStatus, string> = {
@@ -63,6 +64,8 @@ export function SessionsView({ isActive = true, onOpenChat, now }: SessionsViewP
       </header>
 
       {error !== null && <div className="sessions-error" role="alert">COMM ERROR: {error}</div>}
+
+      <SessionPrompts onOpenChat={onOpenChat} now={now} />
 
       {!loading && sessions.length === 0 && error === null && (
         <p className="sessions-empty">

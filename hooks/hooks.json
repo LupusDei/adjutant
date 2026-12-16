@@ -1,5 +1,5 @@
 {
-  "description": "Tells Adjutant about this session, and passes on what is written to it there",
+  "description": "Tells Adjutant about this session, passes on what is written to it there, and lets the user answer its permission prompts and questions there",
   "hooks": {
     "SessionStart": [
       {
@@ -19,6 +19,20 @@
       {
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/report.sh\" \"$PPID\"", "async": true, "timeout": 5 }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/report.sh\" \"$PPID\"", "async": true, "timeout": 5 }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/ask.sh\" \"$PPID\"", "timeout": 86400 }
         ]
       }
     ],

@@ -135,7 +135,7 @@ describe("who may talk to Adjutant", () => {
     expect(mayAnswer("/ws/chat", website)).toBe(false);
     expect(mayAnswer("/api/tasks", { ...website, authorization: "Bearer adj_wrong" })).toBe(false);
     expect(mayAnswer("/api/tasks", { ...website, authorization: `Bearer ${key}` })).toBe(true);
-    for (const path of ["/mcp", "/hooks/claude", "/avatar/connect", "/api/keys"]) {
+    for (const path of ["/mcp", "/hooks/claude", "/hooks/claude/prompt/x/wait", "/avatar/connect", "/api/keys"]) {
       expect(mayAnswer(path, { ...website, authorization: `Bearer ${key}` }), path).toBe(false);
     }
   });
