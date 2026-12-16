@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createClaudeSessionStore } from "../../src/services/claude-session-store.js";
 import {
@@ -229,13 +229,14 @@ describe("messages at the next stop", () => {
   });
 
   it("passes on what was written in the day before the session started, but nothing older", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      vi.setSystemTime(new Date("2026-12-16T09:00:00Z"));
-      service.handleHook(hook("SessionStart"), { agentName: "treasurer" });
-    } finally {
-      vi.useRealTimers();
-    }
+    // The service's own clock, not a faked Date: it keeps the Date.now it was built with.
+    service = createClaudeSessionService({
+      store: createClaudeSessionStore(db),
+      messageStore: messages,
+      projectAt: () => PROJECT,
+      now: () => Date.parse("2026-12-16T09:00:00Z"),
+    });
+    service.handleHook(hook("SessionStart"), { agentName: "treasurer" });
     sendToSession("treasurer", "Last evening's numbers?");
     sendToSession("treasurer", "Last week's numbers?");
     // SQLite writes its own time, without the T and Z of an ISO time.
