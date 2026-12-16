@@ -5,6 +5,10 @@ import { createPublicPagesApp } from "./routes/public-pages.js";
 import { claudeHooksRouter } from "./routes/claude-hooks.js";
 import { createClaudeSessionStore } from "./services/claude-session-store.js";
 import { createClaudeSessionService, setClaudeSessionService } from "./services/claude-session-service.js";
+import { createSessionPromptStore } from "./services/session-prompt-store.js";
+import { createSessionPromptService, setSessionPromptService } from "./services/session-prompt-service.js";
+import { promptHooksRouter, promptsRouter } from "./routes/session-prompts.js";
+import { isAPNsConfigured, sendNotificationToAll } from "./services/apns-service.js";
 import { projectContextAt } from "./services/mcp-identity.js";
 import { apiKeyAuth, judge, ownPagesOnly } from "./middleware/index.js";
 import { logInfo, logWarn } from "./utils/index.js";
@@ -139,6 +143,33 @@ setSessionLinker((pid) => claudeSessions.agentForPid(pid));
 // Sessions whose Claude Code process is gone without saying so.
 claudeSessions.sweep();
 setInterval(() => claudeSessions.sweep(), 60_000).unref();
+
+// What the sessions ask the user: permission for a tool, or a question. Answered in the apps, with
+// a push to the phone.
+const sessionPrompts = createSessionPromptService({
+  store: createSessionPromptStore(messageDb),
+  sessions: claudeSessions,
+  projectName: (projectId) => getProject(projectId).data?.name,
+  broadcast: (prompt) => {
+    wsBroadcast({ type: "session_prompt", sessionPrompt: prompt });
+  },
+  push: (prompt, { title, body }) => {
+    if (!isAPNsConfigured()) return;
+    sendNotificationToAll({
+      title,
+      body,
+      sound: "default",
+      category: "SESSION_PROMPT",
+      threadId: `session-${prompt.sessionId}`,
+      data: { type: "session_prompt", promptId: prompt.id, sessionId: prompt.sessionId, agentId: prompt.agentId, projectId: prompt.projectId, kind: prompt.kind, screen: "sessions" },
+    }).catch((err: unknown) => {
+      logWarn("push for a session prompt failed", { promptId: prompt.id, error: String(err) });
+    });
+  },
+});
+setSessionPromptService(sessionPrompts);
+sessionPrompts.sweep();
+setInterval(() => sessionPrompts.sweep(), 30_000).unref();
 
 const memoryStore = createMemoryStore(messageDb);
 const cronScheduleStore = new CronScheduleStore(messageDb);
@@ -370,6 +401,7 @@ app.use("/api/tunnel", tunnelRouter);
 app.use("/api/keys", keysRouter);
 app.use("/api/voice", voiceRouter);
 app.use("/api/sessions", sessionsRouter);
+app.use("/api/prompts", promptsRouter);
 app.use("/api/costs", costsRouter);
 
 // Stores were initialized above (before the webhook router); mount their routes here.
@@ -455,6 +487,7 @@ setInterval(() => {
 
 app.use("/mcp", mcpRouter);
 // The hooks of Claude Code sessions on this computer. Like /mcp, they need no API key.
+app.use("/hooks/claude/prompt", promptHooksRouter);
 app.use("/hooks/claude", claudeHooksRouter);
 
 app.get("/health", (_req, res) => {

@@ -1,0 +1,204 @@
+{
+  "_source": "Captured on 2026-12-16 from Claude Code 2.1.329 in an interactive terminal session (a hook that wrote its stdin to a file; folders renamed to /Users/dev/code/shop, session id replaced). The CLI was not logged in, so the model's replies came from a local stand-in for the Messages API, which asked for exactly these tool calls; everything else is Claude Code's own. `PermissionRequest:documented` is the example from https://code.claude.com/docs/en/hooks.md, for its addRules suggestion.",
+  "PermissionRequest:Bash": {
+    "session_id": "7e131a3e-2a78-466d-9212-59bdf7f2ff42",
+    "transcript_path": "/Users/dev/.claude/projects/-Users-dev-code-shop/7e131a3e-2a78-466d-9212-59bdf7f2ff42.jsonl",
+    "cwd": "/Users/dev/code/shop",
+    "prompt_id": "e4dbb8f7-1346-4745-b5d1-79d11951ef00",
+    "permission_mode": "default",
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PermissionRequest",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "touch made-by-mock.txt && ls",
+      "description": "Create a file and list the folder"
+    },
+    "permission_suggestions": [
+      {
+        "type": "addDirectories",
+        "directories": [
+          "/Users/dev/code/shop"
+        ],
+        "destination": "session"
+      },
+      {
+        "type": "setMode",
+        "mode": "acceptEdits",
+        "destination": "session"
+      }
+    ]
+  },
+  "PostToolUse:Bash": {
+    "session_id": "7e131a3e-2a78-466d-9212-59bdf7f2ff42",
+    "transcript_path": "/Users/dev/.claude/projects/-Users-dev-code-shop/7e131a3e-2a78-466d-9212-59bdf7f2ff42.jsonl",
+    "cwd": "/Users/dev/code/shop",
+    "prompt_id": "e4dbb8f7-1346-4745-b5d1-79d11951ef00",
+    "permission_mode": "default",
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "touch made-by-mock.txt && ls",
+      "description": "Create a file and list the folder"
+    },
+    "tool_response": {
+      "stdout": "made-by-mock.txt",
+      "stderr": "",
+      "interrupted": false,
+      "isImage": false,
+      "noOutputExpected": false
+    },
+    "tool_use_id": "toolu_mock13",
+    "duration_ms": 99
+  },
+  "PermissionRequest:AskUserQuestion": {
+    "session_id": "7e131a3e-2a78-466d-9212-59bdf7f2ff42",
+    "transcript_path": "/Users/dev/.claude/projects/-Users-dev-code-shop/7e131a3e-2a78-466d-9212-59bdf7f2ff42.jsonl",
+    "cwd": "/Users/dev/code/shop",
+    "prompt_id": "d45a9a38-73e5-4add-ad30-51c571d8cf11",
+    "permission_mode": "default",
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PermissionRequest",
+    "tool_name": "AskUserQuestion",
+    "tool_input": {
+      "questions": [
+        {
+          "question": "Which database should the shop use?",
+          "header": "Database",
+          "options": [
+            {
+              "label": "SQLite",
+              "description": "One file, nothing to run"
+            },
+            {
+              "label": "Postgres",
+              "description": "A server, for more users"
+            }
+          ],
+          "multiSelect": false
+        }
+      ]
+    }
+  },
+  "PermissionRequest:AskUserQuestion:bypassPermissions": {
+    "session_id": "7e131a3e-2a78-466d-9212-59bdf7f2ff42",
+    "transcript_path": "/Users/dev/.claude/projects/-Users-dev-code-shop/7e131a3e-2a78-466d-9212-59bdf7f2ff42.jsonl",
+    "cwd": "/Users/dev/code/shop",
+    "prompt_id": "d45a9a38-73e5-4add-ad30-51c571d8cf11",
+    "permission_mode": "bypassPermissions",
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PermissionRequest",
+    "tool_name": "AskUserQuestion",
+    "tool_input": {
+      "questions": [
+        {
+          "question": "Which database should the shop use?",
+          "header": "Database",
+          "options": [
+            {
+              "label": "SQLite",
+              "description": "One file, nothing to run"
+            },
+            {
+              "label": "Postgres",
+              "description": "A server, for more users"
+            }
+          ],
+          "multiSelect": false
+        }
+      ]
+    }
+  },
+  "PostToolUse:AskUserQuestion": {
+    "session_id": "7e131a3e-2a78-466d-9212-59bdf7f2ff42",
+    "transcript_path": "/Users/dev/.claude/projects/-Users-dev-code-shop/7e131a3e-2a78-466d-9212-59bdf7f2ff42.jsonl",
+    "cwd": "/Users/dev/code/shop",
+    "prompt_id": "ca7a4c5e-6437-45c8-ae3a-1f26cec25f97",
+    "permission_mode": "default",
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PostToolUse",
+    "tool_name": "AskUserQuestion",
+    "tool_input": {
+      "questions": [
+        {
+          "question": "Which database should the shop use?",
+          "header": "Database",
+          "options": [
+            {
+              "label": "SQLite",
+              "description": "One file, nothing to run"
+            },
+            {
+              "label": "Postgres",
+              "description": "A server, for more users"
+            }
+          ],
+          "multiSelect": false
+        }
+      ],
+      "answers": {
+        "Which database should the shop use?": "Postgres"
+      }
+    },
+    "tool_response": {
+      "questions": [
+        {
+          "question": "Which database should the shop use?",
+          "header": "Database",
+          "options": [
+            {
+              "label": "SQLite",
+              "description": "One file, nothing to run"
+            },
+            {
+              "label": "Postgres",
+              "description": "A server, for more users"
+            }
+          ],
+          "multiSelect": false
+        }
+      ],
+      "answers": {
+        "Which database should the shop use?": "Postgres"
+      }
+    },
+    "tool_use_id": "toolu_mock16",
+    "duration_ms": 0
+  },
+  "PermissionRequest:documented": {
+    "_documented": true,
+    "session_id": "7e131a3e-2a78-466d-9212-59bdf7f2ff42",
+    "transcript_path": "/Users/dev/.claude/projects/-Users-dev-code-shop/7e131a3e-2a78-466d-9212-59bdf7f2ff42.jsonl",
+    "cwd": "/Users/dev/code/shop",
+    "permission_mode": "default",
+    "hook_event_name": "PermissionRequest",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "rm -rf node_modules",
+      "description": "Remove node_modules directory"
+    },
+    "permission_suggestions": [
+      {
+        "type": "addRules",
+        "rules": [
+          {
+            "toolName": "Bash",
+            "ruleContent": "rm -rf node_modules"
+          }
+        ],
+        "behavior": "allow",
+        "destination": "localSettings"
+      }
+    ]
+  }
+}

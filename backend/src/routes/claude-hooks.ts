@@ -19,9 +19,10 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 
 import { getClaudeSessionService, type HookContext } from "../services/claude-session-service.js";
+import { getSessionPromptService } from "../services/session-prompt-service.js";
 import { logWarn } from "../utils/index.js";
 
-const HookInputSchema = z.looseObject({
+export const HookInputSchema = z.looseObject({
   session_id: z.string().min(1),
   hook_event_name: z.string().min(1),
   cwd: z.string().optional(),
@@ -44,7 +45,7 @@ function filled(value: string | undefined): string | undefined {
   return value !== undefined && value !== "" && !value.includes("$") ? value : undefined;
 }
 
-function contextOf(req: Request): HookContext & { since?: number | undefined } {
+export function contextOf(req: Request): HookContext & { since?: number | undefined } {
   const query = ContextSchema.parse(req.query);
   return {
     pid: query.pid,
@@ -67,6 +68,8 @@ claudeHooksRouter.post("/", (req, res) => {
     return;
   }
   res.json(service.handleHook(input.data, contextOf(req)));
+  // A prompt of the session that this report shows was answered elsewhere is settled.
+  getSessionPromptService()?.observe(input.data);
 });
 
 claudeHooksRouter.post("/wait", async (req, res) => {
