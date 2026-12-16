@@ -8,5 +8,5 @@ The user's task list lives in Adjutant, grouped by project. `list_tasks` shows w
 
 ### More
 
-- `list_agents` shows the other agents. `direct_message({ to, body })` writes to one of them and tells you whether it arrived.
+- `list_agents` shows the other agents. `direct_message({ to, body })` writes to one of them; its Claude sessions get it when they next stop.
 - `create_proposal` puts an idea in front of the user to accept or turn down. `create_artifact` makes a page for them to look at.

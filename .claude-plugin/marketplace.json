@@ -3,7 +3,7 @@
   "owner": { "name": "Adjutant" },
   "plugins": [{
     "name": "adjutant-agent",
-    "description": "Connects Claude Code to Adjutant: tasks, messages, questions and proposals",
+    "description": "Connects Claude Code to Adjutant: tasks, messages, questions and proposals, and shows your sessions there",
     "source": "./",
     "skills": [
       "./skills/discuss-proposal",

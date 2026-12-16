@@ -43,11 +43,11 @@ A session connects to `/mcp`, which speaks Streamable HTTP. Each connection gets
 
 **What it is told** are the texts in `backend/src/data/instructions/` and the descriptions of the tools in `mcp-tools/`. Every session in every project pays for each word of them.
 
-**How a message reaches it** depends on who started it. Adjutant types messages into the sessions it started itself, in tmux. Any other session has to call `read_messages`. `agent-roster.ts` is the one place that knows which agents exist and which of them can be written to directly.
+**How a message reaches it** depends on whether its Claude Code session reports to Adjutant through the plugin's hooks (see [Claude sessions](#claude-sessions)). Such a session is handed its messages. Any other has to call `read_messages`. `agent-roster.ts` is the one place that knows which agents exist and which of them are handed their messages.
 
 ## Projects
 
-A project is identified by its `projectId`, in the database, in events and in the API. Its name is only for display, and two projects can share one. Its path is only for starting an agent there and for finding the project of a session.
+A project is identified by its `projectId`, in the database, in events and in the API. Its name is only for display, and two projects can share one. Its path is only for finding the project of a session.
 
 ## Tasks
 
@@ -82,7 +82,7 @@ Messages that an app missed while it was offline are sent again when it reconnec
 
 Proposals and artifacts can contain HTML that an agent wrote, and published ones can be opened by anyone with the link (`/p/…`, `/a/…`). This is the most exposed part of Adjutant, so read this section before you touch it.
 
-**Why it is dangerous.** You can open such a page at the address of the web app, and its scripts then count as part of the web app. One that could make a request could read every message and start agents.
+**Why it is dangerous.** You can open such a page at the address of the web app, and its scripts then count as part of the web app. One that could make a request could read every message and write to every agent.
 
 **What protects it:**
 
@@ -97,11 +97,24 @@ A link that is unknown, private or no longer public always answers 404, so it do
 
 How to write such pages is described in [proposal-page-authoring.md](proposal-page-authoring.md) and [artifact-authoring.md](artifact-authoring.md).
 
-## Agents that Adjutant starts
+## Claude sessions
 
-`lifecycle-manager.ts` starts Claude Code in tmux, at most ten sessions at a time. An agent that another agent starts gets a git worktree of its own (`worktree-service.ts`), because sessions that share a folder overwrite each other's edits without noticing.
+Adjutant starts no agents. The user starts Claude Code, in the desktop app or a terminal, and the plugin's hooks (`hooks/hooks.json`) tell Adjutant about it: when the session starts, at every prompt, when it stops, when it waits for the user and when it ends. `claude-session-service.ts` keeps them, and the web app lists them under Sessions.
 
-The server also keeps one agent running by itself, the coordinator, which is woken by events such as an agent that gets stuck. Its instructions are in `.claude/agents/adjutant.md`. `ADJUTANT_COORDINATOR=off` turns it off.
+**The hooks must never get in the way.** They give up after a second or two and stay silent when Adjutant doesn't answer, so Claude Code works the same with Adjutant switched off. `ADJUTANT_URL` points them, and the MCP connection, at another Adjutant, such as the sandbox.
+
+**A session's hooks and its MCP connection are one agent.** Both send the process id of Claude Code: the hooks as `$PPID`, the connection as `X-Claude-Pid` (its `headersHelper` runs as a child of Claude Code too). The server joins them by that id. The pid comes from the operating system, so a model can't choose it; and only programs on this computer can reach `/hooks/` without a key. A session's name is made up from its folder and the id of its conversation, so it stays the same when the session is resumed or cleared. `ADJUTANT_AGENT_ID` gives it a fixed name instead.
+
+**How a message gets in.** Messages for an agent wait in the database as pending.
+
+- A busy session gets them when it next stops: the Stop hook answers `{"decision":"block","reason":…}`, and Claude carries on with them.
+- An idle session is woken by a second Stop hook with `asyncRewake`. It keeps a request open to `/hooks/claude/wait` and exits with code 2 when a message comes, which wakes Claude with the text. It ends with the session, when a newer one takes its place, or when the session gets busy, so there is never more than one per session.
+
+The text always says that it comes from Adjutant and not from the user, so that a message can't pass for the user's permission. Channel posts and the like are handed over the same way but are only kept in memory: they are lost when Adjutant restarts.
+
+**Opening a session in the Claude app.** Claude Code documents no link that opens a session in the desktop app. While Remote Control is on for a session, Adjutant links to it on claude.ai instead.
+
+Schedules (`create_schedule`) send their agent a message when they fire.
 
 ## The database
 
