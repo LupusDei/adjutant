@@ -22,7 +22,7 @@ import { forbidden } from "../utils/responses.js";
 const FOR_EVERYBODY = ["/p/", "/a/", "/api/webhooks/", "/health"];
 
 /** What is answered without an API key even if there is one. */
-const WITHOUT_KEY = ["/mcp", "/avatar", "/api/terminal/stream"];
+const WITHOUT_KEY = ["/mcp", "/hooks/", "/avatar", "/api/terminal/stream"];
 
 function isOneOf(paths: string[], path: string): boolean {
   return paths.some((start) => path.startsWith(start));

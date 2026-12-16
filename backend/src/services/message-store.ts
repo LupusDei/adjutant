@@ -221,7 +221,7 @@ export function createMessageStore(
 
   const pendingForRecipientSinceStmt = db.prepare(`
     SELECT * FROM messages WHERE recipient = ? AND delivery_status = 'pending'
-    AND created_at >= ?
+    AND created_at >= datetime(?)
     ORDER BY created_at ASC, rowid ASC
   `);
 

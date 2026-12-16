@@ -13,6 +13,7 @@ import {
   askForProject,
   createSessionTransport,
   getTransportBySession,
+  linkToClaudeSession,
   recoverSession,
 } from "../services/mcp-server.js";
 import { logError } from "../utils/index.js";
@@ -71,7 +72,7 @@ mcpRouter.post("/", async (req, res) => {
     return;
   }
 
-  const session = whoIs(req);
+  const session = await linkToClaudeSession(whoIs(req));
 
   try {
     const { transport } = await createSessionTransport(session);

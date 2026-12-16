@@ -2,12 +2,13 @@
   "mcpServers": {
     "adjutant": {
       "type": "http",
-      "url": "http://localhost:4201/mcp",
+      "url": "${ADJUTANT_URL:-http://127.0.0.1:4201}/mcp",
       "headers": {
         "X-Agent-Id": "${ADJUTANT_AGENT_ID:-unknown}",
         "X-Project-Root": "${PWD:-}",
         "X-Claude-Session": "${CLAUDE_CODE_HOST_SESSION_ID:-}"
-      }
+      },
+      "headersHelper": "printf '{\"X-Claude-Pid\":\"%s\"}' \"$PPID\""
     }
   }
 }

@@ -26,6 +26,7 @@ vi.mock("../../src/services/mcp-server.js", () => ({
   getTransportBySession: mockGetTransportBySession,
   recoverSession: mockRecoverSession,
   askForProject: mockAskForProject,
+  linkToClaudeSession: (session: unknown) => Promise.resolve(session),
 }));
 
 vi.mock("../../src/services/projects-service.js", () => ({

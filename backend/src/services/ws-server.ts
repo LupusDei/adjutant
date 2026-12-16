@@ -10,6 +10,7 @@
  * - Rate limiting (60 msgs/min, 30 typing events/min)
  */
 
+import type { ClaudeSession } from "./claude-session-service.js";
 import { WebSocketServer, WebSocket } from "ws";
 import type { Server as HttpServer } from "http";
 import { randomUUID } from "crypto";
@@ -72,7 +73,9 @@ export interface WsServerMessage {
     // adj-181.3.5 — agent question triage real-time events
     | "question:new" | "question:answered" | "question:dismissed"
     // Task tracker: created/updated carry the full `task`, deleted carries `taskIds`.
-    | "task:created" | "task:updated" | "task:deleted";
+    | "task:created" | "task:updated" | "task:deleted"
+    // A Claude Code session started, changed its status or ended: carries `claudeSession`.
+    | "claude_session";
   id?: string | undefined;
   clientId?: string | undefined;
   seq?: number | undefined;
@@ -133,6 +136,7 @@ export interface WsServerMessage {
   // Task tracker event fields
   task?: Task | undefined;
   taskIds?: string[] | undefined;
+  claudeSession?: ClaudeSession | undefined;
 }
 
 /**

@@ -105,6 +105,12 @@ export function upgradeMcpJson(projectRoot: string): CheckResult {
   }
   currentConfig.headers = headers;
 
+  // Ties the connection to its Claude session, so it isn't a second identity.
+  if (!currentConfig.headersHelper) {
+    currentConfig.headersHelper = MCP_SERVER_ENTRY.headersHelper;
+    updates.push("headersHelper");
+  }
+
   if (updates.length > 0) {
     writeJsonFile(mcpPath, existing);
     return { name: ".mcp.json", status: "created", message: `updated ${updates.join(", ")}` };

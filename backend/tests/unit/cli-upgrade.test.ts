@@ -94,8 +94,20 @@ describe(".mcp.json", () => {
         type: "http",
         url: "http://mac:4201/mcp",
         headers: { ...MCP_SERVER_ENTRY.headers, "X-Agent-Id": "treasurer" },
+        headersHelper: MCP_SERVER_ENTRY.headersHelper,
       },
     });
+  });
+
+  it("should tell the server which Claude Code process connects, so it joins its session", () => {
+    writeFileSync(
+      file(),
+      JSON.stringify({ mcpServers: { adjutant: { type: "http", url: "http://localhost:4201/mcp", headers: MCP_SERVER_ENTRY.headers } } }),
+    );
+
+    expect(upgradeMcpJson(dir)).toMatchObject({ status: "created", message: "updated headersHelper" });
+    expect(read().mcpServers["adjutant"]).toEqual(MCP_SERVER_ENTRY);
+    expect(MCP_SERVER_ENTRY.headersHelper).toBe(`printf '{"X-Claude-Pid":"%s"}' "$PPID"`);
   });
 
   it("should keep a folder that someone set by hand", () => {

@@ -1,0 +1,46 @@
+{
+  "_source": "SessionStart, UserPromptSubmit and SessionEnd were captured from a real `claude -p` run of Claude Code 2.1.329 on 2026-12-16 (a hook that wrote its stdin to a file; the home folder is renamed to /Users/dev). Stop and Notification could not be captured, because that run could not reach the model; they follow the fields that https://code.claude.com/docs/en/hooks.md lists and are marked `_simulated`.",
+  "SessionStart": {
+    "session_id": "7e131a3e-2a78-466d-9212-59bdf7f2ff42",
+    "transcript_path": "/Users/dev/.claude/projects/-private-tmp-claude-501-s-171038984105-scratchpad-exp1/7e131a3e-2a78-466d-9212-59bdf7f2ff42.jsonl",
+    "cwd": "/private/tmp/claude-501/s/171038984105/scratchpad/exp1",
+    "hook_event_name": "SessionStart",
+    "source": "startup"
+  },
+  "UserPromptSubmit": {
+    "session_id": "7e131a3e-2a78-466d-9212-59bdf7f2ff42",
+    "transcript_path": "/Users/dev/.claude/projects/-private-tmp-claude-501-s-171038984105-scratchpad-exp1/7e131a3e-2a78-466d-9212-59bdf7f2ff42.jsonl",
+    "cwd": "/private/tmp/claude-501/s/171038984105/scratchpad/exp1",
+    "prompt_id": "d780b7eb-7288-4975-acbc-3e5211c34334",
+    "permission_mode": "default",
+    "hook_event_name": "UserPromptSubmit",
+    "prompt": "Reply with just: hi"
+  },
+  "Stop": {
+    "_simulated": true,
+    "session_id": "7e131a3e-2a78-466d-9212-59bdf7f2ff42",
+    "transcript_path": "/Users/dev/.claude/projects/-private-tmp-claude-501-s-171038984105-scratchpad-exp1/7e131a3e-2a78-466d-9212-59bdf7f2ff42.jsonl",
+    "cwd": "/private/tmp/claude-501/s/171038984105/scratchpad/exp1",
+    "permission_mode": "default",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "hi"
+  },
+  "Notification": {
+    "_simulated": true,
+    "session_id": "7e131a3e-2a78-466d-9212-59bdf7f2ff42",
+    "transcript_path": "/Users/dev/.claude/projects/-private-tmp-claude-501-s-171038984105-scratchpad-exp1/7e131a3e-2a78-466d-9212-59bdf7f2ff42.jsonl",
+    "cwd": "/private/tmp/claude-501/s/171038984105/scratchpad/exp1",
+    "hook_event_name": "Notification",
+    "message": "Claude needs your permission to use Bash",
+    "notification_type": "permission_prompt"
+  },
+  "SessionEnd": {
+    "session_id": "7e131a3e-2a78-466d-9212-59bdf7f2ff42",
+    "transcript_path": "/Users/dev/.claude/projects/-private-tmp-claude-501-s-171038984105-scratchpad-exp1/7e131a3e-2a78-466d-9212-59bdf7f2ff42.jsonl",
+    "cwd": "/private/tmp/claude-501/s/171038984105/scratchpad/exp1",
+    "prompt_id": "d780b7eb-7288-4975-acbc-3e5211c34334",
+    "hook_event_name": "SessionEnd",
+    "reason": "other"
+  }
+}

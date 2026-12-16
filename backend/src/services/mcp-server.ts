@@ -43,6 +43,41 @@ export type ToolRegistrar = (server: McpServer) => void;
 const connections = new Map<string, AgentConnection>();
 let toolRegistrar: ToolRegistrar | null = null;
 
+/** Finds the name of the Claude session that runs in a Claude Code process. */
+export type SessionLinker = (pid: number) => string | undefined;
+let sessionLinker: SessionLinker | undefined;
+
+/**
+ * Tie connections to Claude sessions. A connection that reports its Claude Code process
+ * (`X-Claude-Pid`) then goes by the name of the session that its hooks reported, so that the
+ * session's chat, tasks and questions all carry one name.
+ */
+export function setSessionLinker(linker: SessionLinker | undefined): void {
+  sessionLinker = linker;
+}
+
+/** The name a connection goes by: its Claude session's, once its hooks reported one. */
+function agentIdOf(connection: McpIdentity): string {
+  const linked = connection.claudePid !== undefined ? sessionLinker?.(connection.claudePid) : undefined;
+  return linked ?? connection.agentId;
+}
+
+/**
+ * A new connection, named after its Claude session. A session's hooks and its MCP connection
+ * start at about the same time, so wait a moment for the hooks to report it.
+ */
+export async function linkToClaudeSession(session: McpIdentity, waitMs = 2000): Promise<McpIdentity> {
+  const { claudePid } = session;
+  if (claudePid === undefined || !sessionLinker) return session;
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const agentId = sessionLinker(claudePid);
+    if (agentId !== undefined) return { ...session, agentId };
+    if (Date.now() >= deadline) return session;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 /**
  * Evict (close + remove) any existing connections for `agentId` except
  * its new one.
@@ -116,7 +151,7 @@ const pendingDisconnects = new Map<string, ReturnType<typeof setTimeout>>();
 /** Whether the agent currently has ANY live tracked connection. */
 function isAgentConnected(agentId: string): boolean {
   for (const conn of connections.values()) {
-    if (conn.agentId === agentId) {
+    if (agentIdOf(conn) === agentId) {
       return true;
     }
   }
@@ -292,6 +327,7 @@ export function resetMcpServer(): void {
   toolRegistrar = null;
   stopMcpSessionReaper();
   clearPendingDisconnects();
+  sessionLinker = undefined;
 }
 
 /**
@@ -424,7 +460,10 @@ export function disconnectAgent(sessionId: string): void {
  * Get all currently connected agents.
  */
 export function getConnectedAgents(): AgentConnection[] {
-  return Array.from(connections.values());
+  return Array.from(connections.values(), (connection) => {
+    const agentId = agentIdOf(connection);
+    return agentId === connection.agentId ? connection : { ...connection, agentId };
+  });
 }
 
 /**
@@ -433,7 +472,13 @@ export function getConnectedAgents(): AgentConnection[] {
  */
 export function getAgentBySession(sessionId: string): string | undefined {
   touchSession(sessionId);
-  return connections.get(sessionId)?.agentId;
+  const connection = connections.get(sessionId);
+  return connection ? agentIdOf(connection) : undefined;
+}
+
+/** Whether a connection belongs to a Claude session that its hooks reported. */
+export function isLinkedToClaudeSession(connection: McpIdentity): boolean {
+  return connection.claudePid !== undefined && sessionLinker?.(connection.claudePid) !== undefined;
 }
 
 /** Whether a session brought no name of its own (see `McpIdentity.anonymous`). */
@@ -461,7 +506,7 @@ export function getProjectContextByAgent(
   agentId: string,
 ): ProjectContext | undefined {
   for (const conn of connections.values()) {
-    if (conn.agentId === agentId && conn.projectContext) {
+    if (agentIdOf(conn) === agentId && conn.projectContext) {
       return conn.projectContext;
     }
   }

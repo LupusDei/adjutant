@@ -19,6 +19,7 @@ const PUBLIC_PATHS = ["/health"];
 /**
  * Path prefixes that bypass API key authentication.
  * - /mcp: MCP routes use their own identity system (agentId header on connect).
+ * - /hooks/: the hooks of Claude Code sessions on this computer, which reach it like /mcp.
  * - /p/:  public, shareable proposal pages (adj-200) — intentionally no-API-key so a
  *         link works in any browser. Also mounted before this middleware in index.ts;
  *         listed here as defense in depth against future mount-order changes. The
@@ -26,7 +27,7 @@ const PUBLIC_PATHS = ["/health"];
  *         /ping, /preview) — only the `/p/:token` page bypasses auth.
  * - /a/:  public, shareable Artifact pages (adj-j7az6) — same no-API-key contract as /p/.
  */
-const PUBLIC_PREFIXES = ["/mcp", "/p/", "/a/", "/avatar"];
+const PUBLIC_PREFIXES = ["/mcp", "/hooks/", "/p/", "/a/", "/avatar"];
 
 /**
  * Extract bearer token from Authorization header.

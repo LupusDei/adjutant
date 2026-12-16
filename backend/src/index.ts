@@ -2,6 +2,10 @@ import "dotenv/config";
 import express from "express";
 import { agentsRouter, costsRouter, createArtifactsRouter, createAvatarRouter, createCallsignsRouter, createEventsRouter, createMessagesRouter, createOverviewRouter, createPersonasRouter, createProjectsRouter, createProposalsRouter, createPublicArtifactsRouter, createPublicProposalsRouter, createQuestionsRouter, createSchedulesRouter, createTasksRouter, createWebhooksRouter, devicesRouter, mcpRouter, permissionsRouter, sessionsRouter, statusRouter, swarmsRouter, tunnelRouter, voiceRouter } from "./routes/index.js";
 import { createPublicPagesApp } from "./routes/public-pages.js";
+import { claudeHooksRouter } from "./routes/claude-hooks.js";
+import { createClaudeSessionStore } from "./services/claude-session-store.js";
+import { createClaudeSessionService, setClaudeSessionService } from "./services/claude-session-service.js";
+import { projectContextAt } from "./services/mcp-identity.js";
 import { apiKeyAuth, mayAnswer, ownPagesOnly } from "./middleware/index.js";
 import { logInfo, logWarn } from "./utils/index.js";
 import { startCacheCleanupScheduler } from "./services/audio-cache.js";
@@ -11,7 +15,7 @@ import { initWebSocketServer, setConversationStore, wsBroadcast } from "./servic
 import { initTerminalStream } from "./services/terminal-stream.js";
 import { publicPagesPort } from "./services/tunnel-service.js";
 import { getSessionBridge } from "./services/session-bridge.js";
-import { initMcpServer, setToolRegistrar, getAgentBySession, startMcpSessionReaper } from "./services/mcp-server.js";
+import { initMcpServer, setToolRegistrar, getAgentBySession, setSessionLinker, startMcpSessionReaper } from "./services/mcp-server.js";
 import { initDatabase } from "./services/database.js";
 import { createMessageStore } from "./services/message-store.js";
 import { createAttachmentStore } from "./services/attachment-store.js";
@@ -134,6 +138,24 @@ const agentStatusStore = createAgentStatusStore(messageDb);
 setAgentStatusStore(agentStatusStore);
 const hydratedCount = hydrateStatusesFromStore();
 logInfo(`Hydrated ${hydratedCount} agent status snapshot(s) from persistence`);
+
+// The Claude Code sessions on this computer, as the plugin's hooks report them, and the messages
+// that Adjutant passes to them.
+const claudeSessions = createClaudeSessionService({
+  store: createClaudeSessionStore(messageDb),
+  messageStore,
+  projectAt: projectContextAt,
+  projectName: (projectId) => getProject(projectId).data?.name,
+  broadcast: (session) => {
+    wsBroadcast({ type: "claude_session", claudeSession: session });
+  },
+});
+setClaudeSessionService(claudeSessions);
+// A session's MCP connection goes by the name of the session its hooks reported.
+setSessionLinker((pid) => claudeSessions.agentForPid(pid));
+// Sessions whose Claude Code process is gone without saying so.
+claudeSessions.sweep();
+setInterval(() => claudeSessions.sweep(), 60_000).unref();
 
 const memoryStore = createMemoryStore(messageDb);
 const cronScheduleStore = new CronScheduleStore(messageDb);
@@ -510,6 +532,8 @@ setInterval(() => {
 }, PRUNE_INTERVAL_MS);
 
 app.use("/mcp", mcpRouter);
+// The hooks of Claude Code sessions on this computer. Like /mcp, they need no API key.
+app.use("/hooks/claude", claudeHooksRouter);
 
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });

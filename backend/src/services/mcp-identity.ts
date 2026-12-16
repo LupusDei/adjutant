@@ -28,6 +28,11 @@ export interface McpIdentity {
   attended: boolean;
   /** The project the session works in, if it is one that Adjutant knows. */
   projectContext?: ProjectContext | undefined;
+  /**
+   * The Claude Code process behind the connection. Its hooks report the same process, which is
+   * how the connection finds the Claude session it belongs to (see `claude-session-service.ts`).
+   */
+  claudePid?: number | undefined;
 }
 
 /** Headers or query parameters of a request. */
@@ -69,7 +74,7 @@ function resolveProject(query: Params, headers: Params): ProjectContext | undefi
 }
 
 /** A name for a session without one, such as `bloomfolio-7f3a`. The same seed gives the same name. */
-function makeUpName(place: string, seed: string): string {
+export function makeUpName(place: string, seed: string): string {
   const slug = place.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return `${slug || "session"}-${createHash("sha256").update(seed).digest("hex").slice(0, 4)}`;
 }
@@ -90,6 +95,7 @@ export function identifySession(
   );
   const desktopSession = read(headers, "x-claude-session");
   const place = projectContext?.projectName ?? basename(read(headers, "x-project-root") ?? "");
+  const pid = Number(read(headers, "x-claude-pid"));
 
   return {
     sessionId,
@@ -97,5 +103,6 @@ export function identifySession(
     anonymous: name === undefined,
     attended: name === undefined || desktopSession !== undefined,
     projectContext,
+    ...(Number.isInteger(pid) && pid > 0 ? { claudePid: pid } : {}),
   };
 }
