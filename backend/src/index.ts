@@ -191,7 +191,8 @@ const sessionPrompts = createSessionPromptService({
       title,
       body,
       sound: "default",
-      category: "SESSION_PROMPT",
+      // The phone offers Allow and Deny on a permission prompt's push; a question needs the app.
+      category: prompt.kind === "question" ? "SESSION_QUESTION" : "SESSION_PROMPT",
       threadId: `session-${prompt.sessionId}`,
       data: { type: "session_prompt", promptId: prompt.id, sessionId: prompt.sessionId, agentId: prompt.agentId, projectId: prompt.projectId, kind: prompt.kind, screen: "sessions" },
     }).catch((err: unknown) => {

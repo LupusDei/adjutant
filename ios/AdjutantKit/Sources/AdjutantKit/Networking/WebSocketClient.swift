@@ -45,6 +45,8 @@ public struct WsServerMessage: Decodable, Equatable {
     public let status: String?
     /// A Claude session that started, changed or ended (`claude_session`).
     public let claudeSession: ClaudeSession?
+    /// A permission prompt or question that came, was answered or was settled (`session_prompt`).
+    public let sessionPrompt: SessionPrompt?
 
     public init(
         type: String,
@@ -68,7 +70,8 @@ public struct WsServerMessage: Decodable, Equatable {
         serverTime: String? = nil,
         missed: [WsServerMessage]? = nil,
         status: String? = nil,
-        claudeSession: ClaudeSession? = nil
+        claudeSession: ClaudeSession? = nil,
+        sessionPrompt: SessionPrompt? = nil
     ) {
         self.type = type
         self.id = id
@@ -92,6 +95,7 @@ public struct WsServerMessage: Decodable, Equatable {
         self.missed = missed
         self.status = status
         self.claudeSession = claudeSession
+        self.sessionPrompt = sessionPrompt
     }
 }
 

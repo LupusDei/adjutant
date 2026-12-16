@@ -43,6 +43,26 @@ public final class SessionsViewModel: ObservableObject {
         isLoading = false
     }
 
+    /// Stop a session that Adjutant started. Nil when it worked, else why not, in plain words.
+    public func stop(_ session: ClaudeSession) async -> String? {
+        do {
+            if let stopped = try await apiClient().stopSession(id: session.id) { apply(stopped) }
+            return nil
+        } catch {
+            return SessionProblem.message(for: error)
+        }
+    }
+
+    /// Give a session a persona, or take it away with nil. Nil when it worked, else why not.
+    public func setPersona(of session: ClaudeSession, to personaId: String?) async -> String? {
+        do {
+            apply(try await apiClient().setSessionPersona(sessionId: session.id, personaId: personaId))
+            return nil
+        } catch {
+            return SessionProblem.message(for: error)
+        }
+    }
+
     /// A session as the WebSocket reports it after a change.
     public func apply(_ change: ClaudeSession) {
         changedDuringLoad?.append(change)
