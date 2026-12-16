@@ -1,0 +1,244 @@
+#!/usr/bin/env node
+/**
+ * Starts a second Adjutant to try changes on, next to the one that is running:
+ *
+ *   npm run sandbox              web app on port 4310, API on the port after it
+ *   PORT=4320 npm run sandbox    the same somewhere else, for a second checkout
+ *
+ * It comes with a sample project and two pretend agents, and can't reach the real Adjutant:
+ * its database, keys and uploads are in .sandbox/ (delete the folder to start over), it gets
+ * neither your environment nor backend/.env, and the programs that would act outside of that
+ * folder are replaced by ones that do nothing.
+ *
+ * The API restarts by itself when its code changes, and the web app reloads.
+ */
+
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { connect } from "node:net";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const FOLDER = resolve(process.argv[2] ?? join(REPO, ".sandbox"));
+const PROJECT = join(FOLDER, "corner-shop");
+const WEB_PORT = Number(process.env.PORT ?? 4310);
+const API_PORT = WEB_PORT + 1;
+const API = `http://127.0.0.1:${API_PORT}`;
+
+const require = createRequire(join(REPO, "backend", "package.json"));
+const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
+const { StreamableHTTPClientTransport } = require("@modelcontextprotocol/sdk/client/streamableHttp.js");
+
+const ENVIRONMENT = {
+  HOME: join(FOLDER, "home"),
+  PATH: [join(FOLDER, "bin"), dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
+  USER: "sandbox",
+  LANG: "en_US.UTF-8",
+  // Keeps the API from reading backend/.env, where the real keys are.
+  DOTENV_CONFIG_PATH: "/dev/null",
+  ADJUTANT_PROJECT_ROOT: PROJECT,
+  ADJUTANT_BIND_HOST: "127.0.0.1",
+  ADJUTANT_COORDINATOR: "off",
+  AUDIO_CACHE_DIR: join(FOLDER, "audio"),
+  ...(process.env.TMPDIR && { TMPDIR: process.env.TMPDIR }),
+};
+
+// ============================================================================
+// The folder
+// ============================================================================
+
+function prepareFolder() {
+  mkdirSync(ENVIRONMENT.HOME, { recursive: true });
+  mkdirSync(join(FOLDER, "bin"), { recursive: true });
+  for (const program of ["tmux", "claude", "ngrok", "pkill"]) {
+    // The API keeps asking tmux for its sessions, and there are none.
+    const noSessions = program === "tmux" ? '[ "$1" = list-sessions ] && exit 0\n' : "";
+    const standIn = `#!/bin/sh\n${noSessions}echo "${program} does nothing in the sandbox" >&2\nexit 1\n`;
+    writeFileSync(join(FOLDER, "bin", program), standIn, { mode: 0o755 });
+  }
+
+  if (existsSync(PROJECT)) return;
+  mkdirSync(PROJECT);
+  writeFileSync(join(PROJECT, "README.md"), "# Corner shop\n\nThe sample project of the Adjutant sandbox.\n");
+  const git = (...args) => execFileSync("git", args, { cwd: PROJECT, env: ENVIRONMENT, stdio: "ignore" });
+  git("init", "--initial-branch=main");
+  git("add", ".");
+  git("-c", "user.name=Sandbox", "-c", "user.email=sandbox@localhost", "commit", "-m", "Open the shop");
+}
+
+// ============================================================================
+// The servers
+// ============================================================================
+
+function answers(host, port) {
+  return new Promise((done) => {
+    const socket = connect({ host, port });
+    socket.once("connect", () => {
+      socket.destroy();
+      done(true);
+    });
+    socket.once("error", () => done(false));
+  });
+}
+
+async function requireFreePorts() {
+  for (const port of [WEB_PORT, API_PORT]) {
+    if ((await answers("127.0.0.1", port)) || (await answers("::1", port))) {
+      console.error(`Port ${port} is in use. Choose another one: PORT=${WEB_PORT + 10} npm run sandbox`);
+      process.exit(1);
+    }
+  }
+}
+
+const running = new Set();
+
+/** Stops both servers, since neither is any use without the other, and ends once they are gone. */
+function stop(code) {
+  process.exitCode ??= code;
+  if (running.size === 0) process.exit();
+  for (const server of running) server.kill();
+}
+
+function start(folder, command, env) {
+  const server = spawn(process.execPath, command, {
+    cwd: join(REPO, folder),
+    env: { ...ENVIRONMENT, ...env },
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  running.add(server);
+  server.once("exit", (code) => {
+    running.delete(server);
+    stop(code ?? 0);
+  });
+}
+
+async function untilReady(url) {
+  for (;;) {
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {
+      // Not listening yet.
+    }
+    await new Promise((done) => setTimeout(done, 250));
+  }
+}
+
+// ============================================================================
+// The sample data
+// ============================================================================
+
+/** Connects the way Claude Code does with the `.mcp.json` that `adjutant init` writes. */
+async function connectAgent(name) {
+  const client = new Client({ name: "sandbox", version: "1.0.0" });
+  const headers = { "X-Agent-Id": name, "X-Project-Root": PROJECT };
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${API}/mcp`), { requestInit: { headers } }));
+  return {
+    client,
+    async use(tool, args) {
+      const answer = JSON.parse((await client.callTool({ name: tool, arguments: args })).content[0].text);
+      if (answer.error) throw new Error(`${tool}: ${answer.error}`);
+      return answer;
+    },
+  };
+}
+
+async function writeAsUser(to, body) {
+  const response = await fetch(`${API}/api/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: `http://localhost:${WEB_PORT}` },
+    body: JSON.stringify({ to, body }),
+  });
+  if (!response.ok) throw new Error(`Writing to ${to}: ${await response.text()}`);
+}
+
+async function addSampleData(raynor, nova) {
+  const addTask = async (title, more = {}) => (await raynor.use("create_task", { title, ...more })).id;
+
+  const payments = await addTask("Take card payments", {
+    description: "At the till and on the website, with the same provider.",
+    priority: "high",
+    assignee: "raynor",
+  });
+  const terminal = await addTask("Connect the card terminal", { parentId: payments, assignee: "raynor" });
+  const receipt = await addTask("Print the receipt", { parentId: payments, assignee: "raynor" });
+  await addTask("Refund a payment", { parentId: payments });
+  const milk = await addTask("Correct the price of the oat milk", { priority: "high", assignee: "nova" });
+  await addTask("Show what is running low");
+  await addTask("Sort the shelves by what sells best", { priority: "low" });
+  const hours = await addTask("Put the opening hours on the start page", { assignee: "nova" });
+
+  await raynor.use("complete_task", { id: terminal });
+  await raynor.use("update_task", { id: receipt, status: "in_progress" });
+  await nova.use("complete_task", { id: hours });
+  await nova.use("update_task", { id: milk, status: "in_progress" });
+
+  await writeAsUser("raynor", "How far are the card payments?");
+  await raynor.use("send_message", {
+    to: "user",
+    body: "The terminal is connected and takes a test payment. **The receipt** is next, then refunds.",
+  });
+  await nova.use("file_question", {
+    body: "What should the oat milk cost?",
+    context: "The label on the shelf says 2.49, the supplier's new list says 2.79. I would go with the list.",
+    category: "decision",
+    urgency: "high",
+    suggestedOptions: ["2.49", "2.79"],
+    taskId: milk,
+  });
+  await raynor.use("create_proposal", {
+    title: "Let customers order ahead",
+    description:
+      "## Why\n\nBetween 12 and 1 the queue reaches the door, and people leave.\n\n" +
+      "## How\n\nA page with today's sandwiches, a time to pick them up, and payment at the till.",
+    type: "product",
+  });
+  await raynor.use("create_artifact", {
+    title: "Customers by hour",
+    description: "One week in the shop",
+    html:
+      "<h1>Customers by hour</h1><p>Noon is the only time we need a second person at the till.</p>" +
+      '<svg viewBox="0 0 320 120" role="img" aria-label="Customers by hour">' +
+      [18, 34, 52, 110, 61, 30, 44, 26]
+        .map((count, i) => `<rect x="${i * 40 + 4}" y="${120 - count}" width="32" height="${count}" fill="#2a9d8f"/>`)
+        .join("") +
+      "</svg>",
+  });
+}
+
+// ============================================================================
+
+process.on("SIGINT", () => stop(0));
+process.on("SIGTERM", () => stop(0));
+// In case this script fails. Otherwise the servers would go on without it.
+process.on("exit", () => running.forEach((server) => server.kill()));
+
+await requireFreePorts();
+prepareFolder();
+start("backend", ["node_modules/tsx/dist/cli.mjs", "watch", "--clear-screen=false", "src/index.ts"], {
+  PORT: String(API_PORT),
+});
+start("frontend", ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--clearScreen", "false"], {
+  VITE_PORT: String(WEB_PORT),
+  VITE_API_PORT: String(API_PORT),
+});
+await untilReady(`${API}/health`);
+await untilReady(`http://127.0.0.1:${WEB_PORT}/`);
+
+const raynor = await connectAgent("raynor");
+const nova = await connectAgent("nova");
+if ((await raynor.use("list_tasks", { status: "all" })).tasks.length === 0) await addSampleData(raynor, nova);
+await raynor.use("set_status", { status: "working", task: "Print the receipt" });
+await nova.use("set_status", { status: "blocked", task: "Waiting for the price of the oat milk" });
+
+// The API restarts when its code changes. A request is what brings an agent back after that.
+setInterval(() => {
+  for (const { client } of [raynor, nova]) client.ping().catch(() => {});
+}, 5_000);
+
+// The iOS app takes "localhost" for "no server chosen yet", and 0.0.0.0 leads to the same place.
+console.log(`
+The sandbox is ready: http://localhost:${WEB_PORT}
+iOS app in the simulator: xcrun simctl launch --terminate-running-process booted com.jmm.adjutant -apiBaseURL http://0.0.0.0:${WEB_PORT}/api
+`);

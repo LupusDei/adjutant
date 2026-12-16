@@ -10,6 +10,10 @@ node_modules
 
 # Build outputs
 dist/
+frontend/.vite/
+
+# npm run sandbox
+/.sandbox/
 
 # Environment files
 .env

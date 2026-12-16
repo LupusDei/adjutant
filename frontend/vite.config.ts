@@ -47,6 +47,9 @@ const suppressProxyError = (
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Not in node_modules, where it is by default: worktrees share that folder with the main
+  // checkout, so starting the web app in one would replace the cache of the one that is running.
+  cacheDir: ".vite",
   server: {
     port: FRONTEND_PORT,
     // Die instead of silently squatting another service's port (adj-z9dqs).
