@@ -16,17 +16,19 @@ Tasks and questions each have one service, `task-service.ts` and `question-servi
 
 ## Who can reach it
 
-There is no login, and whoever gets an answer can read everything and have agents run commands on this computer. So it all depends on who can connect:
+Whoever gets an answer can read everything and have agents run commands on this computer. This computer needs no login; everything else does or can't connect:
 
 | | Port | Who can connect |
 |---|---|---|
 | the backend | 4201 | programs on this computer |
-| the web app, which passes requests on to the backend | 4200 | this computer, and through Tailscale, which runs on it, your other devices |
+| the web app, which passes requests on to the backend | 4200 | this computer, over the loopback interface only |
+| the gate (`access-gate.ts`), which passes requests on to the web app | 4203 | this computer; `tailscale serve` brings your other devices here |
 | published pages (`public-pages.ts`) | 4202 | everybody, through the public address |
 
 - **Only port 4202 may ever have a public address.** It belongs to a server of its own, so that a mistake in a route can't open the rest to everybody.
-- **Other websites are refused** (`own-pages.ts`). Any page that is open in a browser on this computer can send requests to it. The browser says which page a request comes from and which address it was sent to, and both have to be Adjutant's. The web app passes these two headers on unchanged. If it didn't, every website would look like the web app.
-- **An API key** is one more lock, for those who share their Tailscale network with others. With a key, other websites may ask too.
+- **Other devices need an access key.** The gate lets nothing through without a valid one: the iPhone app sends it as a bearer token, a browser enters it once and then sends it in a cookie. While there is no key at all, nothing gets through. Tailscale and the gate mark what they pass on with `X-Forwarded-For`, and the backend checks the key once more for such requests (`services/access.ts`). Requests without that header come from this computer and need no key, so that the first key doesn't lock out the web app here, the agents and the `adjutant` command.
+- **Keys are made and revoked only on this computer** (`adjutant keys`, the settings of the web app, `/api/keys`), are stored as hashes, and never appear in a log.
+- **Other websites are refused** (`own-pages.ts`). Any page that is open in a browser on this computer can send requests to it. The browser says which page a request comes from and which address it was sent to, and both have to be Adjutant's. The web app passes these two headers on unchanged. If it didn't, every website would look like the web app. A website that sends a valid key may ask too, but never for `/mcp`, `/hooks/`, `/avatar` or `/api/keys`.
 
 ## Sessions
 
@@ -114,6 +116,6 @@ The server applies the files in `backend/src/services/migrations/` when it start
 
 ## The copy that runs on the Mac
 
-launchd keeps the backend (port 4201), the web app (port 4200) and the public link running, straight from the main checkout. [scripts/supervisor/README.md](../scripts/supervisor/README.md) explains the setup.
+launchd keeps the backend (port 4201, with the published pages on 4202 and the gate on 4203), the web app (port 4200) and the public link running, straight from the main checkout. [scripts/supervisor/README.md](../scripts/supervisor/README.md) explains the setup.
 
 Starting a second copy next to it has broken it before: the second web server found its port taken, moved to the backend's port, and every request to `localhost:4201` got a web page instead of an answer. `npm run sandbox` is safe because it has its own ports, its own data and no access to the rest.

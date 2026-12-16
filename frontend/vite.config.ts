@@ -1,10 +1,11 @@
 /// <reference types="vitest" />
 import { Agent } from "node:http";
-import type { Socket } from "node:net";
 
 import { defineConfig, type PreviewServer, type ProxyOptions, type ViteDevServer } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+
+import { onlyThisComputer } from "./server/only-this-computer";
 
 // Port configuration with environment variable overrides
 const FRONTEND_PORT = parseInt(process.env["VITE_PORT"] ?? "4200", 10);
@@ -58,14 +59,11 @@ const requests: ProxyOptions = { ...toBackend, agent: keepAliveAgent };
 // The address to listen on, for both servers. Without one, only this computer can connect.
 const BIND_HOST = process.env["ADJUTANT_BIND_HOST"];
 
-// There is no login, so whoever reaches the web app can have agents run commands on this computer.
-// Your other devices come in through Tailscale, which runs here as well. A connection from a
-// computer to itself has the same address at both ends.
+// Whoever reaches the web app can have agents run commands on this computer. Your other devices
+// come in through the gate, which asks for an access key and connects from here as well.
 const refuseOtherComputers = ({ httpServer }: ViteDevServer | PreviewServer): void => {
-  if (BIND_HOST) return;
-  httpServer?.on("connection", (socket: Socket) => {
-    if (socket.remoteAddress !== socket.localAddress) socket.destroy();
-  });
+  if (BIND_HOST || !httpServer) return;
+  onlyThisComputer(httpServer);
 };
 
 export default defineConfig({

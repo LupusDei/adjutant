@@ -330,7 +330,10 @@ public final class WebSocketClient {
     private func openSocket() {
         // Not with `waitsForConnectivity`: it waits for a change in the network, and so never
         // notices that a server is back.
-        let socket = session.webSocketTask(with: buildWebSocketURL())
+        // Through Tailscale, the gate wants the key before it opens the connection at all.
+        var request = URLRequest(url: buildWebSocketURL())
+        AccessKey.authorize(&request, with: apiKey)
+        let socket = session.webSocketTask(with: request)
         // A message above the limit breaks the connection. The usual limit is 1 MB.
         socket.maximumMessageSize = 16 * 1024 * 1024
         self.socket = socket
@@ -374,6 +377,11 @@ public final class WebSocketClient {
         }
     }
 
+    /// Whether the server turned the connection away for the access key.
+    static func wantsKey(_ response: URLResponse?) -> Bool {
+        (response as? HTTPURLResponse)?.statusCode == 401
+    }
+
     private func buildWebSocketURL() -> URL {
         var urlString = baseURL.absoluteString
         // Strip /api suffix if present
@@ -408,7 +416,13 @@ public final class WebSocketClient {
                 case .success:
                     break
                 case .failure:
-                    self.connectLater()
+                    if Self.wantsKey(socket.response) {
+                        // A missing or wrong key doesn't become right by trying again.
+                        self.messageSubject.send(WsServerMessage(type: "error", code: "auth_failed", message: AccessKey.problem))
+                        self.disconnect()
+                    } else {
+                        self.connectLater()
+                    }
                     return
                 }
                 self.receive(from: socket)

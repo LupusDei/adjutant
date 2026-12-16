@@ -248,6 +248,16 @@ final class NativeAvatarClientTests: XCTestCase {
         XCTAssertThrowsError(try HTTPNativeAvatarTokenProvider.decode(json))
     }
 
+    /// Through Tailscale, the gate wants the access key with this request as well.
+    func testTokenRequestCarriesTheAccessKey() throws {
+        let base = URL(string: "https://my-mac.tail1234.ts.net:8443/api")!
+        let withKey = HTTPNativeAvatarTokenProvider(apiBaseURL: base, apiKey: "adj_phone")
+        let withoutKey = HTTPNativeAvatarTokenProvider(apiBaseURL: base, apiKey: nil)
+
+        XCTAssertEqual(try withKey.makeRequest(sessionId: "s1").value(forHTTPHeaderField: "Authorization"), "Bearer adj_phone")
+        XCTAssertNil(try withoutKey.makeRequest(sessionId: "s1").value(forHTTPHeaderField: "Authorization"))
+    }
+
     func testNativeSessionURLDerivesFromApiBase() {
         let base = URL(string: "http://host:4201/api")!
         let url = HTTPNativeAvatarTokenProvider.nativeTokenURL(from: base)

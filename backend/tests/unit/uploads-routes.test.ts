@@ -121,16 +121,17 @@ describe("GET /api/uploads/:id", () => {
     expect(res.status).toBe(404);
   });
 
-  it("should be protected by apiKeyAuth (401 without a key when keys are configured)", async () => {
+  it("should want a key from another device (401 without one when keys are configured)", async () => {
     const app = makeApp(true);
     const rawKey = generateApiKey("test-uploads");
     try {
-      // no Authorization header → 401
-      const noKey = await request(app).get("/api/uploads/any-id");
+      // Tailscale marks what it passes on from another device; without a key → 401
+      const noKey = await request(app).get("/api/uploads/any-id").set("X-Forwarded-For", "100.64.0.7");
       expect(noKey.status).toBe(401);
       // valid key → passes auth (404 because the id is unknown, but NOT 401)
       const withKey = await request(app)
         .get("/api/uploads/any-id")
+        .set("X-Forwarded-For", "100.64.0.7")
         .set("Authorization", `Bearer ${rawKey}`);
       expect(withKey.status).toBe(404);
     } finally {

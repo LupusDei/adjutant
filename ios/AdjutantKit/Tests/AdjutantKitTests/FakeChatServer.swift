@@ -7,6 +7,8 @@ final class FakeChatServer: @unchecked Sendable {
     var acceptsKey = true
     /// A server that is gone without a word doesn't. Only counts when you set it before `start`.
     var answersPings = true
+    /// The headers of the last request that opened a connection.
+    private(set) var upgradeHeaders: [String: String] = [:]
 
     private let queue = DispatchQueue(label: "FakeChatServer")
     private var listener: NWListener?
@@ -23,6 +25,10 @@ final class FakeChatServer: @unchecked Sendable {
         let webSocket = NWProtocolWebSocket.Options()
         webSocket.autoReplyPing = answersPings
         webSocket.maximumMessageSize = 64 * 1024 * 1024
+        webSocket.setClientRequestHandler(queue) { [weak self] _, headers in
+            self?.upgradeHeaders = Dictionary(headers.map { ($0.name.lowercased(), $0.value) }) { _, last in last }
+            return NWProtocolWebSocket.Response(status: .accept, subprotocol: nil)
+        }
         parameters.defaultProtocolStack.applicationProtocols.insert(webSocket, at: 0)
 
         let listener = try NWListener(using: parameters)

@@ -244,6 +244,14 @@ export interface Proposal {
 }
 
 /** Where Adjutant can be reached from elsewhere. */
+/** An access key, as the list shows it: what it is for, never the key itself. */
+export interface AccessKey {
+  /** The start of the key's hash. */
+  id: string;
+  label: string | null;
+  createdAt: string;
+}
+
 export interface RemoteAddresses {
   /** The public address, which only has published pages. */
   state: 'stopped' | 'starting' | 'running' | 'error';
@@ -253,6 +261,10 @@ export interface RemoteAddresses {
   startedHere: boolean;
   /** For your own devices. Missing as long as Tailscale isn't set up. */
   devicesUrl?: string;
+  /** False while Tailscale still leads straight to the web app, where nobody asks for a key. */
+  devicesViaGate?: boolean;
+  /** Where Tailscale should lead: the gate, which asks your other devices for an access key. */
+  gatePort: number;
 }
 
 /**

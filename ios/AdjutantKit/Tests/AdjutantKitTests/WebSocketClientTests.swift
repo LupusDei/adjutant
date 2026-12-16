@@ -82,6 +82,23 @@ final class WebSocketClientTests: XCTestCase {
         XCTAssertEqual(client.connectionStateSubject.value, .disconnected)
     }
 
+    /// Through Tailscale, the gate only opens the connection for a request with the key.
+    func testSendsTheKeyWhenItOpensTheConnection() async {
+        client.connect()
+        await waitForConnection()
+
+        XCTAssertEqual(server.upgradeHeaders["authorization"], "Bearer key")
+    }
+
+    func testTellsAKeyThatIsMissingFromOtherProblems() {
+        let refused = HTTPURLResponse(url: server.url, statusCode: 401, httpVersion: nil, headerFields: nil)
+        let elsewhere = HTTPURLResponse(url: server.url, statusCode: 502, httpVersion: nil, headerFields: nil)
+
+        XCTAssertTrue(WebSocketClient.wantsKey(refused))
+        XCTAssertFalse(WebSocketClient.wantsKey(elsewhere))
+        XCTAssertFalse(WebSocketClient.wantsKey(nil))
+    }
+
     func testDoesNotKeepTryingAWrongKey() async throws {
         server.acceptsKey = false
         client.connect()

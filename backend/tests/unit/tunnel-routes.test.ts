@@ -22,17 +22,17 @@ describe("the addresses of Adjutant", () => {
   it("should be the one for everybody and the one for the user's own devices", async () => {
     const tunnel = { state: "running" as const, publicUrl: "https://shop.ngrok.app", startedHere: false };
     vi.mocked(getStatus).mockResolvedValue(tunnel);
-    vi.mocked(devicesAddress).mockResolvedValue("https://my-mac.tail1234.ts.net:8443");
+    vi.mocked(devicesAddress).mockResolvedValue({ url: "https://my-mac.tail1234.ts.net:8443", viaGate: true });
 
     const answer = await request(app).get("/api/tunnel/status");
 
-    expect(answer.body.data).toEqual({ ...tunnel, devicesUrl: "https://my-mac.tail1234.ts.net:8443" });
+    expect(answer.body.data).toEqual({ ...tunnel, gatePort: 4203, devicesUrl: "https://my-mac.tail1234.ts.net:8443", devicesViaGate: true });
   });
 
   it("should not be there as long as nothing is set up", async () => {
     vi.mocked(getStatus).mockResolvedValue({ state: "stopped", startedHere: false });
 
-    expect((await request(app).get("/api/tunnel/status")).body.data).toEqual({ state: "stopped", startedHere: false });
+    expect((await request(app).get("/api/tunnel/status")).body.data).toEqual({ state: "stopped", startedHere: false, gatePort: 4203 });
   });
 
   it("should say why the public address can't be opened or closed", async () => {

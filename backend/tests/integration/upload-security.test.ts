@@ -153,11 +153,11 @@ describe("upload security matrix (adj-203.6.2)", () => {
     );
     const id = up.body.data.id as string;
 
-    // No Authorization header → 401 (keys are configured).
-    const res = await request(app).get(`/api/uploads/${id}`);
+    // From another device (Tailscale marks it) and without a key → 401 (keys are configured).
+    const res = await request(app).get(`/api/uploads/${id}`).set("X-Forwarded-For", "100.64.0.7");
     expect(res.status).toBe(401);
     // Sanity: WITH the key it serves (200) — proving the 401 is auth, not a broken id.
-    const ok = await auth(request(app).get(`/api/uploads/${id}`));
+    const ok = await auth(request(app).get(`/api/uploads/${id}`).set("X-Forwarded-For", "100.64.0.7"));
     expect(ok.status).toBe(200);
   });
 });

@@ -1,196 +1,96 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as fs from "fs";
-import * as os from "os";
+/** The keys, in a file of their own for each test, as the server keeps them in ~/.adjutant. */
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-// Mock fs and os before importing the service
-vi.mock("fs", () => ({
-  existsSync: vi.fn(),
-  readFileSync: vi.fn(),
-  writeFileSync: vi.fn(),
-  mkdirSync: vi.fn(),
-}));
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("os", () => ({
-  homedir: vi.fn(() => "/home/test"),
-}));
+import { logInfo } from "../../src/utils/index.js";
+import { generateApiKey, hasApiKeys, listApiKeys, revokeApiKey, validateApiKey } from "../../src/services/api-key-service.js";
 
-// Import after mocking
-import {
-  generateApiKey,
-  validateApiKey,
-  listApiKeys,
-  revokeApiKey,
-  hasApiKeys,
-} from "../../src/services/api-key-service.js";
+vi.mock("../../src/utils/index.js", () => ({ logInfo: vi.fn(), logWarn: vi.fn() }));
+
+let folder: string;
+let file: string;
+
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "adjutant-keys-"));
+  file = join(folder, "nested", "api-keys.json");
+  process.env["API_KEYS_PATH"] = file;
+});
+
+afterEach(() => {
+  delete process.env["API_KEYS_PATH"];
+  rmSync(folder, { recursive: true, force: true });
+  vi.clearAllMocks();
+});
 
 describe("api-key-service", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    // Reset module state by re-importing would be ideal, but we'll work with what we have
-    // Clear any cached state by returning empty store
-    vi.mocked(fs.existsSync).mockReturnValue(false);
+  it("should make keys that work, and keep only their hashes", () => {
+    const key = generateApiKey("phone");
+
+    expect(key).toMatch(/^adj_[a-f0-9]{64}$/);
+    expect(validateApiKey(key)).toBe(true);
+    expect(readFileSync(file, "utf-8")).not.toContain(key.slice(4));
+    expect(listApiKeys()).toEqual([{ label: "phone", createdAt: expect.any(String), hashPrefix: expect.stringMatching(/^[a-f0-9]{8}$/) }]);
   });
 
-  describe("generateApiKey", () => {
-    it("generates a key with adj_ prefix", () => {
-      vi.mocked(fs.existsSync).mockReturnValue(false);
-      vi.mocked(fs.writeFileSync).mockImplementation(() => {});
-      vi.mocked(fs.mkdirSync).mockImplementation(() => undefined);
+  it("should let only this user read the file", () => {
+    generateApiKey();
 
-      const key = generateApiKey();
-
-      expect(key).toMatch(/^adj_[a-f0-9]{64}$/);
-    });
-
-    it("stores the hashed key in the keys file", () => {
-      vi.mocked(fs.existsSync).mockReturnValue(false);
-      vi.mocked(fs.writeFileSync).mockImplementation(() => {});
-      vi.mocked(fs.mkdirSync).mockImplementation(() => undefined);
-
-      generateApiKey("test-label");
-
-      expect(fs.writeFileSync).toHaveBeenCalled();
-      const writeCall = vi.mocked(fs.writeFileSync).mock.calls[0];
-      const writtenData = JSON.parse(writeCall?.[1] as string);
-
-      expect(writtenData.keys).toHaveLength(1);
-      expect(writtenData.keys[0].label).toBe("test-label");
-      expect(writtenData.keys[0].hash).toMatch(/^[a-f0-9]{64}$/);
-      expect(writtenData.keys[0].createdAt).toBeDefined();
-    });
-
-    it("creates directory if it does not exist", () => {
-      vi.mocked(fs.existsSync).mockReturnValue(false);
-      vi.mocked(fs.writeFileSync).mockImplementation(() => {});
-      vi.mocked(fs.mkdirSync).mockImplementation(() => undefined);
-
-      generateApiKey();
-
-      expect(fs.mkdirSync).toHaveBeenCalledWith(
-        expect.stringContaining(".adjutant"),
-        { recursive: true }
-      );
-    });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
-  describe("validateApiKey", () => {
-    it("returns true for a valid key", () => {
-      // Generate a key first
-      vi.mocked(fs.existsSync).mockReturnValue(false);
-      vi.mocked(fs.writeFileSync).mockImplementation(() => {});
-      vi.mocked(fs.mkdirSync).mockImplementation(() => undefined);
+  it("should not write the key, or a part of it, into the log", () => {
+    const key = generateApiKey("phone");
 
-      const key = generateApiKey();
-
-      // Now mock reading the store with the generated hash
-      const writeCall = vi.mocked(fs.writeFileSync).mock.calls[0];
-      const writtenData = JSON.parse(writeCall?.[1] as string);
-
-      vi.mocked(fs.existsSync).mockReturnValue(true);
-      vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(writtenData));
-
-      // Force cache invalidation by waiting for cache TTL (or we test with fresh data)
-      expect(validateApiKey(key)).toBe(true);
-    });
-
-    it("returns false for an invalid key", () => {
-      vi.mocked(fs.existsSync).mockReturnValue(true);
-      vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ keys: [] }));
-
-      expect(validateApiKey("adj_invalid")).toBe(false);
-    });
-
-    it("returns false for empty key", () => {
-      expect(validateApiKey("")).toBe(false);
-    });
+    const logged = JSON.stringify(vi.mocked(logInfo).mock.calls);
+    expect(logged).not.toContain(key.slice(4, 12));
+    expect(logged).not.toContain(key.slice(-8));
   });
 
-  describe("listApiKeys", () => {
-    it("returns empty array when no keys configured", () => {
-      vi.mocked(fs.existsSync).mockReturnValue(false);
+  it("should refuse keys it doesn't know", () => {
+    generateApiKey();
 
-      const keys = listApiKeys();
-
-      expect(keys).toEqual([]);
-    });
-
-    it("returns key metadata without revealing the hash", () => {
-      vi.mocked(fs.existsSync).mockReturnValue(true);
-      vi.mocked(fs.readFileSync).mockReturnValue(
-        JSON.stringify({
-          keys: [
-            {
-              hash: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-              label: "ios-app",
-              createdAt: "2025-01-01T00:00:00.000Z",
-            },
-          ],
-        })
-      );
-
-      const keys = listApiKeys();
-
-      expect(keys).toHaveLength(1);
-      expect(keys[0]).toEqual({
-        label: "ios-app",
-        createdAt: "2025-01-01T00:00:00.000Z",
-        hashPrefix: "abcdef12",
-      });
-    });
+    expect(validateApiKey("adj_" + "0".repeat(64))).toBe(false);
+    expect(validateApiKey("")).toBe(false);
   });
 
-  describe("revokeApiKey", () => {
-    it("removes a key by hash prefix", () => {
-      const mockStore = {
-        keys: [
-          {
-            hash: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            label: "test",
-            createdAt: "2025-01-01T00:00:00.000Z",
-          },
-        ],
-      };
+  it("should know whether there are keys at all", () => {
+    expect(hasApiKeys()).toBe(false);
 
-      vi.mocked(fs.existsSync).mockReturnValue(true);
-      vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(mockStore));
-      vi.mocked(fs.writeFileSync).mockImplementation(() => {});
+    generateApiKey();
 
-      const result = revokeApiKey("abcdef12");
-
-      expect(result).toBe(true);
-      expect(fs.writeFileSync).toHaveBeenCalled();
-
-      const writeCall = vi.mocked(fs.writeFileSync).mock.calls[0];
-      const writtenData = JSON.parse(writeCall?.[1] as string);
-      expect(writtenData.keys).toHaveLength(0);
-    });
-
-    it("returns false if key not found", () => {
-      vi.mocked(fs.existsSync).mockReturnValue(true);
-      vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ keys: [] }));
-
-      const result = revokeApiKey("notfound");
-
-      expect(result).toBe(false);
-    });
+    expect(hasApiKeys()).toBe(true);
   });
 
-  describe("hasApiKeys", () => {
-    it("returns true after generating a key (integrated test)", () => {
-      // Track what gets written to disk
-      let storedData = "";
-      vi.mocked(fs.existsSync).mockImplementation(() => storedData !== "");
-      vi.mocked(fs.writeFileSync).mockImplementation((_path, data) => {
-        storedData = data as string;
-      });
-      vi.mocked(fs.readFileSync).mockImplementation(() => storedData);
-      vi.mocked(fs.mkdirSync).mockImplementation(() => undefined);
+  it("should stop accepting a key at once when it is revoked", () => {
+    const key = generateApiKey("phone");
+    const kept = generateApiKey("laptop");
+    const [phone] = listApiKeys();
 
-      // Generate a key - this writes to "disk" (our mock)
-      generateApiKey("test");
+    expect(revokeApiKey(phone!.hashPrefix)).toBe(true);
 
-      // After generating, hasApiKeys should find the key when it reloads
-      expect(hasApiKeys()).toBe(true);
-    });
+    expect(validateApiKey(key)).toBe(false);
+    expect(validateApiKey(kept)).toBe(true);
+    expect(listApiKeys().map(({ label }) => label)).toEqual(["laptop"]);
+  });
+
+  it("should also notice when another program changes the file", () => {
+    const key = generateApiKey();
+    expect(validateApiKey(key)).toBe(true);
+
+    writeFileSync(file, JSON.stringify({ keys: [] }));
+
+    expect(validateApiKey(key)).toBe(false);
+  });
+
+  it("should revoke nothing for a prefix that is too short or not a hash", () => {
+    generateApiKey();
+
+    for (const prefix of ["", "a", "abc", "zzzzzzzz", ".*"]) {
+      expect(revokeApiKey(prefix), prefix).toBe(false);
+    }
+    expect(listApiKeys()).toHaveLength(1);
   });
 });

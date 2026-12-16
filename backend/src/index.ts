@@ -1,18 +1,19 @@
 import "dotenv/config";
 import express from "express";
-import { agentsRouter, costsRouter, createArtifactsRouter, createAvatarRouter, createCallsignsRouter, createEventsRouter, createMessagesRouter, createOverviewRouter, createPersonasRouter, createProjectsRouter, createProposalsRouter, createPublicArtifactsRouter, createPublicProposalsRouter, createQuestionsRouter, createSchedulesRouter, createTasksRouter, createWebhooksRouter, devicesRouter, mcpRouter, sessionsRouter, statusRouter, tunnelRouter, voiceRouter } from "./routes/index.js";
+import { agentsRouter, costsRouter, createArtifactsRouter, createAvatarRouter, createCallsignsRouter, createEventsRouter, createMessagesRouter, createOverviewRouter, createPersonasRouter, createProjectsRouter, createProposalsRouter, createPublicArtifactsRouter, createPublicProposalsRouter, createQuestionsRouter, createSchedulesRouter, createTasksRouter, createWebhooksRouter, devicesRouter, keysRouter, mcpRouter, sessionsRouter, statusRouter, tunnelRouter, voiceRouter } from "./routes/index.js";
 import { createPublicPagesApp } from "./routes/public-pages.js";
 import { claudeHooksRouter } from "./routes/claude-hooks.js";
 import { createClaudeSessionStore } from "./services/claude-session-store.js";
 import { createClaudeSessionService, setClaudeSessionService } from "./services/claude-session-service.js";
 import { projectContextAt } from "./services/mcp-identity.js";
-import { apiKeyAuth, mayAnswer, ownPagesOnly } from "./middleware/index.js";
+import { apiKeyAuth, judge, ownPagesOnly } from "./middleware/index.js";
 import { logInfo, logWarn } from "./utils/index.js";
 import { startCacheCleanupScheduler } from "./services/audio-cache.js";
 import { createCoordinationOverviewService } from "./services/coordination-overview-service.js";
 import { startUploadRetentionScheduler } from "./services/upload-retention.js";
 import { initWebSocketServer, setConversationStore, wsBroadcast } from "./services/ws-server.js";
 import { publicPagesPort } from "./services/tunnel-service.js";
+import { createAccessGate, gatePort, webAppPort } from "./services/access-gate.js";
 import { initMcpServer, setToolRegistrar, getAgentBySession, setSessionLinker, startMcpSessionReaper } from "./services/mcp-server.js";
 import { initDatabase } from "./services/database.js";
 import { createMessageStore } from "./services/message-store.js";
@@ -366,6 +367,7 @@ app.use("/api/devices", devicesRouter);
 // Events router mounted after eventStore creation below
 app.use("/api/status", statusRouter);
 app.use("/api/tunnel", tunnelRouter);
+app.use("/api/keys", keysRouter);
 app.use("/api/voice", voiceRouter);
 app.use("/api/sessions", sessionsRouter);
 app.use("/api/costs", costsRouter);
@@ -488,6 +490,15 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, (error) => {
     else logInfo("published pages listening", { port: pagesPort });
   });
 
+  // Your other devices come in here, through Tailscale, with an access key.
+  const gate = createAccessGate({ webPort: webAppPort() });
+  gate.on("error", (gateError) => {
+    logWarn("the gate for your other devices is not available", { port: gatePort(), error: gateError.message });
+  });
+  gate.listen(gatePort(), "127.0.0.1", () => {
+    logInfo("gate for your other devices listening", { port: gatePort(), webPort: webAppPort() });
+  });
+
   // Start audio cache cleanup scheduler (T056)
   startCacheCleanupScheduler();
 
@@ -506,8 +517,12 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, (error) => {
   server.on("upgrade", (req, socket, head) => {
     const path = req.url?.split("?")[0] ?? "";
     const wss = path === "/ws/chat" ? chatWss : undefined;
-    if (wss && mayAnswer(path, req.headers)) {
+    const verdict = judge(path, req.headers);
+    if (wss && verdict === "yes") {
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+    } else if (wss && verdict === "needs-key") {
+      // So that the iPhone app can say that the key is missing or wrong.
+      socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     } else {
       socket.destroy();
     }

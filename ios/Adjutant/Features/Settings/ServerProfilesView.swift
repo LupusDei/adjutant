@@ -126,7 +126,12 @@ private struct ServerProfileEditorView: View {
                     style: .caption,
                     color: theme.dim
                 )
-                field(label: "API KEY, IF THE SERVER WANTS ONE", placeholder: "adj_…", text: $apiKey, secure: true, url: false)
+                field(label: "ACCESS KEY", placeholder: "adj_…", text: $apiKey, secure: true, url: false)
+                CRTText(
+                    "Needed through Tailscale. Make one on the Mac, in the web app's settings under Access Keys, or with: adjutant keys create phone",
+                    style: .caption,
+                    color: theme.dim
+                )
 
                 if let problem {
                     CRTText(problem, style: .caption, color: CRTTheme.State.error)

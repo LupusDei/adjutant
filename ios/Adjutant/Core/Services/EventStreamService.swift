@@ -127,10 +127,7 @@ public final class EventStreamService: ObservableObject {
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         request.timeoutInterval = 0 // No timeout for streaming
 
-        // Auth
-        if let apiKey = appState.apiKey, !apiKey.isEmpty {
-            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        }
+        AccessKey.authorize(&request, with: appState.apiKey)
 
         let sessionConfig = URLSessionConfiguration.default
         sessionConfig.timeoutIntervalForRequest = 60

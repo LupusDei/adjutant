@@ -10,8 +10,8 @@ vi.mock("../../../../src/services/api", () => ({
 
 const DEVICES = "https://my-mac.tail1234.ts.net:8443";
 const PUBLIC = "https://shop.ngrok.app";
-const closed = { state: "stopped" as const, startedHere: false };
-const open = { state: "running" as const, publicUrl: PUBLIC, startedHere: true };
+const closed = { state: "stopped" as const, startedHere: false, gatePort: 4203 };
+const open = { state: "running" as const, publicUrl: PUBLIC, startedHere: true, gatePort: 4203 };
 
 const show = () => render(<RemoteAccess isDark isActive />);
 const button = (name: RegExp) => screen.queryByRole("button", { name });
@@ -28,10 +28,11 @@ describe("remote access", () => {
   });
 
   it("should have the address for your own devices, to copy or to scan", async () => {
-    vi.mocked(api.tunnel.status).mockResolvedValue({ ...closed, devicesUrl: DEVICES });
+    vi.mocked(api.tunnel.status).mockResolvedValue({ ...closed, devicesUrl: DEVICES, devicesViaGate: true });
     show();
 
     await screen.findByText(DEVICES);
+    expect(screen.queryByText(/without asking for a key/i)).toBeNull();
     fireEvent.click(button(/copy/i)!);
     expect(writeText).toHaveBeenCalledWith(DEVICES);
 
@@ -39,11 +40,18 @@ describe("remote access", () => {
     expect(screen.getByRole("dialog").textContent).toContain(DEVICES);
   });
 
-  it("should say what to do for that as long as there is none", async () => {
+  it("should say what to do for that as long as there is none, which leads to the gate", async () => {
     show();
 
-    const command = `tailscale serve --bg --https=8443 http://127.0.0.1:${window.location.port}`;
-    expect(await screen.findByText(command)).toBeTruthy();
+    expect(await screen.findByText("tailscale serve --bg --https=8443 http://127.0.0.1:4203")).toBeTruthy();
+  });
+
+  it("should warn while Tailscale still leads straight to the web app, where nobody asks for a key", async () => {
+    vi.mocked(api.tunnel.status).mockResolvedValue({ ...closed, devicesUrl: DEVICES, devicesViaGate: false });
+    show();
+
+    expect(await screen.findByText(/without asking for a key/i)).toBeTruthy();
+    expect(screen.getByText("tailscale serve --bg --https=8443 http://127.0.0.1:4203")).toBeTruthy();
   });
 
   it("should open the public address, and close it again", async () => {

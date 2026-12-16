@@ -29,11 +29,11 @@ function isTaken(port: number): Promise<boolean> {
   });
 }
 
-/** A port that is free together with the next two, for the API and for published pages. */
+/** A port that is free together with the next three, for the API, published pages and the gate. */
 async function freePorts(): Promise<number> {
   for (;;) {
     const port = 20_000 + Math.floor(Math.random() * 20_000);
-    const taken = await Promise.all([port, port + 1, port + 2].map(isTaken));
+    const taken = await Promise.all([port, port + 1, port + 2, port + 3].map(isTaken));
     if (!taken.includes(true)) return port;
   }
 }
@@ -155,7 +155,29 @@ describe("the sandbox", () => {
     const address = addresses.find((each) => each?.family === "IPv4" && !each.internal)?.address;
     if (!address) return; // Not connected to anything
 
-    for (const port of [web, web + 1, web + 2]) expect(await answersOthers(port, address)).toBe(false);
+    for (const port of [web, web + 1, web + 2, web + 3]) expect(await answersOthers(port, address)).toBe(false);
+  });
+
+  it("should have a gate for other devices, which lets nobody through without a key", async () => {
+    const gate = `http://127.0.0.1:${web + 3}`;
+    const asTailscale = { "X-Forwarded-For": "100.101.102.103" };
+
+    expect((await fetch(`${gate}/api/tasks`, { headers: asTailscale })).status).toBe(401);
+
+    // Keys are made on this computer, without a key.
+    const made = await fetch(`http://127.0.0.1:${web}/api/keys`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: `http://127.0.0.1:${web}` },
+      body: JSON.stringify({ label: "phone" }),
+    });
+    const { key } = ((await made.json()) as { data: { key: string } }).data;
+    const withKey = { ...asTailscale, Authorization: `Bearer ${key}` };
+
+    expect(made.status).toBe(201);
+    expect((await fetch(`${gate}/api/tasks?status=all`, { headers: withKey })).status).toBe(200);
+    expect(await (await fetch(`${gate}/`, { headers: withKey })).text()).toContain('<div id="root">');
+    // Without the gate, the web app here still needs no key.
+    expect((await fetch(`http://127.0.0.1:${web}/api/tasks`)).status).toBe(200);
   });
 
   it("should have published pages on a port of their own, with nothing else", async () => {
@@ -180,6 +202,6 @@ describe("the sandbox", () => {
     sandbox.kill("SIGTERM");
     await stopped;
 
-    for (const port of [web, web + 1, web + 2]) expect(await isTaken(port)).toBe(false);
+    for (const port of [web, web + 1, web + 2, web + 3]) expect(await isTaken(port)).toBe(false);
   });
 });

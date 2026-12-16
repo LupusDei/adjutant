@@ -1,3 +1,4 @@
+import AdjutantKit
 import CoreVideo
 import Foundation
 import os
@@ -356,18 +357,22 @@ final class NativeAvatarClient {
 struct HTTPNativeAvatarTokenProvider: NativeAvatarTokenProviding {
     private let endpoint: URL
     private let session: URLSession
+    /// Through Tailscale, the gate wants it with this request too.
+    private let apiKey: String?
 
     /// - Parameter apiBaseURL: the app's API base URL (e.g. `http://host:4201/api`).
     ///   The path is replaced with `/avatar/native-token`, matching the root-mounted
     ///   public avatar routes.
-    init(apiBaseURL: URL, session: URLSession = .shared) {
+    init(apiBaseURL: URL, apiKey: String?, session: URLSession = .shared) {
         self.endpoint = Self.nativeTokenURL(from: apiBaseURL)
+        self.apiKey = apiKey
         self.session = session
     }
 
     /// Explicit-endpoint initializer for tests.
-    init(endpoint: URL, session: URLSession = .shared) {
+    init(endpoint: URL, apiKey: String? = nil, session: URLSession = .shared) {
         self.endpoint = endpoint
+        self.apiKey = apiKey
         self.session = session
     }
 
@@ -383,12 +388,19 @@ struct HTTPNativeAvatarTokenProvider: NativeAvatarTokenProviding {
         return components?.url ?? apiBaseURL
     }
 
-    func fetchNativeToken(sessionId: String?) async throws -> NativeAvatarCreds {
+    /// The request for a fresh native session.
+    func makeRequest(sessionId: String?) throws -> URLRequest {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        AccessKey.authorize(&request, with: apiKey)
         let body: [String: String] = sessionId.map { ["sessionId": $0] } ?? [:]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return request
+    }
+
+    func fetchNativeToken(sessionId: String?) async throws -> NativeAvatarCreds {
+        let request = try makeRequest(sessionId: sessionId)
 
         let (data, response): (Data, URLResponse)
         do {

@@ -1,3 +1,4 @@
+import AdjutantKit
 import Foundation
 
 /// Protocol defining the base interface for all services in the application.
@@ -33,7 +34,7 @@ enum ServiceError: LocalizedError {
         case .serverError(let statusCode, let message):
             return message ?? "Server error (status: \(statusCode))"
         case .unauthorized:
-            return "Unauthorized access"
+            return AccessKey.problem
         case .notFound:
             return "Resource not found"
         case .timeout:

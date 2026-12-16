@@ -76,7 +76,7 @@ public enum APIClientError: Error, Equatable {
             }
             return "Rate limited"
         case .unauthorized:
-            return "Unauthorized. Check your API key."
+            return AccessKey.problem
         }
     }
 }

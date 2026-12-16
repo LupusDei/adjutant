@@ -27,6 +27,7 @@ import type {
   AutoDevelopStatus,
   UploadResult,
   RemoteAddresses,
+  AccessKey,
 } from '../types';
 import type {
   AgentQuestion,
@@ -310,6 +311,24 @@ export const api = {
 
     async close(): Promise<void> {
       await apiFetch('/tunnel/stop', { method: 'POST' });
+    },
+  },
+
+  /**
+   * Access keys, which your other devices need. Only the computer where Adjutant runs may make
+   * and revoke them, and a key is only shown when it is made.
+   */
+  keys: {
+    async list(): Promise<AccessKey[]> {
+      return apiFetch('/keys');
+    },
+
+    async create(label: string): Promise<AccessKey & { key: string }> {
+      return apiFetch('/keys', { method: 'POST', body: label ? { label } : {} });
+    },
+
+    async revoke(id: string): Promise<void> {
+      await apiFetch(`/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
     },
   },
 
