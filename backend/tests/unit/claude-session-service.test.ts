@@ -96,6 +96,16 @@ describe("what the hooks report", () => {
     expect(service.list({ endedWithinMs: 60_000 })).toHaveLength(1);
   });
 
+  it("counts a turn that failed, such as one without a valid login, as finished, and keeps its messages", () => {
+    service.handleHook(hook("UserPromptSubmit"), { pid: 4242 });
+    const agentId = service.get(SESSION)!.agentId;
+    sendToSession(agentId, "Are you there?");
+
+    expect(service.handleHook(hook("StopFailure"), { pid: 4242 })).toEqual({});
+    expect(service.get(SESSION)?.status).toBe("finished");
+    expect(messages.getPendingForRecipient(agentId)).toHaveLength(1);
+  });
+
   it("titles the session after the first line of its first prompt", () => {
     service.handleHook(hook("UserPromptSubmit"), {});
     service.handleHook(hook("UserPromptSubmit", { prompt: "Something else" }), {});
