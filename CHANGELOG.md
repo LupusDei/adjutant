@@ -2,6 +2,26 @@
 
 Notable, user-facing changes to Adjutant. Newer entries first.
 
+## Prompts, starting sessions and personas on the iPhone (unreleased)
+
+The iPhone app catches up with the web on the two entries below.
+
+### Added
+- **Waiting for your answer** at the top of the Sessions tab, with a count on the tab: permission
+  prompts with Allow, Deny and Claude Code's "always" choices, and questions with their options and
+  a field for an answer of your own. They follow the server live.
+- Tapping a prompt's push opens the Sessions tab at it, or says how it was settled if it was
+  answered already. A permission push can be denied right from the notification; allowing from it
+  needs an unlocked phone.
+- **Start** in the Sessions tab: project, persona (one in another session can't be picked), how it
+  asks permission, and whether it continues the persona's last conversation.
+- **Stop** on sessions Adjutant started, after a confirmation, and **Persona** on every open session
+  to give it one or take it away. Rows show the persona and "started by Adjutant" with its mode.
+
+### Fixed
+- The Sessions tab no longer asks the server for the session list about a hundred times a second
+  while it is open.
+
 ## Answer your sessions' permission prompts in Adjutant
 
 When a Claude session wants permission to use a tool, or asks you a question with options, it now
