@@ -172,9 +172,9 @@ function registerGetProjectState(
 function registerSearchMessages(server: McpServer, store: MessageStore): void {
   server.tool(
     "search_messages",
-    "Search all stored messages for a word or phrase, newest first.",
+    "Search all stored messages, newest first.",
     {
-      query: z.string().describe("Word or phrase"),
+      query: z.string().describe("Words that all have to be in the message. The beginning of a word is enough."),
       agentId: z.string().optional().describe("Filter to specific agent"),
       limit: z.number().optional().default(20).describe("Max results"),
     },

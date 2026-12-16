@@ -397,12 +397,13 @@ export function createMessageStore(
     },
 
     searchMessages(query: string, opts?: SearchOptions): Message[] {
-      if (!query || query.trim().length === 0) return [];
-      // Sanitize FTS5 query: wrap in double quotes to treat as literal phrase,
-      // escaping any internal double quotes to prevent FTS5 syntax errors
-      const sanitized = '"' + query.trim().replace(/"/g, '""') + '"';
+      const words = query.trim().split(/\s+/).filter((word) => word !== "");
+      if (words.length === 0) return [];
+      // Quoted, so nothing in a word counts as FTS5 syntax. The star also finds longer words,
+      // because people search while they are still typing.
+      const pattern = words.map((word) => `"${word.replace(/"/g, '""')}"*`).join(" ");
       const conditions: string[] = ["m.rowid IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)"];
-      const params: unknown[] = [sanitized];
+      const params: unknown[] = [pattern];
 
       // conversationId takes precedence: scope strictly to that conversation
       // (no agent/recipient widening — the same bleed-free contract as getMessages).

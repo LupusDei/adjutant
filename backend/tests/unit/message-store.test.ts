@@ -930,6 +930,33 @@ describe("message-store", () => {
       expect(results.length).toBeGreaterThanOrEqual(1);
       expect(results.some((m) => m.body.includes('"hello"'))).toBe(true);
     });
+
+    it("should find the words in any order, and a word by its beginning", async () => {
+      const { createMessageStore } = await import("../../src/services/message-store.js");
+      const store = createMessageStore(db);
+      store.insertMessage({ agentId: "agent-A", role: "agent", body: "The door is painted green now" });
+      store.insertMessage({ agentId: "agent-A", role: "agent", body: "The sign is green" });
+      const find = (query: string) => store.searchMessages(query).map((m) => m.body);
+
+      expect(find("green door")).toEqual(["The door is painted green now"]);
+      expect(find("gre")).toHaveLength(2);
+      expect(find("paint gr")).toEqual(["The door is painted green now"]);
+      expect(find("reen")).toEqual([]);
+    });
+
+    it("should not trip over characters that mean something to the search engine", async () => {
+      const { createMessageStore } = await import("../../src/services/message-store.js");
+      const store = createMessageStore(db);
+      store.insertMessage({ agentId: "agent-A", role: "agent", body: "Call set_status (it's in mcp-tools.ts) AND wait" });
+      const count = (query: string) => store.searchMessages(query).length;
+
+      for (const query of ["set_status", "mcp-tools.ts", "(it's", "AND", "status*", "wait AND call", 'set "status']) {
+        expect(count(query), query).toBe(1);
+      }
+      for (const query of ["*", "-", '"', "OR NOT", "body:wait"]) {
+        expect(count(query), query).toBe(0);
+      }
+    });
   });
 
   describe("getPendingForRecipient with since parameter (mutation coverage)", () => {

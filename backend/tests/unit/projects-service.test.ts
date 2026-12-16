@@ -66,7 +66,8 @@ function createTestDb(): Database.Database {
       active INTEGER NOT NULL DEFAULT 0,
       brand_color_primary TEXT,
       brand_color_secondary TEXT
-    )
+    );
+    CREATE TABLE auto_develop_cycles (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id));
   `);
   return db;
 }

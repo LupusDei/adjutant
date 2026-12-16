@@ -349,19 +349,18 @@ export function createQuestionService({
  * This is what the asker would see in their DM thread.
  */
 function buildDmBody(q: AgentQuestion): string {
-  const lines: string[] = [];
-  const urgencyTag = q.urgency !== "normal" ? ` [${q.urgency.toUpperCase()}]` : "";
-  lines.push(`[QUESTION${urgencyTag}] ${q.body}`);
+  const urgencyTag = q.urgency !== "normal" ? `${q.urgency.toUpperCase()} ` : "";
+  const paragraphs = [`[${urgencyTag}QUESTION] ${q.body}`];
   if (q.context) {
-    lines.push(`\nContext: ${q.context}`);
+    paragraphs.push("Context:", q.context);
   }
   if (q.suggestedOptions && q.suggestedOptions.length > 0) {
-    lines.push(`\nOptions: ${q.suggestedOptions.map((o, i) => `(${i + 1}) ${o}`).join(", ")}`);
+    paragraphs.push(`Options: ${q.suggestedOptions.map((o, i) => `(${i + 1}) ${o}`).join(", ")}`);
   }
   if (q.taskId) {
-    lines.push(`\nTask: ${q.taskId}`);
+    paragraphs.push(`Task: ${q.taskId}`);
   }
-  return lines.join("");
+  return paragraphs.join("\n\n");
 }
 
 /**

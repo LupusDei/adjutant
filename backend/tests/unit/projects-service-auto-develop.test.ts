@@ -85,6 +85,24 @@ describe("ProjectsService Auto-Develop", () => {
     });
   });
 
+  describe("deleteProject", () => {
+    it("should delete a project that was developed automatically, and only its own history", async () => {
+      const id = insertTestProject(db);
+      const otherId = insertTestProject(db, { name: "other" });
+      const { createAutoDevelopStore } = await import("../../src/services/auto-develop-store.js");
+      const cycles = createAutoDevelopStore(db);
+      cycles.startCycle(id, "analyze");
+      cycles.startCycle(otherId, "analyze");
+      const { deleteProject, getProject } = await import("../../src/services/projects-service.js");
+
+      expect(deleteProject(id)).toEqual({ success: true, data: { id, deleted: true } });
+
+      expect(getProject(id).error?.code).toBe("NOT_FOUND");
+      expect(cycles.getCycleHistory(id)).toEqual([]);
+      expect(cycles.getCycleHistory(otherId)).toHaveLength(1);
+    });
+  });
+
   describe("disableAutoDevelop", () => {
     it("should disable auto-develop and clear paused_at", async () => {
       const id = insertTestProject(db);

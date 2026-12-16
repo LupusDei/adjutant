@@ -560,7 +560,11 @@ function createEmpty(name: string): ProjectsServiceResult<Project> {
 export function deleteProject(id: string): ProjectsServiceResult<{ id: string; deleted: boolean }> {
   try {
     const db = getDatabase();
-    const result = db.prepare("DELETE FROM projects WHERE id = ?").run(id);
+    const result = db.transaction(() => {
+      // These rows point at the project, so it can't go before them.
+      db.prepare("DELETE FROM auto_develop_cycles WHERE project_id = ?").run(id);
+      return db.prepare("DELETE FROM projects WHERE id = ?").run(id);
+    })();
 
     if (result.changes === 0) {
       return { success: false, error: { code: "NOT_FOUND", message: `Project '${id}' not found` } };

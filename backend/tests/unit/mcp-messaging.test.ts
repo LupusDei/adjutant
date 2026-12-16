@@ -472,7 +472,9 @@ describe("MCP Messaging Tools", () => {
       const channel = convStore.createChannel({ title: "war-room", createdBy: "raynor" });
 
       const { handlers, mockServer } = registerWithChannel(convStore);
-      registerMessagingTools(mockServer, store, undefined, convStore);
+      const { createEventStore } = await import("../../src/services/event-store.js");
+      const eventStore = createEventStore(db);
+      registerMessagingTools(mockServer, store, eventStore, convStore);
 
       const handler = handlers.get("send_message")!;
       const result = await handler(
@@ -482,6 +484,8 @@ describe("MCP Messaging Tools", () => {
 
       const data = JSON.parse(result.content[0].text);
       expect(data.messageId).toBeTruthy();
+      // The timeline names the channel, because nobody knows its id.
+      expect(eventStore.getEvents({}).map((event) => event.action)).toEqual(["Posted in #war-room"]);
       expect(data.conversationId).toBe(channel.id);
 
       // Persisted into the channel conversation, reachable by conversationId.
@@ -496,7 +500,7 @@ describe("MCP Messaging Tools", () => {
       expect(msg.body).toBe("status: green");
       expect(msg.from).toBe("raynor");
       expect(msg.conversationId).toBe(channel.id);
-      expect(mockWsBroadcast).not.toHaveBeenCalled();
+      expect(mockWsBroadcast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "chat_message" }));
     });
 
     it("should return a structured error and NOT broadcast when sender is not a member", async () => {

@@ -194,6 +194,39 @@ describe("QuestionService.fileQuestion", () => {
   // to the question row via questionStore.setConversationId. Previously the id was
   // captured but never written back, leaving agent_questions.conversation_id = NULL.
 
+  it("should keep the formatting of the context when it writes the question into the chat", async () => {
+    const context = "> The old scale is from 2011:\n> - no spare parts";
+    questionStore = makeQuestionStore({
+      fileQuestion: vi.fn().mockReturnValue(
+        makeQuestion({
+          body: "May I order a new scale?",
+          urgency: "blocking",
+          context,
+          suggestedOptions: ["Yes", "No, repair it"],
+          taskId: "T-5",
+        }),
+      ),
+    });
+    const service = createQuestionService({ questionStore, conversationStore, messageStore, wsBroadcast });
+
+    await service.fileQuestion({
+      projectId: "proj-uuid-001",
+      agentId: "agent-raynor",
+      body: "May I order a new scale?",
+      urgency: "blocking",
+    });
+
+    // A quote, a list or a table is only one when it starts on a line of its own.
+    expect(vi.mocked(messageStore.insertMessage).mock.calls[0]?.[0].body).toBe(
+      [
+        "[BLOCKING QUESTION] May I order a new scale?",
+        `Context:\n\n${context}`,
+        "Options: (1) Yes, (2) No, repair it",
+        "Task: T-5",
+      ].join("\n\n"),
+    );
+  });
+
   it("adj-i8epe: should persist conversationId back to the question row after DM creation", async () => {
     // The DM gives us conversation id "dm_conv_abc123"
     const setConversationId = vi.fn();

@@ -133,10 +133,10 @@ export function registerMessagingTools(
           // channel post never has those recipients, so without this an agent's
           // channel post would never notify the user. View-time suppression is
           // handled client-side (NotificationService).
+          const channel = conversationStore.getConversation(conversationId);
           if (isAPNsConfigured() && agentId !== "user") {
             const channelMembers = conversationStore.getMembers(conversationId);
             if (channelMembers.some((m) => m.memberId === "user")) {
-              const channel = conversationStore.getConversation(conversationId);
               const truncated = body.length > 200 ? body.slice(0, 197) + "..." : body;
               sendNotificationToAll({
                 title: channel?.title ? `#${channel.title}` : "Channel message",
@@ -160,7 +160,7 @@ export function registerMessagingTools(
           eventStore?.insertEvent({
             eventType: "message_sent",
             agentId,
-            action: `Channel post to ${conversationId}`,
+            action: channel?.title ? `Posted in #${channel.title}` : "Posted in a channel",
             detail: { conversationId },
             messageId: channelMessage.id,
           });
