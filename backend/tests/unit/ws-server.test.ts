@@ -6,7 +6,7 @@ import type { MessageStore } from "../../src/services/message-store.js";
 // ============================================================================
 
 /** Track connection handlers registered on WSS */
-let connectionHandler: ((ws: MockWs) => void) | undefined;
+let connectionHandler: ((ws: MockWs, req?: { headers: Record<string, string> }) => void) | undefined;
 
 class MockWs {
   readyState = 1; // WebSocket.OPEN
@@ -89,7 +89,7 @@ vi.mock("ws", () => {
     constructor(_options: Record<string, unknown>) {}
     on(event: string, handler: (...args: unknown[]) => void) {
       if (event === "connection") {
-        connectionHandler = handler as (ws: MockWs) => void;
+        connectionHandler = handler as typeof connectionHandler;
       }
     }
     close = mockWssClose;
@@ -165,13 +165,16 @@ function createMockStore(): MessageStore {
 }
 
 /** Initialize the WS server, connect a mock WebSocket, and return it */
-async function createClient(store?: MessageStore): Promise<{ ws: MockWs; mod: typeof import("../../src/services/ws-server.js") }> {
+async function createClient(
+  store?: MessageStore,
+  headers?: Record<string, string>,
+): Promise<{ ws: MockWs; mod: typeof import("../../src/services/ws-server.js") }> {
   const mod = await import("../../src/services/ws-server.js");
   const fakeServer = {} as import("http").Server;
   mod.initWebSocketServer(fakeServer, store);
 
   const ws = new MockWs();
-  connectionHandler!(ws);
+  connectionHandler!(ws, headers && { headers });
   return { ws, mod };
 }
 
@@ -262,6 +265,41 @@ describe("ws-server", () => {
       expect(error).toBeDefined();
       expect(error!.code).toBe("auth_failed");
       expect(ws.closed).toBe(true);
+    });
+
+    it("should let this computer in without a key, also when there are keys", async () => {
+      mockHasApiKeys.mockReturnValue(true);
+      mockValidateApiKey.mockReturnValue(false);
+      const { ws } = await createClient(undefined, { host: "localhost:4200", origin: "http://localhost:4200" });
+
+      ws._receiveMessage({ type: "auth_response" });
+
+      expect(ws.findSent("connected")).toBeDefined();
+    });
+
+    it("should want a key from another device", async () => {
+      mockHasApiKeys.mockReturnValue(true);
+      mockValidateApiKey.mockReturnValue(false);
+      const { ws } = await createClient(undefined, { host: "my-mac.tail1234.ts.net:8443", "x-forwarded-for": "100.101.102.103" });
+
+      ws._receiveMessage({ type: "auth_response" });
+
+      expect(ws.findSent("error")?.code).toBe("auth_failed");
+      expect(ws.closed).toBe(true);
+    });
+
+    it("should take the key that another device sent when it opened the connection", async () => {
+      mockHasApiKeys.mockReturnValue(true);
+      mockValidateApiKey.mockImplementation((key: unknown) => key === "adj_right");
+      const { ws } = await createClient(undefined, {
+        host: "my-mac.tail1234.ts.net:8443",
+        "x-forwarded-for": "100.101.102.103",
+        authorization: "Bearer adj_right",
+      });
+
+      ws._receiveMessage({ type: "auth_response" });
+
+      expect(ws.findSent("connected")).toBeDefined();
     });
 
     it("should reject missing API key when keys are configured", async () => {
@@ -698,7 +736,7 @@ describe("ws-server", () => {
           constructor(_options: Record<string, unknown>) {}
           on(event: string, handler: (...args: unknown[]) => void) {
             if (event === "connection") {
-              connectionHandler = handler as (ws: MockWs) => void;
+              connectionHandler = handler as typeof connectionHandler;
             }
           }
           close = vi.fn();

@@ -8,6 +8,7 @@ export { eventsRouter, createEventsRouter } from "./events.js";
 export { mcpRouter } from "./mcp.js";
 export { statusRouter } from "./status.js";
 export { tunnelRouter } from "./tunnel.js";
+export { keysRouter } from "./keys.js";
 export { createProjectsRouter } from "./projects.js";
 export { createUploadsRouter } from "./uploads.js";
 export { voiceRouter } from "./voice.js";

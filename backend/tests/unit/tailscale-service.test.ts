@@ -33,6 +33,8 @@ beforeEach(() => {
   vi.stubEnv("PATH", `${folder}:/bin:/usr/bin`);
   vi.stubEnv("ADJUTANT_FRONTEND_PORT", undefined);
   vi.stubEnv("VITE_PORT", undefined);
+  vi.stubEnv("ADJUTANT_GATE_PORT", undefined);
+  vi.stubEnv("PORT", undefined);
 });
 
 afterEach(() => {
@@ -41,27 +43,33 @@ afterEach(() => {
 });
 
 describe("the address for the user's own devices", () => {
-  it("should be the one that leads to the web app", async () => {
+  it("should be the one that leads to the gate, which asks for a key", async () => {
+    tailscaleSays(serveStatus({ "443": "http://127.0.0.1:8888", "8443": "http://127.0.0.1:4203" }));
+
+    expect(await devicesAddress()).toEqual({ url: `https://${NAME}:8443`, viaGate: true });
+  });
+
+  it("should say so when it still leads straight to the web app, where nobody asks for a key", async () => {
     tailscaleSays(serveStatus({ "443": "http://127.0.0.1:8888", "8443": "http://127.0.0.1:4200" }));
 
-    expect(await devicesAddress()).toBe(`https://${NAME}:8443`);
+    expect(await devicesAddress()).toEqual({ url: `https://${NAME}:8443`, viaGate: false });
   });
 
   it("should leave out the usual port, as browsers do", async () => {
-    tailscaleSays(serveStatus({ "443": "http://localhost:4200" }));
+    tailscaleSays(serveStatus({ "443": "http://localhost:4203" }));
 
-    expect(await devicesAddress()).toBe(`https://${NAME}`);
+    expect(await devicesAddress()).toEqual({ url: `https://${NAME}`, viaGate: true });
   });
 
-  it("should be found when the web app has another port", async () => {
-    tailscaleSays(serveStatus({ "8443": "http://127.0.0.1:4200", "10000": "http://127.0.0.1:4310" }));
-    vi.stubEnv("VITE_PORT", "4310");
+  it("should be found when Adjutant has other ports", async () => {
+    tailscaleSays(serveStatus({ "8443": "http://127.0.0.1:4203", "10000": "http://127.0.0.1:4333" }));
+    vi.stubEnv("PORT", "4331");
 
-    expect(await devicesAddress()).toBe(`https://${NAME}:10000`);
+    expect(await devicesAddress()).toEqual({ url: `https://${NAME}:10000`, viaGate: true });
   });
 
   it("should be missing as long as Tailscale only serves other programs, or nothing", async () => {
-    tailscaleSays(serveStatus({ "443": "http://127.0.0.1:8888", "8443": "http://127.0.0.1:14200" }));
+    tailscaleSays(serveStatus({ "443": "http://127.0.0.1:8888", "8443": "http://127.0.0.1:14203" }));
     expect(await devicesAddress()).toBeNull();
 
     tailscaleSays("{}");

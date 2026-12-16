@@ -1,11 +1,14 @@
 /**
- * Keeps other websites out.
+ * Decides who may talk to Adjutant.
  *
- * There is no login unless you create an API key, so everything depends on who can reach the
- * server. It only listens on this computer, and Tailscale adds your own devices. That leaves the
- * browser: any website you have open can send requests to programs on your computer. It can't hide
- * that, though, because the browser says from which page a request comes (Origin) and which address
- * it was sent to (Host). The web app passes both on as they are.
+ * - **This computer** needs no key. The server only listens here, so a request that nobody passed
+ *   on comes from the browser here, an agent or the command line.
+ * - **Your other devices** come in through Tailscale and the gate, and need an access key
+ *   (services/access.ts). While there is no key at all, they can't come in.
+ * - **Other websites** are refused. Any website you have open can send requests to programs on
+ *   your computer. It can't hide that, though, because the browser says from which page a request
+ *   comes (Origin) and which address it was sent to (Host). The web app passes both on as they are.
+ *   A website that knows a key may ask too, as long as it sends it.
  */
 
 import type { IncomingHttpHeaders } from "node:http";
@@ -16,13 +19,14 @@ import type { RequestHandler } from "express";
 
 import { hasApiKeys } from "../services/api-key-service.js";
 import { logWarn } from "../utils/logger.js";
-import { forbidden } from "../utils/responses.js";
+import { forbidden, unauthorized } from "../utils/responses.js";
+import { bearerKey, hasValidKey, isFromAnotherDevice } from "../services/access.js";
 
 /** Published pages, and what checks a signature of its own. */
 const FOR_EVERYBODY = ["/p/", "/a/", "/api/webhooks/", "/health"];
 
-/** What is answered without an API key even if there is one. */
-const WITHOUT_KEY = ["/mcp", "/avatar", "/api/terminal/stream"];
+/** What only Adjutant's own pages and programs may use, even with a key. */
+const OWN_ONLY = ["/mcp", "/avatar", "/api/terminal/stream", "/api/keys"];
 
 function isOneOf(paths: string[], path: string): boolean {
   return paths.some((start) => path.startsWith(start));
@@ -45,34 +49,63 @@ function isOwnName(name: string): boolean {
   return name === "localhost" || /\.(localhost|local|ts\.net)$/.test(name) || isIP(name.replace(/^\[|\]$/g, "")) !== 0;
 }
 
-/**
- * Whether a request may be answered, or a WebSocket opened.
- *
- * @param path without the query
- */
-export function mayAnswer(path: string, headers: IncomingHttpHeaders): boolean {
-  if (isOneOf(FOR_EVERYBODY, path)) return true;
-  if (hasApiKeys() && !isOneOf(WITHOUT_KEY, path)) return true;
-
-  const { host, origin } = headers;
+/** Whether the request comes from Adjutant's own web app, or from a program, which names no page. */
+function isOwnPage({ host, origin }: IncomingHttpHeaders): boolean {
   const address = parse(`http://${host ?? ""}`);
-  const isOwnPage = origin === undefined || parse(origin)?.host === address?.host;
-  // Tailscale can also open an address to everybody. It marks what comes in that way.
-  const isFromInternet = headers["tailscale-funnel-request"] !== undefined;
-  if (address && isOwnName(address.hostname) && isOwnPage && !isFromInternet) return true;
+  const isSamePage = origin === undefined || parse(origin)?.host === address?.host;
+  return address !== null && isOwnName(address.hostname) && isSamePage;
+}
 
-  logWarn("refused a request from outside", { path, host, origin });
-  return false;
+/**
+ * - `yes`: answer it
+ * - `needs-key`: another device that has shown no valid key
+ * - `foreign`: another website, or the internet
+ */
+export type Verdict = "yes" | "needs-key" | "foreign";
+
+/** @param path without the query */
+export function judge(path: string, headers: IncomingHttpHeaders): Verdict {
+  if (isOneOf(FOR_EVERYBODY, path)) return "yes";
+  // Tailscale can also open an address to everybody. It marks what comes in that way.
+  if (headers["tailscale-funnel-request"] !== undefined) return "foreign";
+
+  const isFromElsewhere = isFromAnotherDevice(headers);
+  // Making and revoking keys is only for this computer, so that a key can't make more of them.
+  if (isFromElsewhere && path.startsWith("/api/keys")) return "foreign";
+  if (isFromElsewhere && !hasValidKey(headers)) return "needs-key";
+  if (isOwnPage(headers)) return "yes";
+  if (bearerKey(headers) !== null && hasValidKey(headers) && !isOneOf(OWN_ONLY, path)) return "yes";
+  return "foreign";
+}
+
+/** Whether a request may be answered, or a WebSocket opened. */
+export function mayAnswer(path: string, headers: IncomingHttpHeaders): boolean {
+  const verdict = judge(path, headers);
+  if (verdict !== "yes") logWarn("refused a request", { path, verdict, host: headers.host, origin: headers.origin });
+  return verdict === "yes";
 }
 
 const anyWebsite = cors();
 
 export const ownPagesOnly: RequestHandler = (req, res, next) => {
-  if (!mayAnswer(req.path, req.headers)) {
-    res.status(403).json(forbidden("Without an API key, Adjutant only answers its own web app, at localhost, an IP address or a Tailscale name"));
+  const verdict = judge(req.path, req.headers);
+  if (verdict === "yes") {
+    // A web app that runs somewhere else may ask, if it has a key.
+    if (hasApiKeys()) anyWebsite(req, res, next);
+    else next();
     return;
   }
-  // The key is what protects Adjutant then, so a web app that runs somewhere else may ask too.
-  if (hasApiKeys()) anyWebsite(req, res, next);
-  else next();
+
+  // Before a website sends a key, the browser asks whether it may. The question carries no key,
+  // and the answer gives nothing away.
+  if (verdict === "foreign" && req.method === "OPTIONS" && hasApiKeys() && !isOneOf(OWN_ONLY, req.path)) {
+    anyWebsite(req, res, next);
+    return;
+  }
+  logWarn("refused a request", { path: req.path, verdict, host: req.headers.host, origin: req.headers.origin });
+  if (verdict === "needs-key") {
+    res.status(401).json(unauthorized("This needs an access key, and none or a wrong one came with the request"));
+    return;
+  }
+  res.status(403).json(forbidden("Without an API key, Adjutant only answers its own web app, at localhost, an IP address or a Tailscale name"));
 };

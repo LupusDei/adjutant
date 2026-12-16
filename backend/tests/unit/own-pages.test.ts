@@ -1,20 +1,40 @@
 /**
- * Adjutant has no login unless there is an API key, so what matters is who can reach it. These are
- * requests as browsers and programs really send them.
+ * Who may talk to Adjutant: this computer without a key, your other devices with one, and other
+ * websites not at all. These are requests as browsers, programs and Tailscale really send them.
  */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import express from "express";
 import request from "supertest";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { mayAnswer, ownPagesOnly } from "../../src/middleware/own-pages.js";
+import { judge, mayAnswer, ownPagesOnly } from "../../src/middleware/own-pages.js";
+import { generateApiKey } from "../../src/services/api-key-service.js";
 
-const keys = vi.hoisted(() => ({ exist: false }));
-vi.mock("../../src/services/api-key-service.js", () => ({ hasApiKeys: () => keys.exist }));
+let folder: string;
+
+/** Keys are in a file of their own for each test, and there are none at first. */
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "adjutant-own-pages-"));
+  process.env["API_KEYS_PATH"] = join(folder, "api-keys.json");
+});
+
+afterEach(() => {
+  delete process.env["API_KEYS_PATH"];
+  rmSync(folder, { recursive: true, force: true });
+});
+
+/** The phone, as Tailscale and the gate pass it on. */
+const phone = (more: Record<string, string> = {}) => ({
+  host: "my-mac.tail1234.ts.net:8443",
+  "x-forwarded-for": "100.101.102.103",
+  "tailscale-user-login": "someone@example.com",
+  ...more,
+});
 
 describe("who may talk to Adjutant", () => {
-  beforeEach(() => {
-    keys.exist = false;
-  });
 
   it("should answer the web app under each of its addresses", () => {
     for (const address of [
@@ -32,6 +52,38 @@ describe("who may talk to Adjutant", () => {
   it("should answer programs, which don't name a page", () => {
     expect(mayAnswer("/mcp", { host: "localhost:4201" })).toBe(true);
     expect(mayAnswer("/api/tasks", { host: "my-mac.tail1234.ts.net:8443" })).toBe(true);
+  });
+
+  it("should answer this computer without a key, also when there are keys", () => {
+    generateApiKey("phone");
+
+    expect(mayAnswer("/api/tasks", { host: "localhost:4200", origin: "http://localhost:4200" })).toBe(true);
+    expect(mayAnswer("/ws/chat", { host: "localhost:4200", origin: "http://localhost:4200" })).toBe(true);
+    expect(mayAnswer("/mcp", { host: "127.0.0.1:4201" })).toBe(true);
+    expect(mayAnswer("/api/keys", { host: "127.0.0.1:4201" })).toBe(true);
+  });
+
+  it("should want a key from another device, everywhere but on published pages", () => {
+    const key = generateApiKey("phone");
+
+    for (const path of ["/api/tasks", "/ws/chat", "/mcp", "/avatar/connect", "/api/terminal/stream"]) {
+      expect(judge(path, phone()), path).toBe("needs-key");
+      expect(judge(path, phone({ authorization: "Bearer adj_wrong" })), path).toBe("needs-key");
+      expect(judge(path, phone({ authorization: `Bearer ${key}` })), path).toBe("yes");
+      expect(judge(path, phone({ cookie: `adjutant_key=${key}` })), path).toBe("yes");
+    }
+    expect(judge("/a/token", phone())).toBe("yes");
+  });
+
+  it("should let no other device in while there is no key at all", () => {
+    expect(judge("/api/tasks", phone())).toBe("needs-key");
+    expect(judge("/api/tasks", phone({ authorization: "Bearer adj_anything" }))).toBe("needs-key");
+  });
+
+  it("should let keys be made and revoked only on this computer", () => {
+    const key = generateApiKey("phone");
+
+    expect(judge("/api/keys", phone({ authorization: `Bearer ${key}` }))).toBe("foreign");
   });
 
   it("should refuse somebody else's website", () => {
@@ -73,14 +125,16 @@ describe("who may talk to Adjutant", () => {
     }
   });
 
-  it("should leave it to the API key if there is one, except where none is asked for", () => {
-    keys.exist = true;
-    const website = { host: "adjutant.example.org", origin: "https://example.org" };
+  it("should still refuse other websites when there are keys, unless they send one", () => {
+    const key = generateApiKey("phone");
+    const website = { host: "localhost:4200", origin: "https://example.org" };
 
-    expect(mayAnswer("/api/tasks", website)).toBe(true);
-    expect(mayAnswer("/ws/chat", website)).toBe(true);
-    for (const path of ["/mcp", "/avatar/connect", "/api/terminal/stream"]) {
-      expect(mayAnswer(path, website), path).toBe(false);
+    expect(mayAnswer("/api/tasks", website)).toBe(false);
+    expect(mayAnswer("/ws/chat", website)).toBe(false);
+    expect(mayAnswer("/api/tasks", { ...website, authorization: "Bearer adj_wrong" })).toBe(false);
+    expect(mayAnswer("/api/tasks", { ...website, authorization: `Bearer ${key}` })).toBe(true);
+    for (const path of ["/mcp", "/avatar/connect", "/api/terminal/stream", "/api/keys"]) {
+      expect(mayAnswer(path, { ...website, authorization: `Bearer ${key}` }), path).toBe(false);
     }
   });
 });
@@ -89,10 +143,6 @@ describe("ownPagesOnly", () => {
   const app = express();
   app.use(ownPagesOnly);
   app.post("/api/agents/spawn", (_req, res) => { res.json({ started: true }); });
-
-  beforeEach(() => {
-    keys.exist = false;
-  });
 
   it("should refuse a foreign website, also when the browser asks beforehand", async () => {
     const asked = await request(app)
@@ -112,8 +162,17 @@ describe("ownPagesOnly", () => {
     expect(answer.body).toEqual({ started: true });
   });
 
+  it("should say that a key is missing, to another device that has none", async () => {
+    generateApiKey("phone");
+
+    const answer = await request(app).post("/api/agents/spawn").set(phone());
+
+    expect(answer.status).toBe(401);
+    expect(answer.body).toMatchObject({ success: false, error: { code: "UNAUTHORIZED" } });
+  });
+
   it("should tell browsers that any website may ask if an API key protects it", async () => {
-    keys.exist = true;
+    generateApiKey("phone");
     const asked = await request(app)
       .options("/api/agents/spawn")
       .set({ Origin: "https://example.org", "Access-Control-Request-Method": "POST" });

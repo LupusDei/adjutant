@@ -6,7 +6,7 @@
  */
 
 import { createHash, randomBytes } from "crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 import { homedir } from "os";
 import { logInfo, logWarn } from "../utils/index.js";
@@ -66,23 +66,32 @@ function saveStore(store: ApiKeyStore): void {
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true });
   }
-  writeFileSync(path, JSON.stringify(store, null, 2), "utf-8");
+  writeFileSync(path, JSON.stringify(store, null, 2), { encoding: "utf-8", mode: 0o600 });
+  // Only this user needs to read it. `mode` above only counts when the file is new.
+  chmodSync(path, 0o600);
 }
 
-// In-memory cache of key hashes for fast validation
+// The hashes are kept in memory, because every request through the gate checks a key.
 let cachedHashes: Set<string> | null = null;
-let cacheLoadedAt = 0;
-const CACHE_TTL_MS = 60_000; // Reload from disk every minute
+let cachedVersion = "";
 
-/**
- * Get cached key hashes, reloading from disk if stale.
- */
+/** Changes whenever the file does, so that a key revoked elsewhere stops working at once. */
+function fileVersion(): string {
+  const path = getKeysPath();
+  try {
+    const { mtimeMs, size } = statSync(path);
+    return `${path}:${mtimeMs}:${size}`;
+  } catch {
+    return `${path}:none`;
+  }
+}
+
 function getCachedHashes(): Set<string> {
-  const now = Date.now();
-  if (cachedHashes === null || now - cacheLoadedAt > CACHE_TTL_MS) {
+  const version = fileVersion();
+  if (cachedHashes === null || version !== cachedVersion) {
     const store = loadStore();
     cachedHashes = new Set(store.keys.map((k) => k.hash));
-    cacheLoadedAt = now;
+    cachedVersion = version;
   }
   return cachedHashes;
 }
@@ -98,11 +107,17 @@ function invalidateCache(): void {
 // Public API
 // =============================================================================
 
-/**
- * Generate a new API key and store it.
- * Returns the raw key (only shown once - not stored).
- */
-export function generateApiKey(label?: string): string {
+/** A key that has just been made. Its value is shown this once and never stored. */
+export interface NewApiKey {
+  key: string;
+  /** What identifies it from now on: the start of its hash. */
+  hashPrefix: string;
+  label: string | undefined;
+  createdAt: string;
+}
+
+/** Make a new API key and store its hash. */
+export function createApiKey(label?: string): NewApiKey {
   const rawKey = `adj_${randomBytes(32).toString("hex")}`;
   const hash = hashKey(rawKey);
 
@@ -118,8 +133,17 @@ export function generateApiKey(label?: string): string {
   saveStore(store);
   invalidateCache();
 
-  logInfo("API key generated", { label, keyPrefix: rawKey.slice(0, 12) });
-  return rawKey;
+  // Never the key itself, not even a part of it.
+  logInfo("API key generated", { label, hashPrefix: hash.slice(0, 8) });
+  return { key: rawKey, hashPrefix: hash.slice(0, 8), label, createdAt: newKey.createdAt };
+}
+
+/**
+ * Generate a new API key and store it.
+ * Returns the raw key (only shown once - not stored).
+ */
+export function generateApiKey(label?: string): string {
+  return createApiKey(label).key;
 }
 
 /**
@@ -145,14 +169,18 @@ export function listApiKeys(): { label: string | undefined; createdAt: string; h
 }
 
 /**
- * Revoke an API key by its hash prefix.
+ * Revoke an API key by its hash prefix, as {@link listApiKeys} shows it. A prefix that is too
+ * short, or fits more than one key, revokes nothing.
  */
 export function revokeApiKey(hashPrefix: string): boolean {
+  if (!/^[0-9a-f]{8,64}$/.test(hashPrefix)) return false;
   const store = loadStore();
-  const idx = store.keys.findIndex((k) => k.hash.startsWith(hashPrefix));
-  if (idx === -1) {
+  const matches = store.keys.filter((k) => k.hash.startsWith(hashPrefix));
+  const [match] = matches;
+  if (!match || matches.length > 1) {
     return false;
   }
+  const idx = store.keys.indexOf(match);
   const removed = store.keys.splice(idx, 1)[0];
   saveStore(store);
   invalidateCache();

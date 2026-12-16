@@ -2,7 +2,8 @@
 /**
  * Starts a second Adjutant to try changes on, next to the one that is running:
  *
- *   npm run sandbox              web app on port 4310; the next two are for the API and published pages
+ *   npm run sandbox              web app on port 4310; the next three are for the API, published pages
+ *                                and the gate, through which your other devices come in with a key
  *   PORT=4320 npm run sandbox    the same somewhere else, for a second checkout
  *
  * It comes with a sample project and two pretend agents, and can't reach the real Adjutant:
@@ -25,8 +26,10 @@ const FOLDER = resolve(process.argv[2] ?? join(REPO, ".sandbox"));
 const PROJECT = join(FOLDER, "corner-shop");
 const WEB_PORT = Number(process.env.PORT ?? 4310);
 const API_PORT = WEB_PORT + 1;
+const GATE_PORT = API_PORT + 2;
 const API = `http://127.0.0.1:${API_PORT}`;
 const WEB = `http://localhost:${WEB_PORT}`;
+const GATE = `http://localhost:${GATE_PORT}`;
 
 const require = createRequire(join(REPO, "backend", "package.json"));
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
@@ -87,7 +90,7 @@ function answers(host, port) {
 }
 
 async function requireFreePorts() {
-  for (const port of [WEB_PORT, API_PORT, API_PORT + 1]) {
+  for (const port of [WEB_PORT, API_PORT, API_PORT + 1, GATE_PORT]) {
     if ((await answers("127.0.0.1", port)) || (await answers("::1", port))) {
       console.error(`Port ${port} is in use. Choose another one: PORT=${WEB_PORT + 10} npm run sandbox`);
       process.exit(1);
@@ -239,5 +242,8 @@ setInterval(() => {
 // The iOS app takes "localhost" for "no server chosen yet", and 0.0.0.0 leads to the same place.
 console.log(`
 The sandbox is ready: ${WEB}
+As your other devices see it, through the gate: ${GATE}
+  It wants an access key. Make one here in Settings, under Access Keys.
 iOS app in the simulator: xcrun simctl launch --terminate-running-process booted com.jmm.adjutant -apiBaseURL http://0.0.0.0:${WEB_PORT}/api
+  Through the gate: -apiBaseURL http://0.0.0.0:${GATE_PORT}/api, and the key in the app's settings.
 `);

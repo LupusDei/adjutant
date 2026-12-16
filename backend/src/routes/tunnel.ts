@@ -8,6 +8,7 @@
 
 import { Router, type Response } from "express";
 
+import { gatePort } from "../services/access-gate.js";
 import { devicesAddress } from "../services/tailscale-service.js";
 import { getStatus, startTunnel, stopTunnel, type TunnelStatus } from "../services/tunnel-service.js";
 import type { ServiceResult } from "../types/service-result.js";
@@ -29,8 +30,9 @@ function answer(res: Response, result: ServiceResult<TunnelStatus>): void {
 }
 
 tunnelRouter.get("/status", async (_req, res) => {
-  const [tunnel, devicesUrl] = await Promise.all([getStatus(), devicesAddress()]);
-  res.json(success({ ...tunnel, ...(devicesUrl && { devicesUrl }) }));
+  const [tunnel, devices] = await Promise.all([getStatus(), devicesAddress()]);
+  // The gate's port is for the command that sets Tailscale up.
+  res.json(success({ ...tunnel, gatePort: gatePort(), ...(devices && { devicesUrl: devices.url, devicesViaGate: devices.viaGate }) }));
 });
 
 tunnelRouter.post("/start", async (_req, res) => {

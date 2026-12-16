@@ -11,10 +11,11 @@
  */
 
 import { WebSocketServer, WebSocket } from "ws";
-import type { Server as HttpServer } from "http";
+import type { IncomingMessage, Server as HttpServer } from "http";
 import { randomUUID } from "crypto";
 import { getEventBus } from "./event-bus.js";
 import { hasApiKeys, validateApiKey } from "./api-key-service.js";
+import { hasValidKey, isFromAnotherDevice } from "./access.js";
 import { logInfo, logWarn } from "../utils/index.js";
 import type { MessageStore } from "./message-store.js";
 import type { PublicMessageAttachment } from "./attachment-store.js";
@@ -149,6 +150,13 @@ interface WsClient {
   ws: WebSocket;
   sessionId: string;
   authenticated: boolean;
+  /**
+   * Whether the connection was opened on this computer, or by another device that showed a valid
+   * key when it did. Then the key in the first message doesn't matter.
+   */
+  isTrusted: boolean;
+  /** Whether Tailscale or the gate passed the connection on for another device. */
+  isFromElsewhere: boolean;
   /**
    * Authenticated member identity used for room-scoped fan-out. The dashboard
    * operator is "user"; this is the id matched against conversation membership.
@@ -314,8 +322,8 @@ function handleAuth(client: WsClient, msg: WsClientMessage): void {
     client.identity = msg.identity;
   }
 
-  // If no API keys configured, allow all (open mode for development)
-  if (!hasApiKeys()) {
+  // Another device never comes in without a key, also while there is none at all.
+  if (client.isTrusted || (!hasApiKeys() && !client.isFromElsewhere)) {
     client.authenticated = true;
     send(client, {
       type: "connected",
@@ -323,7 +331,7 @@ function handleAuth(client: WsClient, msg: WsClientMessage): void {
       lastSeq: globalSeq,
       serverTime: new Date().toISOString(),
     });
-    logInfo("ws client authenticated (open mode)", { sessionId: client.sessionId });
+    logInfo("ws client authenticated", { sessionId: client.sessionId, trusted: client.isTrusted });
     return;
   }
 
@@ -709,12 +717,16 @@ export function initWebSocketServer(_server: HttpServer, store?: MessageStore): 
 
   wss = new WebSocketServer({ noServer: true });
 
-  wss.on("connection", (ws) => {
+  // The upgrade has been allowed by then (middleware/own-pages.ts). Without the request, which only
+  // tests leave out, the key in the first message decides.
+  wss.on("connection", (ws, req?: IncomingMessage) => {
     const sessionId = randomUUID();
     const client: WsClient = {
       ws,
       sessionId,
       authenticated: false,
+      isTrusted: req !== undefined && (!isFromAnotherDevice(req.headers) || hasValidKey(req.headers)),
+      isFromElsewhere: req !== undefined && isFromAnotherDevice(req.headers),
       identity: "user",
       subscriptions: new Set<string>(),
       lastSeqSeen: 0,

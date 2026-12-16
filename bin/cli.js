@@ -94,6 +94,28 @@ program
     }
   });
 
+// Keys command: the access keys that your other devices need
+program
+  .command('keys')
+  .description('Make, list and revoke the access keys that your other devices need')
+  .argument('<action>', 'create [name], list, or revoke <id>')
+  .argument('[name-or-id]', 'what the new key is for, or the id of the key to revoke')
+  .option('--api-port <port>', 'Backend API port', '4201')
+  .action(async (action, nameOrId, options) => {
+    try {
+      const { runKeys } = await import('../dist/cli/commands/keys.js');
+      const exitCode = await runKeys(action, nameOrId, { api: `http://127.0.0.1:${options.apiPort}` });
+      process.exit(exitCode);
+    } catch (error) {
+      if (error.code === 'ERR_MODULE_NOT_FOUND') {
+        console.error('CLI not built. Run: npx tsc -p tsconfig.cli.json');
+        process.exit(1);
+      }
+      console.error('Error:', error.message);
+      process.exit(1);
+    }
+  });
+
 // Unhook command: remove the Adjutant plugin from Claude Code
 program
   .command('unhook')
