@@ -16,6 +16,8 @@ import type {
   Proposal,
   Artifact,
   ClaudeSession,
+  SessionPermissionMode,
+  SessionStartOptions,
   ProjectInfo,
   ProjectHealth,
   ProjectStyleGuide,
@@ -299,13 +301,41 @@ export const api = {
   },
 
   /**
-   * The Claude Code sessions that report to Adjutant. They are started in the Claude apps; to
+   * The Claude Code sessions that report to Adjutant, started in the Claude apps or by Adjutant. To
    * write to one, send a message to its agentId.
    */
   sessions: {
     /** Open Claude Code sessions, and those that ended in the last day, newest first. */
     async list(): Promise<ClaudeSession[]> {
       return apiFetch('/sessions');
+    },
+
+    /** What the start sheet offers: the personas, and whether sessions can be started now. */
+    async startOptions(): Promise<SessionStartOptions> {
+      return apiFetch('/sessions/start-options', { timeout: 15_000 });
+    },
+
+    /**
+     * Start a Claude Code session on the Mac. Answers once it reported, which can take a while;
+     * a session that got stuck is ended and the error says what to do.
+     */
+    async start(input: {
+      projectId: string;
+      personaId: string | null;
+      permissionMode: SessionPermissionMode;
+      resume: boolean;
+    }): Promise<{ session: ClaudeSession; resumed: boolean }> {
+      return apiFetch('/sessions/start', { method: 'POST', body: input, timeout: 60_000 });
+    },
+
+    /** End a session Adjutant started. */
+    async stop(id: string): Promise<{ session: ClaudeSession | null }> {
+      return apiFetch(`/sessions/${encodeURIComponent(id)}/stop`, { method: 'POST', timeout: 15_000 });
+    },
+
+    /** Give a session a persona, or take it away with null. */
+    async setPersona(id: string, personaId: string | null): Promise<{ session: ClaudeSession }> {
+      return apiFetch(`/sessions/${encodeURIComponent(id)}/persona`, { method: 'PUT', body: { personaId } });
     },
   },
 

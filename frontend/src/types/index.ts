@@ -310,6 +310,32 @@ export interface ClaudeSession {
   endedAt: string | null;
   /** Opens the session in the Claude app, while Remote Control is on for it. */
   remoteUrl: string | null;
+  /** The persona the session has taken on. Its chat is the persona's. */
+  persona: { id: string; name: string } | null;
+  /** Whether Adjutant started it, and so can stop it. */
+  startedByAdjutant: boolean;
+  /** How it was started to ask permission, when Adjutant started it. */
+  permissionMode: SessionPermissionMode | null;
+}
+
+/** How a session asks before Claude acts: ask me, Claude decides most (auto), or never (bypass). */
+export type SessionPermissionMode = 'ask' | 'auto' | 'bypass';
+
+/** GET /api/sessions/start-options: what the start sheet offers. */
+export interface SessionStartOptions {
+  /** Whether sessions can be started now, and if not, why not. */
+  claude: { ready: boolean; problem: string | null };
+  personas: {
+    id: string;
+    name: string;
+    description: string;
+    /** The name it goes by in Adjutant; null until it was first used. */
+    agentId: string | null;
+    /** The open session that has it now. */
+    sessionId: string | null;
+    /** Its newest conversation in each project it was started in. */
+    lastConversations: { projectId: string; sessionId: string; at: string }[];
+  }[];
 }
 
 // ============================================================================

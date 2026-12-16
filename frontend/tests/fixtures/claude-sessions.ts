@@ -18,6 +18,9 @@ export const SANDBOX_SESSIONS: ClaudeSession[] = [
     lastActivityAt: '2026-12-16T15:40:23.462Z',
     endedAt: null,
     remoteUrl: null,
+    persona: null,
+    startedByAdjutant: false,
+    permissionMode: null,
   },
   {
     id: 'sandbox-raynor',
@@ -31,5 +34,8 @@ export const SANDBOX_SESSIONS: ClaudeSession[] = [
     lastActivityAt: '2026-12-16T15:40:23.456Z',
     endedAt: null,
     remoteUrl: null,
+    persona: null,
+    startedByAdjutant: false,
+    permissionMode: null,
   },
 ];
