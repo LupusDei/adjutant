@@ -2,6 +2,29 @@
 
 Notable, user-facing changes to Adjutant. Newer entries first.
 
+## Your other devices need an access key (2026-12-16)
+
+Tailscale brought every device in your network to Adjutant without a password. Now they need an
+access key, and this computer still needs none.
+
+**To keep using Adjutant on your phone,** make a key with `adjutant keys create phone`, let Tailscale
+lead to the gate with `tailscale serve --bg --https=8443 http://127.0.0.1:4203`, and enter the key in
+the iPhone app under Settings, Adjutant Servers. A browser on another device asks for it once.
+
+### Added
+- A gate between Tailscale and the web app, which wants a valid key for every request and every
+  live connection, and makes a device wait after ten wrong ones.
+- `adjutant keys create | list | revoke`, and the same in the settings of the web app on this
+  computer.
+- The settings warn while Tailscale still leads straight to the web app.
+
+### Changed
+- An API key no longer locks out the web app on this computer, the agents or the command line.
+- The web app's server takes connections over the loopback interface only.
+- The iPhone app sends the key with everything: the live connection, the avatar and its page, and
+  the requests that it made without it. It says when the key is missing or wrong, and where to
+  enter it. It no longer writes the key into its log.
+
 ## Only you can reach Adjutant (2026-12-15)
 
 Adjutant has no login, so whoever can reach it can read everything and start agents. Without an API

@@ -89,19 +89,16 @@ The app needs iOS 26, and Xcode 26 to build it. Open `ios/Adjutant.xcodeproj`, c
 
 ## When you are away from your desk
 
-[Tailscale](https://tailscale.com) connects your devices with each other, wherever they are. Install it on this computer and on your phone, then give Adjutant an address:
+[Tailscale](https://tailscale.com) connects your devices with each other, wherever they are. Install it on this computer and on your phone, then give Adjutant an address. It leads to a gate that wants an access key:
 
 ```bash
-tailscale serve --bg --https=8443 http://127.0.0.1:4200
+tailscale serve --bg --https=8443 http://127.0.0.1:4203
+adjutant keys create phone
 ```
 
-The address, such as `https://my-mac.tail1234.ts.net:8443`, then shows in the settings of the web app, with a QR code for your phone. Open it there, or enter it in the iPhone app.
+The second command shows a key once. The address, such as `https://my-mac.tail1234.ts.net:8443`, then shows in the settings of the web app, with a QR code for your phone. In the iPhone app, enter both under Settings, Adjutant Servers. A browser asks for the key once and keeps it.
 
-Adjutant has no login. Only your own devices can open this address, and each of them can do everything. So don't use `tailscale funnel`, which opens an address to the whole internet. If you share your Tailscale network with other people, create an API key, and enter it in the settings of the web app and of the iPhone app:
-
-```bash
-cd backend && npm run api-key:generate
-```
+This computer needs no key. `adjutant keys list` and `adjutant keys revoke <id>` show and revoke keys, and so do the settings of the web app on this computer. Don't use `tailscale funnel`, which opens an address to the whole internet.
 
 ### Pages for other people
 
