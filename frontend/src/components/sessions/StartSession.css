@@ -146,6 +146,8 @@
 }
 
 .session-row { flex-wrap: wrap; }
+/* The controls go below the row when they don't fit beside it. */
+.session-row > .session-open { flex: 1 1 36rem; }
 
 .session-controls {
   display: flex;
@@ -164,6 +166,7 @@
   padding: 2px 6px;
   border: 1px solid var(--crt-phosphor-dim);
   color: var(--crt-phosphor-dim);
+  text-transform: uppercase;
   white-space: nowrap;
 }
 

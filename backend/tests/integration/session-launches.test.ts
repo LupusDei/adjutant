@@ -457,6 +457,13 @@ describe("a persona for a session the user started", () => {
     claude.kill();
   });
 
+  it("stays quiet and quick when Adjutant isn't running", async () => {
+    const started = Date.now();
+    const result = await runHook("persona.sh", HOOKS["SessionStart"]!, process.pid, { ADJUTANT_URL: "http://127.0.0.1:9" });
+    expect(result).toEqual({ status: 0, stdout: "" });
+    expect(Date.now() - started).toBeLessThan(4000);
+  });
+
   it("won't give a persona that another session has", async () => {
     await start({ personaId: raynor.id });
     const { claude, id } = await userSession();
