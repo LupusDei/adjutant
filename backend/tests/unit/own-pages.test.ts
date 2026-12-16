@@ -66,7 +66,7 @@ describe("who may talk to Adjutant", () => {
   it("should want a key from another device, everywhere but on published pages", () => {
     const key = generateApiKey("phone");
 
-    for (const path of ["/api/tasks", "/ws/chat", "/mcp", "/avatar/connect", "/api/terminal/stream"]) {
+    for (const path of ["/api/tasks", "/ws/chat", "/mcp", "/hooks/claude", "/avatar/connect", "/api/terminal/stream"]) {
       expect(judge(path, phone()), path).toBe("needs-key");
       expect(judge(path, phone({ authorization: "Bearer adj_wrong" })), path).toBe("needs-key");
       expect(judge(path, phone({ authorization: `Bearer ${key}` })), path).toBe("yes");
@@ -133,7 +133,7 @@ describe("who may talk to Adjutant", () => {
     expect(mayAnswer("/ws/chat", website)).toBe(false);
     expect(mayAnswer("/api/tasks", { ...website, authorization: "Bearer adj_wrong" })).toBe(false);
     expect(mayAnswer("/api/tasks", { ...website, authorization: `Bearer ${key}` })).toBe(true);
-    for (const path of ["/mcp", "/avatar/connect", "/api/terminal/stream", "/api/keys"]) {
+    for (const path of ["/mcp", "/hooks/claude", "/avatar/connect", "/api/terminal/stream", "/api/keys"]) {
       expect(mayAnswer(path, { ...website, authorization: `Bearer ${key}` }), path).toBe(false);
     }
   });

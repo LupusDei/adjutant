@@ -32,7 +32,9 @@ export function RemoteAccess({ isDark, isActive }: RemoteAccessProps) {
     if (isActive) void update();
   }, [isActive, update]);
 
-  const { state, devicesUrl, publicUrl, startedHere } = addresses ?? {};
+  const { state, devicesUrl, devicesViaGate, gatePort, publicUrl, startedHere } = addresses ?? {};
+  // Tailscale leads to the gate, which asks your other devices for an access key.
+  const serveCommand = `tailscale serve --bg --https=8443 http://127.0.0.1:${gatePort ?? 4203}`;
   const error = problem ?? addresses?.error;
   const isWaiting = isBusy || state === 'starting';
 
@@ -55,9 +57,18 @@ export function RemoteAccess({ isDark, isActive }: RemoteAccessProps) {
                 </button>
               </Copyable>
               <p style={styles.explanation}>
-                Open this on your phone, or enter it in the iPhone app. Only the devices in your Tailscale
-                network can reach it.
+                Open this on your phone, or enter it in the iPhone app, with an access key from below.
+                Only the devices in your Tailscale network can reach it.
               </p>
+              {devicesViaGate === false && (
+                <>
+                  <p role="alert" style={styles.errorHint}>
+                    Tailscale still leads straight to the web app, without asking for a key. Run this here
+                    to put the gate in between:
+                  </p>
+                  <Copyable text={serveCommand} />
+                </>
+              )}
             </>
           ) : (
             <>
@@ -68,7 +79,7 @@ export function RemoteAccess({ isDark, isActive }: RemoteAccessProps) {
                 </a>{' '}
                 there and on this computer. Then run this here:
               </p>
-              <Copyable text={`tailscale serve --bg --https=8443 http://127.0.0.1:${window.location.port || '4200'}`} />
+              <Copyable text={serveCommand} />
             </>
           )}
 
@@ -124,7 +135,7 @@ export function RemoteAccess({ isDark, isActive }: RemoteAccessProps) {
 }
 
 /** A text with a button that copies it, and perhaps others in front of that. */
-function Copyable({ text, children }: { text: string; children?: ReactNode }) {
+export function Copyable({ text, children }: { text: string; children?: ReactNode }) {
   const [isCopied, setIsCopied] = useState(false);
 
   const copy = async () => {

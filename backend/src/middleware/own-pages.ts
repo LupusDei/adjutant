@@ -26,7 +26,7 @@ import { bearerKey, hasValidKey, isFromAnotherDevice } from "../services/access.
 const FOR_EVERYBODY = ["/p/", "/a/", "/api/webhooks/", "/health"];
 
 /** What only Adjutant's own pages and programs may use, even with a key. */
-const OWN_ONLY = ["/mcp", "/avatar", "/api/terminal/stream", "/api/keys"];
+const OWN_ONLY = ["/mcp", "/hooks/", "/avatar", "/api/terminal/stream", "/api/keys"];
 
 function isOneOf(paths: string[], path: string): boolean {
   return paths.some((start) => path.startsWith(start));
