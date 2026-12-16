@@ -10,6 +10,7 @@ import {
 } from '../../src/contexts/CommunicationContext';
 import type { TaskEvent } from '../../src/types/tasks';
 import { makeTask } from '../fixtures/tasks';
+import { PENDING_COMMAND } from '../fixtures/session-prompts';
 
 let socket: FakeSocket | null = null;
 
@@ -178,5 +179,27 @@ describe('CommunicationContext Claude session events', () => {
     act(() => { socket?.push({ type: 'claude_session', claudeSession: session }); });
 
     expect(seen).toEqual([]);
+  });
+});
+
+describe('permission prompts and questions of sessions', () => {
+  it('should hand subscribers the prompt, and keep it out of chat', () => {
+    const { result } = renderHook(() => useCommunicationActions(), {
+      wrapper: ({ children }: { children: ReactNode }) => <CommunicationProvider>{children}</CommunicationProvider>,
+    });
+    const seen: unknown[] = [];
+    const chat: IncomingChatMessage[] = [];
+    act(() => {
+      result.current.subscribeSessionPrompts((prompt) => { seen.push(prompt); });
+      result.current.subscribe((message) => { chat.push(message); });
+    });
+
+    act(() => {
+      socket?.push({ type: 'session_prompt', sessionPrompt: PENDING_COMMAND });
+      socket?.push({ type: 'session_prompt' });
+    });
+
+    expect(seen).toEqual([PENDING_COMMAND]);
+    expect(chat).toEqual([]);
   });
 });

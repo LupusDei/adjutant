@@ -12,6 +12,10 @@ const state = vi.hoisted(() => ({
 vi.mock('../../../../src/hooks/useClaudeSessions', () => ({
   useClaudeSessions: () => state.value,
 }));
+// The prompts on this screen have their own tests (SessionPrompts.test.tsx).
+vi.mock('../../../../src/hooks/useSessionPrompts', () => ({
+  useSessionPrompts: () => ({ prompts: [], loading: false, error: null, answer: vi.fn() }),
+}));
 
 const [nova, raynor] = SANDBOX_SESSIONS as [ClaudeSession, ClaudeSession];
 

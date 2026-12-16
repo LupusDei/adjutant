@@ -1,0 +1,201 @@
+.session-prompts {
+  border: 1px solid var(--pipboy-amber);
+  box-shadow: 0 0 8px var(--pipboy-amber);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.session-prompts-heading {
+  margin: 0;
+  font-size: 0.85rem;
+  letter-spacing: 0.15em;
+  color: var(--pipboy-amber);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.session-prompts-count {
+  border: 1px solid var(--pipboy-amber);
+  padding: 0 6px;
+}
+
+.session-prompts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prompt-card {
+  border: 1px solid var(--crt-phosphor-dim);
+  background: var(--theme-bg-panel);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prompt-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}
+
+.prompt-kind {
+  color: var(--pipboy-amber);
+  letter-spacing: 0.1em;
+}
+
+.prompt-agent {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--crt-phosphor-bright);
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.prompt-agent:hover,
+.prompt-agent:focus-visible {
+  text-decoration: underline;
+  outline: none;
+}
+
+.prompt-project,
+.prompt-age,
+.prompt-description,
+.prompt-question-hint,
+.prompt-option-description {
+  color: var(--crt-phosphor-dim);
+}
+
+.prompt-age { margin-left: auto; }
+
+.prompt-asks,
+.prompt-description {
+  margin: 0;
+}
+
+.prompt-summary {
+  margin: 0;
+  padding: 6px 8px;
+  border-left: 2px solid var(--pipboy-amber);
+  background: var(--theme-bg-elevated);
+  color: var(--crt-phosphor-bright);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.prompt-button,
+.prompt-option {
+  background: none;
+  border: 1px solid var(--crt-phosphor-dim);
+  color: var(--crt-phosphor);
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 6px 10px;
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+  /* An "always" choice can name a long folder. */
+  overflow-wrap: anywhere;
+}
+
+.prompt-button:hover:not(:disabled),
+.prompt-option:hover,
+.prompt-button:focus-visible,
+.prompt-option:focus-visible {
+  background: var(--theme-bg-elevated);
+  outline: none;
+}
+
+.prompt-button:disabled { opacity: 0.5; cursor: default; }
+
+.prompt-allow {
+  border-color: var(--crt-phosphor-bright);
+  color: var(--crt-phosphor-bright);
+  letter-spacing: 0.1em;
+}
+
+.prompt-deny {
+  border-color: var(--pipboy-red);
+  color: var(--pipboy-red);
+  letter-spacing: 0.1em;
+}
+
+.prompt-question {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prompt-question legend { padding: 0; margin-bottom: 4px; }
+
+.prompt-question-header {
+  color: var(--pipboy-amber);
+  margin-right: 8px;
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.prompt-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.prompt-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 10rem;
+}
+
+.prompt-option.chosen {
+  border-color: var(--crt-phosphor-bright);
+  color: var(--crt-phosphor-bright);
+  box-shadow: 0 0 6px var(--crt-phosphor-dim);
+}
+
+.prompt-option-label { font-weight: bold; }
+.prompt-option-description { font-size: 0.75rem; }
+
+.prompt-own {
+  background: var(--theme-bg-elevated);
+  border: 1px solid var(--crt-phosphor-dim);
+  color: var(--crt-phosphor);
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 6px 8px;
+  max-width: 32rem;
+}
+
+.prompt-failure {
+  margin: 0;
+  color: var(--pipboy-red);
+  font-size: 0.8rem;
+}
+
+/* Amber, like a session that waits for you, so the count stands out among the other tabs. */
+.nav-tab .session-prompts-badge {
+  background-color: var(--pipboy-amber);
+}
