@@ -5,7 +5,7 @@ public enum ConnectionProblem: Equatable, Sendable {
     case noAnswer(reason: String)
     /// Another program has this address.
     case notAdjutant
-    /// Adjutant is there, and wants an API key or a different one.
+    /// Adjutant is there, and wants an access key or a different one.
     case needsKey
     /// Adjutant is there, and says why it won't answer.
     case refused(reason: String)
@@ -17,7 +17,7 @@ public enum ConnectionProblem: Equatable, Sendable {
         case .notAdjutant:
             return "Something else answers at this address, not Adjutant. Check the port, the number at the end."
         case .needsKey:
-            return "This server wants an API key."
+            return AccessKey.problem
         case .refused(let reason):
             return reason
         }

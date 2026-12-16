@@ -64,6 +64,14 @@ public final class APILogger: @unchecked Sendable {
         os_log("%{public}@ %{public}@", log: osLog, type: level.osLogType, level.prefix, msg)
     }
 
+    /// The headers without the access key, which must never be in a log.
+    static func loggable(_ headers: [String: String]) -> [String: String] {
+        headers.reduce(into: [:]) { logged, header in
+            let isSecret = ["authorization", "cookie"].contains(header.key.lowercased())
+            logged[header.key] = isSecret ? "(left out)" : header.value
+        }
+    }
+
     /// Log a request
     public func logRequest(
         method: String,
@@ -76,7 +84,7 @@ public final class APILogger: @unchecked Sendable {
         var message = "→ \(method) \(url.absoluteString)"
 
         if let headers, !headers.isEmpty {
-            let headerStr = headers.map { "\($0.key): \($0.value)" }.joined(separator: ", ")
+            let headerStr = Self.loggable(headers).map { "\($0.key): \($0.value)" }.joined(separator: ", ")
             message += "\n  Headers: [\(headerStr)]"
         }
 

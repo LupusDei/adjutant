@@ -1,3 +1,4 @@
+import AdjutantKit
 import Foundation
 import UIKit
 import WebKit
@@ -139,7 +140,7 @@ final class WKAvatarWebEngine: NSObject, AvatarWebEngine {
     /// Container the webview is embedded into; this is what the SwiftUI
     /// representable hosts, so the webview itself is never re-parented on remount.
     let hostView: UIView
-    private let webView: WKWebView
+    let webView: WKWebView
 
     /// Go-live / failure signals (adj-207.1.5 / .1.8), fired from the navigation
     /// delegate.
@@ -192,8 +193,21 @@ final class WKAvatarWebEngine: NSObject, AvatarWebEngine {
 
     private static let openSettingsHandler = "bridgeOpenSettings"
 
+    /// The access key, read when a page loads. Through Tailscale the gate wants it for the page and
+    /// for every file the page loads, and those can only carry it in the gate's cookie.
+    var accessKey: () -> String? = { AppState.shared.apiKey }
+
     func load(_ url: URL) {
-        webView.load(URLRequest(url: url))
+        let key = accessKey()
+        var request = URLRequest(url: url)
+        AccessKey.authorize(&request, with: key)
+        guard let cookie = AccessKey.cookie(key, for: url) else {
+            webView.load(request)
+            return
+        }
+        webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { [weak self] in
+            self?.webView.load(request)
+        }
     }
 
     /// Load a SELF-CONTAINED HTML string (no network). Used by CI-skippable

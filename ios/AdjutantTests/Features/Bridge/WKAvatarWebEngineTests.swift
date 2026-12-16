@@ -40,6 +40,24 @@ final class WKAvatarWebEngineTests: XCTestCase {
 
     // MARK: - Seam tests (no real navigation — always run, CI-deterministic)
 
+    /// The page and every file it loads go through the gate, which takes the key from the cookie.
+    func testLoadPutsTheAccessKeyInTheCookieFirst() async {
+        let engine = WKAvatarWebEngine()
+        engine.accessKey = { "adj_phone" }
+        let store = engine.webView.configuration.websiteDataStore.httpCookieStore
+
+        engine.load(URL(string: "https://my-mac.tail1234.ts.net:8443/avatar")!)
+
+        var cookie: HTTPCookie?
+        for _ in 0..<50 where cookie == nil {
+            cookie = await store.allCookies().first { $0.name == "adjutant_key" && $0.domain == "my-mac.tail1234.ts.net" }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(cookie?.value, "adj_phone")
+        XCTAssertEqual(cookie?.isSecure, true)
+        if let cookie { await store.deleteCookie(cookie) }
+    }
+
     func testDidFinishDelegateFiresOnReady() {
         let engine = WKAvatarWebEngine()
         var readyCount = 0

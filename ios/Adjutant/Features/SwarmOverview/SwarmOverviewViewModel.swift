@@ -98,6 +98,7 @@ final class SwarmOverviewViewModel: ObservableObject {
         do {
             var req = URLRequest(url: url)
             req.timeoutInterval = 6
+            AccessKey.authorize(&req, with: AppState.shared.apiKey)
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { bridgeWarmState = .unknown; return }
             switch try JSONDecoder().decode(WarmStatusDTO.self, from: data).state {

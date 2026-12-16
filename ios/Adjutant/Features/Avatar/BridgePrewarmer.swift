@@ -1,3 +1,4 @@
+import AdjutantKit
 import Foundation
 
 /// Pre-warms the Adjutant Bridge avatar session (adj-202.10).
@@ -28,6 +29,7 @@ public enum BridgePrewarmer {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = Data("{}".utf8)
         req.timeoutInterval = 10
+        AccessKey.authorize(&req, with: AppState.shared.apiKey)
         URLSession.shared.dataTask(with: req).resume()
     }
 

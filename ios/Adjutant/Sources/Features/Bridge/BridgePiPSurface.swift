@@ -70,7 +70,7 @@ final class BridgePiPSurface: BridgePiPHandoffTarget {
         let hostView = AvatarSampleBufferUIView()
         let display = SystemSampleBufferDisplay(layer: hostView.displayLayer)
         let renderer = AvatarSampleBufferRenderer(display: display)
-        let tokenProvider = HTTPNativeAvatarTokenProvider(apiBaseURL: apiBaseURL)
+        let tokenProvider = HTTPNativeAvatarTokenProvider(apiBaseURL: apiBaseURL, apiKey: AppState.shared.apiKey)
         let room = LiveKitNativeAvatarRoom()
         // 12s watchdog on the native join: if the avatar video never arrives, the
         // client fails VISIBLY instead of hanging (adj-207.5.3).

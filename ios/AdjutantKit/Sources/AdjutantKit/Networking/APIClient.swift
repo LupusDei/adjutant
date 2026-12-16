@@ -164,9 +164,7 @@ public actor APIClient {
         if let contentType {
             request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
-        if let apiKey = configuration.apiKey, !apiKey.isEmpty {
-            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        }
+        AccessKey.authorize(&request, with: configuration.apiKey)
         return request
     }
 

@@ -1,3 +1,4 @@
+import AdjutantKit
 import XCTest
 import Combine
 @testable import AdjutantUI
@@ -130,7 +131,7 @@ final class BaseViewModelTests: XCTestCase {
         let errors: [(ServiceError, String)] = [
             (.networkUnavailable, "Network connection unavailable"),
             (.invalidResponse, "Invalid response from server"),
-            (.unauthorized, "Unauthorized access"),
+            (.unauthorized, AccessKey.problem),
             (.notFound, "Resource not found"),
             (.timeout, "Request timed out"),
             (.serverError(statusCode: 500, message: "Internal error"), "Internal error"),
