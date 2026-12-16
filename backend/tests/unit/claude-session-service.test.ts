@@ -125,6 +125,28 @@ describe("what the hooks report", () => {
     expect(service.get("other")?.agentId).toBe(service.get(SESSION)?.agentId);
   });
 
+  // A `claude` started from inside a desktop session inherits CLAUDE_CODE_HOST_SESSION_ID and
+  // CLAUDE_CODE_BRIDGE_SESSION_ID (seen with Claude Code 2.1.329: its hooks got the parent's values).
+  it("doesn't take the name of the desktop session that started it while that one runs", () => {
+    alive.add(5151);
+    const desktop = { hostSessionId: "local_079d3145", remoteSessionId: "session_01abc" };
+    service.handleHook(hook("SessionStart"), { pid: 4242, ...desktop });
+    service.handleHook(hook("SessionStart", { session_id: "child" }), { pid: 5151, ...desktop });
+
+    expect(service.get("child")?.agentId).not.toBe(service.get(SESSION)?.agentId);
+    expect(service.get("child")?.remoteUrl).toBeNull();
+    expect(service.get(SESSION)?.remoteUrl).not.toBeNull();
+  });
+
+  it("gives the name back to the conversation once its old process is gone", () => {
+    const desktop = { hostSessionId: "local_079d3145" };
+    service.handleHook(hook("SessionStart"), { pid: 4242, ...desktop });
+    alive.delete(4242);
+    service.handleHook(hook("SessionStart", { session_id: "resumed" }), { pid: 6161, ...desktop });
+
+    expect(service.get("resumed")?.agentId).toBe(service.get(SESSION)?.agentId);
+  });
+
   it("uses the name it was given", () => {
     service.handleHook(hook("SessionStart"), { agentName: "selendis" });
     expect(service.get(SESSION)?.agentId).toBe("selendis");

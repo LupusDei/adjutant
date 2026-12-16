@@ -231,8 +231,31 @@ export function createClaudeSessionService(deps: ClaudeSessionServiceDeps): Clau
     stopWaiter(record.id);
   }
 
+  /**
+   * Whether the desktop ids a hook brings belong to another session that still runs. A `claude`
+   * started from inside a desktop session inherits them from its environment, and would otherwise
+   * be taken for that session.
+   */
+  function borrowsDesktopIds(sessionId: string, context: HookContext): boolean {
+    const host = context.hostSessionId;
+    if (host === undefined) return false;
+    return store
+      .listOpen()
+      .some(
+        (other) =>
+          other.id !== sessionId &&
+          other.hostSessionId === host &&
+          other.pid !== null &&
+          other.pid !== context.pid &&
+          isAlive(other.pid),
+      );
+  }
+
   /** The session a hook reports on, created when it is new. */
-  function sessionFor(input: HookInput, context: HookContext): ClaudeSessionRecord {
+  function sessionFor(input: HookInput, reported: HookContext): ClaudeSessionRecord {
+    const context = borrowsDesktopIds(input.session_id, reported)
+      ? { ...reported, hostSessionId: undefined, remoteSessionId: undefined }
+      : reported;
     const at = new Date(now()).toISOString();
     const existing = store.get(input.session_id);
     if (existing) {
