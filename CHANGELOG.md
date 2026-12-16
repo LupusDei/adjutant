@@ -68,6 +68,26 @@ their projects for that any more. Run `adjutant upgrade` in a project that was s
 - The skills `epic-planner`, `squad-execute`, `broadcast-prompt`, `direct-message` and `mcp-tools`,
   and the `speckit` commands.
 
+## A more reliable iPhone app (2026-12-15, iOS 2.36)
+
+Most screens of the app were tried against the new server, and what didn't work was fixed.
+
+### Changed
+- **Chat.** Long messages use the whole width. Code keeps its columns, and tables, quotes and
+  links are readable.
+- **CHAT on an agent's page** opens the real chat, not a separate list of messages.
+- **Search in a chat** shows the sentence that has your word in it.
+- A dismissed proposal can still be accepted or discussed.
+- Deleting an artifact and dismissing a question ask first.
+
+### Fixed
+- The keyboard no longer covers the newest messages, your answer to a question or your comment.
+- Pages with buttons and sliders work on the phone, and the pages of proposals are readable.
+- A chat opens at its newest message, and loading older ones keeps your place.
+- The app connects again after the server was restarted.
+- A swipe that begins on a button scrolls.
+- The page of a project no longer shows an error when auto-develop is off.
+
 ## Tasks replace beads (2026-12-15, iOS 2.35)
 
 Adjutant has its own small task tracker. Beads, epics and the Dolt servers behind them are
