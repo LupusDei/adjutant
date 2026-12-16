@@ -87,6 +87,7 @@ Proposals and artifacts can contain HTML that an agent wrote, and published ones
 - `proposal-sanitize.ts` removes everything that loads from elsewhere. From proposals it removes scripts as well. It parses and writes its own output again until nothing changes, because some harmless-looking markup only turns into a script when a browser reads it a second time.
 - Artifacts may run scripts, but their content security policy (`ARTIFACT_DOCUMENT_CSP` in `artifact-html.ts`) blocks every connection: requests, forms, frames and images from elsewhere. `connect-src 'none'` is what keeps the API safe. Don't loosen it.
 - The web app shows artifacts in a frame with `sandbox="allow-scripts allow-popups"`. Never add `allow-same-origin`, which would undo the sandbox.
+- The iPhone app shows these pages in `AgentPage.swift`. It runs scripts only for artifacts, and it never lets a page navigate away: a tapped link opens in the browser instead.
 
 A script can still send the reader to another address. That is accepted, and one more reason to let nothing from elsewhere through.
 
