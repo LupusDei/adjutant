@@ -66,7 +66,7 @@ struct ServerProfilesView: View {
                     CRTText("ACTIVE", style: .caption, color: theme.primary)
                 }
             }
-            CRTText(profile.baseURL, style: .caption, color: theme.dim)
+            CRTText(profile.baseURL, style: .mono, color: theme.dim)
                 .lineLimit(1)
                 .truncationMode(.middle)
 

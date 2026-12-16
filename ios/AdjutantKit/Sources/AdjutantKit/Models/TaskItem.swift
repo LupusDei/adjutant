@@ -71,20 +71,9 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
         self.subtaskDoneCount = subtaskDoneCount
     }
 
-    // The task endpoints always send fractional seconds.
-    private static let timestamps: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
+    public var createdDate: Date? { ServerTime.date(from: createdAt) }
 
-    public var createdDate: Date? {
-        Self.timestamps.date(from: createdAt)
-    }
-
-    public var completedDate: Date? {
-        completedAt.flatMap(Self.timestamps.date(from:))
-    }
+    public var completedDate: Date? { completedAt.flatMap(ServerTime.date(from:)) }
 }
 
 // MARK: - Detail

@@ -50,12 +50,10 @@ public struct APIClientConfiguration: Sendable {
 
 /// Main API client for communicating with the Adjutant backend
 public actor APIClient {
-    /// Client configuration (internal for extension access)
-    let configuration: APIClientConfiguration
+    public nonisolated let configuration: APIClientConfiguration
     private let session: URLSession
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
-    private let retryExecutor: RetryExecutor
 
     public init(configuration: APIClientConfiguration, urlSessionConfiguration: URLSessionConfiguration? = nil) {
         self.configuration = configuration
@@ -67,8 +65,6 @@ public actor APIClient {
 
         self.decoder = JSONDecoder()
         self.encoder = JSONEncoder()
-
-        self.retryExecutor = RetryExecutor(policy: configuration.retryPolicy)
     }
 
     /// Initializer for development
@@ -78,7 +74,10 @@ public actor APIClient {
 
     // MARK: - Core Request Methods
 
-    /// Perform a request and decode the response
+    /// Perform a request and decode the response.
+    ///
+    /// A read is tried again when something goes wrong on the way. A change isn't, unless it
+    /// can't have arrived: perhaps only the answer got lost, and then it would happen twice.
     public func request<T: Decodable>(
         _ method: HTTPMethod,
         path: String,
@@ -87,64 +86,23 @@ public actor APIClient {
         timeout: TimeInterval? = nil,
         retryPolicy: RetryPolicy? = nil
     ) async throws -> T {
-        let url = try buildURL(path: path, queryItems: queryItems)
-        var request = URLRequest(url: url)
-        request.httpMethod = method.rawValue
-        request.timeoutInterval = timeout ?? configuration.defaultTimeout
-
-        // Set headers
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-        // Add Authorization header if API key is configured
-        if let apiKey = configuration.apiKey, !apiKey.isEmpty {
-            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        }
-
-        // Encode body if provided
-        if let body {
-            request.httpBody = try encoder.encode(body)
-        }
-
-        // Log request
-        APILogger.shared.logRequest(
-            method: method.rawValue,
-            url: url,
-            headers: request.allHTTPHeaderFields,
-            body: request.httpBody
+        let request = try makeRequest(
+            method,
+            path: path,
+            queryItems: queryItems,
+            body: body.map { try encoder.encode($0) },
+            contentType: "application/json",
+            timeout: timeout
         )
 
-        let startTime = Date()
-
-        // Execute with retry logic
-        let executor = retryPolicy.map { RetryExecutor(policy: $0) } ?? retryExecutor
-
-        // Capture immutable request for closure
-        let capturedRequest = request
-        let capturedUrl = url
-
-        return try await executor.execute { [self] in
-            try await self.executeAndParse(capturedRequest, url: capturedUrl, startTime: startTime) as T
+        let executor = RetryExecutor(policy: retryPolicy ?? configuration.retryPolicy)
+        return try await executor.execute {
+            let (data, _) = try await self.send(request)
+            return try await self.decode(data) as T
+        } shouldRetry: { error in
+            guard let error = error as? APIClientError else { return false }
+            return method == .get ? error.isRetryable : error.isCertainlyUndelivered
         }
-    }
-
-    /// Execute a request and parse response (for retry logic)
-    private func executeAndParse<T: Decodable>(_ request: URLRequest, url: URL, startTime: Date) async throws -> T {
-        let (data, response) = try await performRequest(request)
-
-        let duration = Date().timeIntervalSince(startTime)
-
-        // Log response
-        if let httpResponse = response as? HTTPURLResponse {
-            APILogger.shared.logResponse(
-                url: url,
-                statusCode: httpResponse.statusCode,
-                headers: httpResponse.allHeaderFields,
-                body: data,
-                duration: duration
-            )
-        }
-
-        return try handleResponse(data: data, response: response)
     }
 
     /// Perform a request expecting an ApiResponse envelope
@@ -183,70 +141,41 @@ public actor APIClient {
         contentType: String? = nil,
         timeout: TimeInterval? = nil
     ) async throws -> (data: Data, response: HTTPURLResponse) {
-        let url = try buildURL(path: path, queryItems: queryItems)
-        var request = URLRequest(url: url)
-        request.httpMethod = method.rawValue
-        request.timeoutInterval = timeout ?? configuration.defaultTimeout
-
-        if let contentType {
-            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        }
-
-        // Add Authorization header if API key is configured
-        if let apiKey = configuration.apiKey, !apiKey.isEmpty {
-            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        }
-
-        if let body {
-            request.httpBody = body
-        }
-
-        APILogger.shared.logRequest(
-            method: method.rawValue,
-            url: url,
-            headers: request.allHTTPHeaderFields,
-            body: body
+        let request = try makeRequest(
+            method, path: path, queryItems: queryItems, body: body, contentType: contentType, timeout: timeout
         )
-
-        let startTime = Date()
-        let (data, response) = try await performRequest(request)
-        let duration = Date().timeIntervalSince(startTime)
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw APIClientError.invalidRequest("Invalid response type")
-        }
-
-        APILogger.shared.logResponse(
-            url: url,
-            statusCode: httpResponse.statusCode,
-            headers: httpResponse.allHeaderFields,
-            body: nil, // Don't log binary data
-            duration: duration
-        )
-
-        // Check for unauthorized
-        if httpResponse.statusCode == 401 {
-            throw APIClientError.unauthorized
-        }
-
-        guard (200...299).contains(httpResponse.statusCode) else {
-            throw APIClientError.httpError(
-                statusCode: httpResponse.statusCode,
-                message: HTTPURLResponse.localizedString(forStatusCode: httpResponse.statusCode)
-            )
-        }
-
-        return (data, httpResponse)
+        return try await send(request, logsAnswer: false)
     }
 
     // MARK: - Private Helpers
 
+    private func makeRequest(
+        _ method: HTTPMethod,
+        path: String,
+        queryItems: [URLQueryItem]?,
+        body: Data?,
+        contentType: String?,
+        timeout: TimeInterval?
+    ) throws -> URLRequest {
+        var request = URLRequest(url: try buildURL(path: path, queryItems: queryItems))
+        request.httpMethod = method.rawValue
+        request.httpBody = body
+        request.timeoutInterval = timeout ?? configuration.defaultTimeout
+        if let contentType {
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        }
+        if let apiKey = configuration.apiKey, !apiKey.isEmpty {
+            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
     private func buildURL(path: String, queryItems: [URLQueryItem]?) throws -> URL {
         var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: true)!
 
-        // Append path
-        let basePath = components.path
-        components.path = basePath + (path.hasPrefix("/") ? path : "/\(path)")
+        // The ids in it are encoded already, and URLComponents does it again.
+        let plainPath = path.removingPercentEncoding ?? path
+        components.path += plainPath.hasPrefix("/") ? plainPath : "/\(plainPath)"
 
         // Add query items
         if let queryItems, !queryItems.isEmpty {
@@ -260,6 +189,51 @@ public actor APIClient {
         return url
     }
 
+    /// Sends the request once. It throws unless the server says that all is well.
+    private func send(_ request: URLRequest, logsAnswer: Bool = true) async throws -> (Data, HTTPURLResponse) {
+        let url = request.url!
+        APILogger.shared.logRequest(
+            method: request.httpMethod ?? "",
+            url: url,
+            headers: request.allHTTPHeaderFields,
+            body: request.httpBody
+        )
+
+        let startTime = Date()
+        let (data, response) = try await performRequest(request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw APIClientError.invalidRequest("Invalid response type")
+        }
+
+        APILogger.shared.logResponse(
+            url: url,
+            statusCode: httpResponse.statusCode,
+            headers: httpResponse.allHeaderFields,
+            body: logsAnswer ? data : nil,
+            duration: Date().timeIntervalSince(startTime)
+        )
+
+        switch httpResponse.statusCode {
+        case 200...299:
+            return (data, httpResponse)
+        case 401:
+            throw APIClientError.unauthorized
+        case 429:
+            throw APIClientError.rateLimited(
+                retryAfter: httpResponse.value(forHTTPHeaderField: "Retry-After").flatMap { Double($0) }
+            )
+        default:
+            if let envelope = try? decoder.decode(ApiResponse<EmptyResponse>.self, from: data),
+               let error = envelope.error {
+                throw APIClientError.serverError(error)
+            }
+            throw APIClientError.httpError(
+                statusCode: httpResponse.statusCode,
+                message: HTTPURLResponse.localizedString(forStatusCode: httpResponse.statusCode)
+            )
+        }
+    }
+
     private func performRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
         do {
             return try await session.data(for: request)
@@ -269,8 +243,9 @@ public actor APIClient {
                 throw APIClientError.timeout
             case .cancelled:
                 throw APIClientError.cancelled
-            case .notConnectedToInternet, .networkConnectionLost:
-                throw APIClientError.networkError("No network connection")
+            case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive,
+                 .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .secureConnectionFailed:
+                throw APIClientError.cannotConnect(error.localizedDescription)
             default:
                 throw APIClientError.networkError(error.localizedDescription)
             }
@@ -279,43 +254,7 @@ public actor APIClient {
         }
     }
 
-    private func handleResponse<T: Decodable>(data: Data, response: URLResponse) throws -> T {
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw APIClientError.invalidRequest("Invalid response type")
-        }
-
-        // Check for unauthorized
-        if httpResponse.statusCode == 401 {
-            throw APIClientError.unauthorized
-        }
-
-        // Check for rate limiting
-        if httpResponse.statusCode == 429 {
-            let retryAfter = httpResponse.value(forHTTPHeaderField: "Retry-After")
-                .flatMap { Double($0) }
-            throw APIClientError.rateLimited(retryAfter: retryAfter)
-        }
-
-        // Check for unauthorized (invalid/missing API key)
-        if httpResponse.statusCode == 401 {
-            throw APIClientError.unauthorized
-        }
-
-        // Check for HTTP errors
-        guard (200...299).contains(httpResponse.statusCode) else {
-            // Try to parse error response
-            if let envelope = try? decoder.decode(ApiResponse<EmptyResponse>.self, from: data),
-               let error = envelope.error {
-                throw APIClientError.serverError(error)
-            }
-
-            throw APIClientError.httpError(
-                statusCode: httpResponse.statusCode,
-                message: HTTPURLResponse.localizedString(forStatusCode: httpResponse.statusCode)
-            )
-        }
-
-        // Decode response
+    private func decode<T: Decodable>(_ data: Data) throws -> T {
         do {
             return try decoder.decode(T.self, from: data)
         } catch {

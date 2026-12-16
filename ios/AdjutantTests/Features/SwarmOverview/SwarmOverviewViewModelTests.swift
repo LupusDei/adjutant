@@ -2,12 +2,6 @@ import XCTest
 import AdjutantKit
 @testable import AdjutantUI
 
-/// Tests for SwarmOverviewViewModel's open-questions integration (adj-181.20).
-///
-/// Covers:
-/// - openQuestions populated when listQuestions returns items → banner would show
-/// - openQuestions empty when listQuestions returns [] → banner hidden
-/// - openQuestions stays [] and overview still loads when listQuestions throws
 @MainActor
 final class SwarmOverviewViewModelTests: XCTestCase {
     private var viewModel: SwarmOverviewViewModel!
@@ -37,12 +31,14 @@ final class SwarmOverviewViewModelTests: XCTestCase {
     }
 
     /// Minimal valid GlobalOverviewResponse JSON envelope.
-    private var overviewJSON: Any {
+    private var overviewJSON: Any { overviewJSON(agents: []) }
+
+    private func overviewJSON(agents: [[String: Any]]) -> Any {
         [
             "success": true,
             "data": [
                 "projects": [],
-                "agents": [],
+                "agents": agents,
                 "unreadMessages": []
             ] as [String: Any],
             "timestamp": "2026-06-01T00:00:00.000Z"
@@ -228,6 +224,58 @@ final class SwarmOverviewViewModelTests: XCTestCase {
         // The questions error must NOT propagate to the user-visible error message
         XCTAssertNil(viewModel.errorMessage,
             "A questions fetch failure must not replace the main errorMessage")
+    }
+
+    /// The agents of every project wait for the same user.
+    func testAsksForTheQuestionsOfAllProjects() async {
+        var asked: [String] = []
+        let overview = overviewJSON, timeline = timelineJSON, questions = questionsEnvelope([])
+        MockURLProtocol.mockHandler = { request in
+            let path = request.url!.path
+            if path.hasSuffix("/questions") { asked.append(request.url!.absoluteString) }
+            let json = path.hasSuffix("/questions") ? questions : path.hasSuffix("/timeline") ? timeline : overview
+            let answer = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (answer, try JSONSerialization.data(withJSONObject: json))
+        }
+
+        await viewModel.refresh()
+
+        XCTAssertEqual(asked, ["http://test.local/api/questions"])
+    }
+
+    /// A blocked agent still waits, even if the server misses one answer.
+    func testKeepsTheQuestionsWhenTheyCannotBeLoadedAgain() async {
+        installRoutingMock(routes: [
+            "/overview": overviewJSON,
+            "/events/timeline": timelineJSON,
+            "/questions": questionsEnvelope([questionDict(id: "q-001", urgency: "blocking")])
+        ])
+        await viewModel.refresh()
+
+        installErrorMock(for: "/questions", otherwise: overviewJSON)
+        await viewModel.refresh()
+
+        XCTAssertEqual(viewModel.openQuestions.map(\.id), ["q-001"])
+    }
+
+    // MARK: - Unread messages
+
+    /// The number on the Chat tab is there before the chat has been opened.
+    func testCountsUnreadMessagesForTheTabBar() async {
+        let agents: [[String: Any]] = [
+            ["id": "raynor", "name": "raynor", "status": "working", "unreadCount": 2],
+            ["id": "nova", "name": "nova", "status": "idle", "unreadCount": 3]
+        ]
+        installRoutingMock(routes: [
+            "/overview": overviewJSON(agents: agents),
+            "/events/timeline": timelineJSON,
+            "/questions": questionsEnvelope([])
+        ])
+
+        await viewModel.refresh()
+
+        XCTAssertEqual(AppState.shared.unreadMailCount, 5)
+        AppState.shared.updateUnreadMailCount(0)
     }
 
     // MARK: - Second Refresh Clears Stale Questions

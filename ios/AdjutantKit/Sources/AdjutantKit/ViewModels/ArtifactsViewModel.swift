@@ -14,6 +14,8 @@ public final class ArtifactsViewModel: ObservableObject {
     @Published public private(set) var isLoading: Bool = false
     /// True while a mutating op (publish/unpublish/create/delete) is in flight.
     @Published public private(set) var isWorking: Bool = false
+    /// The artifact that is being published, made private or deleted right now.
+    @Published public private(set) var changingId: Artifact.ID?
     /// Human-readable error message from the last failed operation, else nil.
     @Published public private(set) var errorMessage: String?
     /// The artifact currently selected for viewing, else nil.
@@ -32,8 +34,13 @@ public final class ArtifactsViewModel: ObservableObject {
         self.apiClient = apiClient
     }
 
+    public func clearError() { errorMessage = nil }
+
     /// True when the library is empty (drives the empty-state UI).
     public var isEmpty: Bool { artifacts.isEmpty }
+
+    /// The link for other people, or nil while there is nothing to share.
+    public func shareURL(for artifact: Artifact) -> URL? { apiClient.shareURL(of: artifact) }
 
     // MARK: - Load
 
@@ -79,6 +86,23 @@ public final class ArtifactsViewModel: ObservableObject {
         isLoadingDocument = false
     }
 
+    /// The page as a file, to save or send it. Nil when that failed: see `errorMessage`.
+    public func file(for artifact: Artifact) async -> URL? {
+        errorMessage = nil
+        do {
+            let html: String
+            if let documentHTML, selectedArtifact?.id == artifact.id {
+                html = documentHTML
+            } else {
+                html = try await apiClient.downloadArtifactDocument(id: artifact.id)
+            }
+            return try writeArtifactDocument(html, filename: artifactDownloadFilename(for: artifact))
+        } catch {
+            errorMessage = Self.describe(error)
+            return nil
+        }
+    }
+
     /// Dismiss the viewer: clears the selection and the fetched document/error.
     public func closeDocument() {
         selectedArtifact = nil
@@ -115,28 +139,15 @@ public final class ArtifactsViewModel: ObservableObject {
 
     /// Publishes an artifact and updates it in place. No-op if another op is in flight.
     public func publish(_ artifact: Artifact) async {
-        guard !isWorking else { return }
-        isWorking = true
-        errorMessage = nil
-        defer { isWorking = false }
-        do {
+        await change(artifact) {
             replace(try await apiClient.publishArtifact(id: artifact.id))
-        } catch {
-            errorMessage = Self.describe(error)
         }
     }
 
     /// Unpublishes an artifact and updates it in place. No-op if another op is in flight.
     public func unpublish(_ artifact: Artifact) async {
-        guard !isWorking else { return }
-        isWorking = true
-        errorMessage = nil
-        defer { isWorking = false }
-        do {
-            let updated = try await apiClient.unpublishArtifact(id: artifact.id)
-            replace(updated)
-        } catch {
-            errorMessage = Self.describe(error)
+        await change(artifact) {
+            replace(try await apiClient.unpublishArtifact(id: artifact.id))
         }
     }
 
@@ -153,22 +164,30 @@ public final class ArtifactsViewModel: ObservableObject {
 
     /// Deletes an artifact and removes it from the list; clears selection if it was selected.
     public func delete(_ artifact: Artifact) async {
-        guard !isWorking else { return }
-        isWorking = true
-        errorMessage = nil
-        defer { isWorking = false }
-        do {
+        await change(artifact) {
             try await apiClient.deleteArtifact(id: artifact.id)
             artifacts.removeAll { $0.id == artifact.id }
             if selectedArtifact?.id == artifact.id {
                 selectedArtifact = nil
             }
-        } catch {
-            errorMessage = Self.describe(error)
         }
     }
 
     // MARK: - Private
+
+    private func change(_ artifact: Artifact, _ action: () async throws -> Void) async {
+        guard !isWorking else { return }
+        isWorking = true
+        changingId = artifact.id
+        errorMessage = nil
+        do {
+            try await action()
+        } catch {
+            errorMessage = Self.describe(error)
+        }
+        changingId = nil
+        isWorking = false
+    }
 
     /// Replace an artifact in the list (and the selection, if it is the selected one) by id.
     private func replace(_ updated: Artifact) {

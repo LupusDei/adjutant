@@ -46,19 +46,7 @@ public struct TimelineEvent: Codable, Identifiable, Equatable {
         return taskId
     }
 
-    private static let dateFormatterWithFractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-
-    private static let dateFormatterBasic = ISO8601DateFormatter()
-
-    /// Parse the createdAt timestamp into a Date
-    public var date: Date? {
-        Self.dateFormatterWithFractional.date(from: createdAt)
-            ?? Self.dateFormatterBasic.date(from: createdAt)
-    }
+    public var date: Date? { ServerTime.date(from: createdAt) }
 }
 
 /// Response from GET /api/events/timeline.

@@ -3,21 +3,16 @@ import Combine
 import AdjutantKit
 @testable import AdjutantUI
 
-/// State-transition tests for ChannelViewModel (adj-164.6.2 / T025).
-///
-/// The ViewModel owns the channel-list surface: the set of channels, which one
-/// is selected, per-channel unread counts, and membership. These tests assert
-/// the three required transitions per the testing rule — initial state, a state
-/// change after an action, and an error state after a failed API call — using
-/// the merged channels REST contract.
+/// The channels, and the messages and members of the open one.
 @MainActor
 final class ChannelViewModelTests: XCTestCase {
     private var viewModel: ChannelViewModel!
     private var mockAPIClient: APIClient!
+    private let live = LiveConnectionStub()
 
     override func setUp() async throws {
         mockAPIClient = createMockAPIClient()
-        viewModel = ChannelViewModel(apiClient: mockAPIClient)
+        viewModel = ChannelViewModel(apiClient: mockAPIClient, live: live.connection)
     }
 
     override func tearDown() async throws {
@@ -31,7 +26,6 @@ final class ChannelViewModelTests: XCTestCase {
     func testInitialState() {
         XCTAssertTrue(viewModel.channels.isEmpty)
         XCTAssertNil(viewModel.selectedChannelId)
-        XCTAssertTrue(viewModel.unreadCounts.isEmpty)
         XCTAssertNil(viewModel.errorMessage)
         XCTAssertFalse(viewModel.isMember("anything"))
     }
@@ -136,20 +130,92 @@ final class ChannelViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.isMember("nope"))
     }
 
-    // MARK: - selection + unread
+    // MARK: - Selection
 
-    func testSelectChannelUpdatesSelectionAndClearsItsUnread() {
-        viewModel.applyUnreadCountsForTesting(["chan-ops": 5, "chan-dev": 2])
+    func testKeepsWhatTheUserIsWritingInEachChannel() {
         viewModel.selectChannel("chan-ops")
-        XCTAssertEqual(viewModel.selectedChannelId, "chan-ops")
-        // Opening a channel clears its unread badge.
-        XCTAssertEqual(viewModel.unreadCount(for: "chan-ops"), 0)
-        // Other channels keep their unread.
-        XCTAssertEqual(viewModel.unreadCount(for: "chan-dev"), 2)
+        viewModel.inputText = "Half a sen"
+
+        viewModel.clearSelection()
+        XCTAssertNil(viewModel.selectedChannelId)
+        viewModel.selectChannel("chan-dev")
+        XCTAssertEqual(viewModel.inputText, "")
+
+        viewModel.selectChannel("chan-ops")
+        XCTAssertEqual(viewModel.inputText, "Half a sen")
     }
 
-    func testUnreadCountDefaultsToZeroForUnknownChannel() {
-        XCTAssertEqual(viewModel.unreadCount(for: "ghost"), 0)
+    // MARK: - Messages
+
+    func testLoadsTheMessagesAndOlderOnes() async {
+        let server = ChatServerStub()
+        server.messages = (1...60).map {
+            channelMessage(id: "m\($0)", channelId: "chan-ops", at: String(format: "2026-12-15T10:00:%02dZ", $0 - 1))
+        }
+        viewModel = ChannelViewModel(apiClient: server.client, live: live.connection)
+        viewModel.selectChannel("chan-ops")
+        XCTAssertFalse(viewModel.hasLoadedMessages)
+
+        await viewModel.loadMessages()
+        XCTAssertEqual(viewModel.messages.map(\.id), (11...60).map { "m\($0)" })
+        XCTAssertTrue(viewModel.hasLoadedMessages)
+        XCTAssertTrue(viewModel.hasMoreHistory)
+
+        await viewModel.loadMoreHistory()
+        XCTAssertEqual(viewModel.messages.map(\.id), (1...60).map { "m\($0)" })
+        XCTAssertFalse(viewModel.hasMoreHistory)
+    }
+
+    func testLoadsWhatCameInWhileTheConnectionWasDown() async {
+        let server = ChatServerStub()
+        viewModel = ChannelViewModel(apiClient: server.client, live: live.connection)
+        viewModel.selectChannel("chan-ops")
+        viewModel.channelAppeared()
+        await live.connect()
+        await waitUntil { self.viewModel.hasLoadedMessages }
+        live.lose()
+        server.messages = [channelMessage(id: "m1", channelId: "chan-ops")]
+
+        await live.connect()
+
+        await waitUntil { self.viewModel.messages.map(\.id) == ["m1"] }
+        viewModel.channelDisappeared()
+        XCTAssertEqual(live.clients.last?.connectionStateSubject.value, .disconnected)
+    }
+
+    func testWhatCantBePostedGoesBackToTheComposer() async {
+        viewModel.selectChannel("chan-ops")
+        viewModel.inputText = "Hello everyone"
+        MockURLProtocol.mockHandler = MockURLProtocol.mockError(
+            statusCode: 403, code: "FORBIDDEN", message: "user is not a member of this channel"
+        )
+
+        await viewModel.sendMessage()
+
+        XCTAssertEqual(viewModel.inputText, "Hello everyone")
+        XCTAssertEqual(viewModel.errorMessage, "user is not a member of this channel")
+        XCTAssertTrue(viewModel.messages.isEmpty)
+    }
+
+    func testWhatCantBePostedDoesntEndUpInAnotherChannel() async {
+        let gate = NSLock()
+        gate.lock()
+        viewModel.selectChannel("chan-ops")
+        viewModel.inputText = "Hello everyone"
+        MockURLProtocol.mockHandler = { request in
+            gate.withLock {}
+            return try MockURLProtocol.mockError(statusCode: 500, code: "FAILED", message: "No")(request)
+        }
+        let posting = Task { await viewModel.sendMessage() }
+        await waitUntil { self.viewModel.inputText.isEmpty }
+
+        viewModel.selectChannel("chan-dev")
+        gate.unlock()
+        await posting.value
+
+        XCTAssertEqual(viewModel.inputText, "")
+        viewModel.selectChannel("chan-ops")
+        XCTAssertEqual(viewModel.inputText, "Hello everyone")
     }
 
     // MARK: - Real-time applyIncoming
@@ -160,12 +226,11 @@ final class ChannelViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.messages.contains(where: { $0.id == "m1" }))
     }
 
-    func testApplyIncomingForOtherChannelBumpsUnreadNotTimeline_BleedRegression() {
+    func testApplyIncomingIgnoresOtherChannels_BleedRegression() {
         viewModel.selectChannel("chan-ops")
         // A post for a different room must not enter the open timeline.
         viewModel.applyIncoming(channelMessage(id: "m2", channelId: "chan-dev"))
         XCTAssertFalse(viewModel.messages.contains(where: { $0.id == "m2" }))
-        XCTAssertEqual(viewModel.unreadCount(for: "chan-dev"), 1)
     }
 
     func testApplyIncomingIgnoresMessageWithoutConversationId() {
@@ -241,6 +306,48 @@ final class ChannelViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.canSend)
     }
 
+    /// A channel that an agent has made only has that agent in it.
+    func testTheUserCanJoinToWrite() async {
+        viewModel.selectChannel("chan-ops")
+        XCTAssertFalse(viewModel.canJoin, "It isn't known yet")
+        MockURLProtocol.mockHandler = mockMembersList([
+            memberJSON(memberId: "raynor", kind: "agent", role: "owner"),
+        ], channelId: "chan-ops")
+        await viewModel.loadMembers()
+        XCTAssertTrue(viewModel.canJoin)
+
+        MockURLProtocol.mockHandler = mockJoin(resultingIn: [
+            memberJSON(memberId: "raynor", kind: "agent", role: "owner"),
+            memberJSON(memberId: "user", kind: "user", role: "member"),
+        ])
+        await viewModel.joinChannel("chan-ops")
+
+        XCTAssertFalse(viewModel.canJoin)
+        XCTAssertEqual(viewModel.members.map(\.memberId), ["raynor", "user"])
+        XCTAssertNil(viewModel.errorMessage)
+        viewModel.inputText = "Hello"
+        XCTAssertTrue(viewModel.canSend)
+    }
+
+    /// The number in the list is from when the list was loaded.
+    func testTheListCountsWhoHasJoinedSince() async {
+        MockURLProtocol.mockHandler = mockChannelsList([
+            channelJSON(id: "chan-ops", title: "ops", memberCount: 1),
+            channelJSON(id: "chan-dev", title: "dev", memberCount: 1),
+        ])
+        await viewModel.loadChannels()
+        viewModel.selectChannel("chan-ops")
+
+        MockURLProtocol.mockHandler = mockJoin(resultingIn: [
+            memberJSON(memberId: "user", kind: "user", role: "owner"),
+            memberJSON(memberId: "raynor", kind: "agent", role: "member"),
+        ])
+        await viewModel.addMember(agentId: "raynor")
+
+        XCTAssertEqual(viewModel.channels.map(\.memberCount), [2, 1])
+        XCTAssertEqual(viewModel.selectedChannel?.memberCount, 2)
+    }
+
     func testLoadMembersNoOpWhenNoChannelSelected() async {
         // No open channel → nothing to load, no network call, roster stays empty.
         await viewModel.loadMembers()
@@ -278,17 +385,10 @@ final class ChannelViewModelTests: XCTestCase {
 
     func testAddMemberJoinsAgentAndReloadsRoster() async {
         viewModel.selectChannel("chan-ops")
-        // Route both calls addMember makes: the join POST, then the members GET.
-        MockURLProtocol.mockHandler = { request in
-            let path = request.url?.path ?? ""
-            if request.httpMethod == "POST", path.hasSuffix("/join") {
-                return try self.mockActionAck()(request)
-            }
-            return try self.mockMembersList([
-                self.memberJSON(memberId: "user", kind: "user", role: "owner"),
-                self.memberJSON(memberId: "raynor", kind: "agent", role: "member"),
-            ], channelId: "chan-ops")(request)
-        }
+        MockURLProtocol.mockHandler = mockJoin(resultingIn: [
+            memberJSON(memberId: "user", kind: "user", role: "owner"),
+            memberJSON(memberId: "raynor", kind: "agent", role: "member"),
+        ])
 
         await viewModel.addMember(agentId: "raynor")
 
@@ -354,12 +454,23 @@ final class ChannelViewModelTests: XCTestCase {
         ])
     }
 
-    private func channelMessage(id: String, channelId: String) -> PersistentMessage {
-        let now = ISO8601DateFormatter().string(from: Date())
-        return PersistentMessage(
+    /// Answers the request to join, and the one for the members after it.
+    private func mockJoin(resultingIn members: [[String: Any]]) -> MockURLProtocol.MockHandler {
+        { request in
+            if request.httpMethod == "POST", request.url?.path.hasSuffix("/join") == true {
+                return try self.mockActionAck()(request)
+            }
+            return try self.mockMembersList(members, channelId: "chan-ops")(request)
+        }
+    }
+
+    private func channelMessage(
+        id: String, channelId: String, at time: String = "2026-12-15T10:00:00Z"
+    ) -> PersistentMessage {
+        PersistentMessage(
             id: id, agentId: "raynor", recipient: channelId, role: .agent,
             body: "hi", deliveryStatus: .delivered, conversationId: channelId,
-            createdAt: now, updatedAt: now
+            createdAt: time, updatedAt: time
         )
     }
 

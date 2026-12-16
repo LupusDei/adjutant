@@ -47,6 +47,7 @@ final class SessionChatViewModel: ObservableObject {
     // MARK: - Dependencies
 
     private let wsClient: WebSocketClient
+    private var isVisible = false
     private var cancellables = Set<AnyCancellable>()
     private let maxOutputLines = 5000
 
@@ -70,10 +71,12 @@ final class SessionChatViewModel: ObservableObject {
     // MARK: - Lifecycle
 
     func onAppear() {
+        isVisible = true
         connectToSession()
     }
 
     func onDisappear() {
+        isVisible = false
         retryTask?.cancel()
         disconnectFromSession()
     }
@@ -141,14 +144,14 @@ final class SessionChatViewModel: ObservableObject {
         // Session connected confirmation
         wsClient.sessionConnectedSubject
             .filter { [weak self] in $0.sessionId == self?.session.id }
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] event in
                 guard let self else { return }
                 self.isConnected = true
                 self.connectRetryCount = 0
                 self.retryTask?.cancel()
                 self.errorMessage = nil
-                // Append replay buffer
+                // After a reconnect, this has what is on screen already, too.
+                self.outputLines = []
                 for line in event.buffer {
                     self.appendOutput(line)
                 }
@@ -158,7 +161,6 @@ final class SessionChatViewModel: ObservableObject {
         // Session disconnected
         wsClient.sessionDisconnectedSubject
             .filter { [weak self] in $0 == self?.session.id }
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.isConnected = false
             }
@@ -167,7 +169,6 @@ final class SessionChatViewModel: ObservableObject {
         // Session raw output (terminal view)
         wsClient.sessionOutputSubject
             .filter { [weak self] in $0.sessionId == self?.session.id }
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] event in
                 self?.appendOutput(event.output)
             }
@@ -176,7 +177,6 @@ final class SessionChatViewModel: ObservableObject {
         // Session structured events (chat view)
         wsClient.sessionEventsSubject
             .filter { [weak self] in $0.sessionId == self?.session.id }
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] event in
                 self?.appendEvents(event.events)
             }
@@ -185,7 +185,6 @@ final class SessionChatViewModel: ObservableObject {
         // Session status changes
         wsClient.sessionStatusSubject
             .filter { [weak self] in $0.sessionId == self?.session.id }
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] event in
                 self?.sessionStatus = event.status
                 self?.isWaitingPermission = event.status == "waiting_permission"
@@ -194,14 +193,13 @@ final class SessionChatViewModel: ObservableObject {
 
         // WebSocket connection state
         wsClient.connectionStateSubject
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
                 guard let self else { return }
-                if state == .connected && !self.isConnected {
-                    // Reconnected — re-subscribe to session
-                    self.connectToSession()
-                } else if state == .disconnected {
+                if state != .connected {
                     self.isConnected = false
+                } else if self.isVisible {
+                    // The server forgets who wants the output when the connection breaks.
+                    self.connectToSession()
                 }
             }
             .store(in: &cancellables)
@@ -211,7 +209,6 @@ final class SessionChatViewModel: ObservableObject {
             .filter { [weak self] in
                 $0.type == "error" && $0.sessionId == self?.session.id
             }
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] msg in
                 guard let self else { return }
                 let errorMsg = msg.message ?? "Unknown session error"

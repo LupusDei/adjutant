@@ -36,7 +36,7 @@ struct TaskList: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .refreshable { await viewModel.load() }
+            .pullToRefresh { await viewModel.load() }
             .scrolls(to: viewModel.lastAddedId)
         }
         .confirmsDeletion(of: $taskToDelete) { task in

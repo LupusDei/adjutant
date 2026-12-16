@@ -20,24 +20,16 @@ final class SwarmOverviewViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var lastSuccessfulRefresh: Date?
 
-    /// Session ID after a successful agent spawn (for navigation)
-    @Published var spawnedSessionId: String?
-
-    /// Whether the callsign picker sheet is showing (long-press spawn flow)
-    @Published var showingCallsignPicker = false
-
-    /// Whether a broadcast status request is in flight
+    /// Whether the agents are being asked for news
     @Published var isBroadcasting = false
 
-    /// Brief confirmation text shown after a successful broadcast
+    /// Says for a moment how many agents have been asked
     @Published var broadcastResult: String?
 
     /// Recent timeline events for the overview
     @Published var timelineEvents: [TimelineEvent] = []
 
-    /// Open questions scoped to the current project (adj-181.20).
-    /// Empty when there are no open questions or when the fetch failed.
-    /// Non-empty causes the Open Questions banner to appear above Agents.
+    /// What the agents of all projects need from the user. The banner above the agents shows it.
     @Published private(set) var openQuestions: [AgentQuestion] = []
 
     /// Bridge warm-session state for the overview status line (adj-202.10.3): is a pre-warmed
@@ -137,7 +129,9 @@ final class SwarmOverviewViewModel: ObservableObject {
             async let overviewTask = apiClient.getGlobalOverview()
             async let timelineTask = apiClient.getTimelineEvents(limit: 20)
 
-            overview = try await overviewTask
+            let latest = try await overviewTask
+            overview = latest
+            AppState.shared.updateUnreadMailCount(latest.agents.reduce(0) { $0 + $1.unreadCount })
             errorMessage = nil
             lastSuccessfulRefresh = Date()
 
@@ -146,84 +140,29 @@ final class SwarmOverviewViewModel: ObservableObject {
                 timelineEvents = response.events
             }
         } catch {
-            errorMessage = userFriendlyMessage(for: error)
+            errorMessage = error.localizedDescription
         }
 
-        // Open questions fetch is best-effort — a failure must NOT break the overview.
-        // Scope to the current project UUID when available; fall back to unscoped (all
-        // open questions) when no project is selected.
-        await fetchOpenQuestions()
+        // A question that was there a moment ago is better than none.
+        if let latest = try? await apiClient.listQuestions() { openQuestions = latest }
     }
 
-    /// Fetch open questions for the current project.
-    ///
-    /// Always resilient: errors set `openQuestions = []` and do not propagate.
-    /// WS live updates (question:new/answered/dismissed) are a nice-to-have for v2;
-    /// v1 relies on fetch-on-appear + 30-second timer refresh.
-    private func fetchOpenQuestions() async {
-        let projectId = AppState.shared.selectedProject?.id
-        do {
-            openQuestions = try await apiClient.listQuestions(
-                status: .open,
-                projectId: projectId
-            )
-        } catch {
-            // Best-effort: keep whatever was there (or empty on first load)
-            openQuestions = []
-        }
-    }
+    // MARK: - Asking for news
 
-    /// Convert network errors to user-friendly messages.
-    private func userFriendlyMessage(for error: Error) -> String {
-        let nsError = error as NSError
-        if nsError.domain == NSURLErrorDomain {
-            switch nsError.code {
-            case NSURLErrorTimedOut:
-                return "Request timed out. The server may be busy."
-            case NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost:
-                return "Cannot reach the server. Check your connection."
-            case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost:
-                return "No internet connection."
-            default:
-                return "Network error. Pull down to retry."
-            }
-        }
-        return error.localizedDescription
-    }
-
-    // MARK: - Agent Spawning
-
-    /// Spawn a new agent.
-    /// - Parameter callsign: Optional callsign name; nil for random assignment.
-    func startAgent(callsign: String? = nil) async {
-        // Use the first active project path for spawning, if available
-        guard let projectPath = AppState.shared.selectedProject?.path
-                ?? overview?.projects.first?.path else {
-            errorMessage = "No projects available"
-            return
-        }
-
-        // Agent spawning removed — API no longer supports this
-        _ = projectPath
-        errorMessage = "Agent spawning is not available in this deployment mode"
-    }
-
-    // MARK: - Broadcast Status Request
-
-    /// Send "Send me an update" to all active agents.
+    /// Asks every connected agent what it is doing.
     func triggerUpdate() async {
         isBroadcasting = true
         defer { isBroadcasting = false }
 
         do {
             let response = try await apiClient.broadcastStatusRequest()
-            broadcastResult = "Pinged \(response.count) agent\(response.count == 1 ? "" : "s")"
+            broadcastResult = "Asked \(response.count) agent\(response.count == 1 ? "" : "s")"
             // Auto-dismiss after 2 seconds
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             broadcastResult = nil
             await refresh()
         } catch {
-            errorMessage = "Broadcast failed: \(error.localizedDescription)"
+            errorMessage = "The agents were not asked. \(error.localizedDescription)"
         }
     }
 

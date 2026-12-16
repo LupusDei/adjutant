@@ -86,7 +86,10 @@ struct ChannelMembersSheet: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(theme.dim)
                 .frame(width: 22)
-            CRTText(member.memberId.uppercased(), style: .body, glowIntensity: .subtle)
+            CRTText(
+                member.memberId == ChannelViewModel.userMemberId ? "YOU" : member.memberId.uppercased(),
+                style: .body, glowIntensity: .subtle
+            )
             Spacer()
             CRTText(member.role.uppercased(), style: .caption, glowIntensity: .none, color: theme.dim)
         }

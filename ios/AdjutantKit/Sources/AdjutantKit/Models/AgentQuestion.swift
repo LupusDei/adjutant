@@ -104,6 +104,20 @@ public struct AgentQuestion: Codable, Identifiable, Hashable, Sendable {
     /// ISO/SQLite timestamp of when the question was answered (nil while open/dismissed).
     public let answeredAt: String?
 
+    public var createdDate: Date? { ServerTime.date(from: createdAt) }
+
+    /// How long the agent has been waiting, short enough for a corner: "5M", "3H", "2D"
+    public func waitingTime(now: Date = Date()) -> String {
+        guard let createdDate else { return "?" }
+        let minutes = Int(now.timeIntervalSince(createdDate) / 60)
+        switch minutes {
+        case ..<1: return "<1M"
+        case ..<60: return "\(minutes)M"
+        case ..<1440: return "\(minutes / 60)H"
+        default: return "\(minutes / 1440)D"
+        }
+    }
+
     // MARK: - Init
 
     public init(

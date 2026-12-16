@@ -1,60 +1,43 @@
-import SwiftUI
 import AdjutantKit
+import SwiftUI
 
-/// The chat tab shell (adj-gw7ol redesign): the active surface fills the tab and
-/// each surface header hosts a compact ``ChatModeToggle`` for DM ↔ Channels.
-///
-/// The old full-width segmented band stacked a second header on top of every
-/// surface and read as clunky chrome. It is gone — the shell now renders only
-/// the active surface and hands each one the ``ChatModeController`` so the
-/// in-header toggle can drive the switch. Direct messages keep the existing
-/// ``ChatView``; channels show the list or, when one is open, its room view.
+/// The chat tab: the chats with single agents, or the channels. The switch is in each header.
 struct ChatShellView: View {
     @Environment(\.crtTheme) private var theme
+    @EnvironmentObject private var coordinator: AppCoordinator
 
-    let apiClient: APIClient
+    private let session: ChatSession
+    @ObservedObject private var modeController: ChatModeController
+    @ObservedObject private var channels: ChannelViewModel
 
-    @StateObject private var modeController = ChatModeController()
-    @StateObject private var channelViewModel: ChannelViewModel
-
-    init(apiClient: APIClient) {
-        self.apiClient = apiClient
-        _channelViewModel = StateObject(wrappedValue: ChannelViewModel(apiClient: apiClient))
+    init(session: ChatSession) {
+        self.session = session
+        modeController = session.modeController
+        channels = session.channels
     }
 
     var body: some View {
-        surface
-            .background(theme.background.screen)
-    }
-
-    // MARK: - Active surface
-
-    @ViewBuilder
-    private var surface: some View {
-        switch modeController.mode {
-        case .directMessages:
-            ChatView(apiClient: apiClient, modeController: modeController)
-        case .channels:
-            channelsSurface
-        }
-    }
-
-    @ViewBuilder
-    private var channelsSurface: some View {
-        if let channel = channelViewModel.selectedChannel {
-            ChannelView(
-                viewModel: channelViewModel,
-                channel: channel,
-                modeController: modeController,
-                onBack: {
-                    channelViewModel.clearSelection()
-                    modeController.selectedChannelId = nil
+        Group {
+            switch modeController.mode {
+            case .directMessages:
+                ChatView(viewModel: session.directChats, modeController: modeController)
+            case .channels:
+                if let channel = channels.selectedChannel {
+                    ChannelView(viewModel: channels, channel: channel, modeController: modeController)
+                } else {
+                    ChannelListView(viewModel: channels, modeController: modeController)
                 }
-            )
-        } else {
-            ChannelListView(viewModel: channelViewModel, modeController: modeController) { channel in
-                modeController.selectedChannelId = channel.id
             }
         }
+        .background(theme.background.screen)
+        .onAppear(perform: openRequestedChat)
+        .onChange(of: coordinator.pendingChatAgentId) { openRequestedChat() }
+    }
+
+    /// Opens the chat that a notification or another screen has asked for.
+    private func openRequestedChat() {
+        guard let agent = coordinator.pendingChatAgentId else { return }
+        coordinator.pendingChatAgentId = nil
+        session.openChat(with: agent)
     }
 }

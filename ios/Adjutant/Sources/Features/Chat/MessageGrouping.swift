@@ -1,9 +1,8 @@
 import Foundation
 import AdjutantKit
 
-/// Same-sender run grouping + auto-scroll policy for the DM timeline
-/// (adj-164.3.3). Parity with the web `messageGrouping.ts` + CommandChat
-/// `followOutput` so iOS and web render bubbles identically.
+/// Same-sender run grouping for chats and channels (adj-164.3.3), the same as in the web
+/// app's `messageGrouping.ts`.
 ///
 /// Consecutive messages from the same sender collapse into a visual "run":
 /// only the FIRST message in a run shows the sender callsign header, only the
@@ -20,6 +19,8 @@ enum MessageGrouping {
         let isFirstInGroup: Bool
         /// Last message in a same-sender run → render the timestamp / status.
         let isLastInGroup: Bool
+
+        static let alone = GroupFlags(isFirstInGroup: true, isLastInGroup: true)
     }
 
     /// The identity a run is keyed on. The user is always one sender; each
@@ -60,13 +61,5 @@ enum MessageGrouping {
         }
 
         return flags
-    }
-
-    /// Auto-scroll policy: pin to the newest message only when the user is
-    /// already at the bottom. When they've scrolled up to read history, return
-    /// false so the timeline does not jump out from under them. Mirrors the web
-    /// `followOutput(isAtBottom)` predicate.
-    static func shouldAutoScroll(isAtBottom: Bool) -> Bool {
-        isAtBottom
     }
 }

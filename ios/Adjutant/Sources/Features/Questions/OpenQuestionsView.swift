@@ -1,5 +1,4 @@
 import SwiftUI
-import Combine
 import AdjutantKit
 
 /// Pip-Boy themed triage screen for open agent questions (adj-181.5 / US4).
@@ -8,79 +7,34 @@ import AdjutantKit
 /// Each row shows: urgency badge, agent, category chip, body, expandable context,
 /// suggested-option quick-pick buttons, free-text answer box, and a dismiss action.
 ///
-/// Live WS updates (`question:new`, `question:answered`, `question:dismissed`) are
-/// handled by subscribing to a `WebSocketClient` created for this view. The WS
-/// payload carries the question data in the standard `WsServerMessage` envelope;
-/// for `question:new` the body is the JSON-encoded `AgentQuestion`, for
-/// `question:answered|dismissed` the `id` field identifies the question.
-///
 /// Deep-linked from the `question:new` APNS push via `adjutant://questions`
 /// (handled in `AppCoordinator`).
 struct OpenQuestionsView: View {
     @Environment(\.crtTheme) private var theme
-    // Owned as @StateObject so the loaded questions survive ANCESTOR re-renders.
-    // MainTabView.destinationView creates this VM inline, so an @ObservedObject would
-    // be replaced by a fresh empty VM whenever an ancestor re-rendered (e.g. when the
-    // WS bridge connected ~2-3s after open) — making the list vanish and stay gone
-    // until the screen was reopened. @StateObject keeps the first instance.
+    /// A `@StateObject`, so that the questions stay when the view above is drawn again.
     @StateObject private var viewModel: OpenQuestionsViewModel
 
-    /// Reuse the shared app WS client if provided; otherwise create one.
-    /// In production the view is created with `nil` and creates its own connection.
-    /// Tests that don't exercise live WS can pass any value.
-    private let wsClient: WebSocketClient?
-
-    // Cancellables for WS subscription (stored as a class so it can be mutated)
-    @StateObject private var wsBridge = QuestionsWSBridge()
-
-    init(viewModel: OpenQuestionsViewModel, wsClient: WebSocketClient? = nil) {
-        // StateObject(wrappedValue:) creates the VM once per view identity and
-        // discards the inline-passed instance on subsequent re-renders.
-        _viewModel = StateObject(wrappedValue: viewModel)
-        self.wsClient = wsClient
+    init(viewModel: @autoclosure @escaping () -> OpenQuestionsViewModel) {
+        _viewModel = StateObject(wrappedValue: viewModel())
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
             filterBar
             questionList
         }
         .background(theme.background.screen)
-        .task { await viewModel.loadQuestions() }
-        .onAppear {
-            wsBridge.connect(
-                baseURL: AppState.shared.apiBaseURL,
-                apiKey: AppState.shared.apiKey,
-                viewModel: viewModel
-            )
-        }
-        .onDisappear {
-            wsBridge.disconnect()
-        }
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                CRTText("OPEN QUESTIONS", style: .subheader, glowIntensity: .medium)
-                CRTText("\(viewModel.filteredQuestions.count) AWAITING RESPONSE",
-                        style: .caption, glowIntensity: .subtle, color: theme.dim)
-            }
-            Spacer()
-            if viewModel.isLoading {
-                ProgressView()
-                    .tint(theme.primary)
-                    .scaleEffect(0.8)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .enableSwipeBack()
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) { CRTBackButton() }
+            ToolbarItem(placement: .principal) {
+                CRTText("OPEN QUESTIONS", style: .subheader, glowIntensity: .subtle)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .overlay(alignment: .bottom) {
-            Divider().background(theme.primary.opacity(0.3))
-        }
+        .onAppear { viewModel.onAppear() }
+        .onDisappear { viewModel.onDisappear() }
     }
 
     // MARK: - Filter Bar
@@ -89,7 +43,7 @@ struct OpenQuestionsView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 // Urgency filter
-                ForEach(QuestionUrgency.allCases, id: \.self) { urgency in
+                ForEach(QuestionUrgency.allCases.reversed(), id: \.self) { urgency in
                     FilterChip(
                         label: urgency.rawValue.uppercased(),
                         isActive: viewModel.filterUrgency == urgency,
@@ -132,44 +86,55 @@ struct OpenQuestionsView: View {
 
     // MARK: - Question List
 
-    @ViewBuilder
     private var questionList: some View {
-        if viewModel.filteredQuestions.isEmpty {
-            emptyState
-        } else {
-            ScrollView {
-                LazyVStack(spacing: 1) {
-                    ForEach(viewModel.filteredQuestions) { question in
-                        QuestionRow(
-                            question: question,
-                            onAnswer: { body, option in
-                                Task<Void, Never> {
-                                    await viewModel.answer(
-                                        questionId: question.id,
-                                        answerBody: body,
-                                        chosenOption: option
-                                    )
-                                }
-                            },
-                            onDismiss: {
-                                Task<Void, Never> {
-                                    await viewModel.dismiss(questionId: question.id)
-                                }
-                            }
-                        )
-                    }
-                }
-                .padding(.vertical, 8)
-            }
+        ScrollViewReader { page in
+            questions(in: page)
         }
+    }
+
+    private func questions(in page: ScrollViewProxy) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 1) {
+                if !viewModel.hasLoaded, viewModel.isLoading {
+                    LoadingIndicator(size: .medium).padding(.top, 120)
+                }
+                if let error = viewModel.errorMessage {
+                    ErrorBanner(
+                        message: error,
+                        onRetry: viewModel.hasLoaded ? nil : { Task { await viewModel.loadQuestions() } },
+                        onDismiss: { viewModel.clearError() }
+                    )
+                    .padding(8)
+                }
+                ForEach(viewModel.filteredQuestions) { question in
+                    QuestionRow(
+                        question: question,
+                        page: page,
+                        onAnswer: { body, option in
+                            await viewModel.answer(questionId: question.id, answerBody: body, chosenOption: option)
+                        },
+                        onDismiss: { await viewModel.dismiss(questionId: question.id) }
+                    )
+                }
+                if viewModel.hasLoaded, viewModel.filteredQuestions.isEmpty {
+                    emptyState.padding(.top, 120)
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .pullToRefresh { await viewModel.loadQuestions() }
     }
 
     private var emptyState: some View {
         VStack(spacing: 16) {
-            Spacer()
-            CRTText("> NO OPEN QUESTIONS", style: .body, glowIntensity: .subtle, color: theme.dim)
-            CRTText("ALL AGENTS UNBLOCKED", style: .caption, glowIntensity: .none, color: theme.dim)
-            Spacer()
+            if viewModel.questions.isEmpty {
+                CRTText("> NO OPEN QUESTIONS", style: .body, glowIntensity: .subtle, color: theme.dim)
+                CRTText("ALL AGENTS UNBLOCKED", style: .caption, glowIntensity: .none, color: theme.dim)
+            } else {
+                CRTText("> NONE WITH THIS FILTER", style: .body, glowIntensity: .subtle, color: theme.dim)
+                CRTText("\(viewModel.questions.count) OPEN IN ALL", style: .caption, glowIntensity: .none, color: theme.dim)
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -193,21 +158,30 @@ struct OpenQuestionsView: View {
 private struct QuestionRow: View {
     @Environment(\.crtTheme) private var theme
     let question: AgentQuestion
-    var onAnswer: (String?, String?) -> Void
-    var onDismiss: () -> Void
+    let page: ScrollViewProxy
+    var onAnswer: (String?, String?) async -> Void
+    var onDismiss: () async -> Void
 
     @State private var isContextExpanded = false
+    /// Stays until the question is gone, so that nothing is lost when the answer can't be sent.
     @State private var answerText = ""
+    @State private var isSending = false
+    @State private var isAskingToDismiss = false
+    @FocusState private var isWriting: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             rowHeader
             bodyText
             contextBlock
             suggestedOptions
-            freeTextAnswer
-            actionRow
+            VStack(alignment: .leading, spacing: 10) {
+                freeTextAnswer
+                actionRow
+            }
+            .staysInSight(whileWriting: isWriting, in: page)
         }
+        .disabled(isSending)
         // Expand to fill the scroll view width so FlowLayout receives a finite
         // container width and chips never overflow horizontally (adj-181.24).
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -219,6 +193,14 @@ private struct QuestionRow: View {
         )
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
+    }
+
+    private func send(_ action: @escaping () async -> Void) {
+        isSending = true
+        Task {
+            await action()
+            isSending = false
+        }
     }
 
     // MARK: - Row Header
@@ -258,15 +240,16 @@ private struct QuestionRow: View {
             }
 
             // Age
-            CRTText(ageString, style: .caption, glowIntensity: .none, color: theme.dim)
+            CRTText(question.waitingTime(), style: .caption, glowIntensity: .none, color: theme.dim)
         }
     }
 
     // MARK: - Body
 
     private var bodyText: some View {
-        CRTText(question.body, style: .body, glowIntensity: .subtle)
-            .fixedSize(horizontal: false, vertical: true)
+        MarkdownTextView(question.body, fontSize: 16)
+            .foregroundColor(theme.primary)
+            .textSelection(.enabled)
     }
 
     // MARK: - Context (expandable)
@@ -285,14 +268,16 @@ private struct QuestionRow: View {
                         CRTText("CONTEXT",
                                 style: .caption, glowIntensity: .none, color: theme.dim)
                     }
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
                 if isContextExpanded {
-                    Text(context)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundColor(theme.primary.opacity(0.7))
-                        .fixedSize(horizontal: false, vertical: true)
+                    MarkdownTextView(context, fontSize: 13)
+                        .foregroundColor(theme.primary.opacity(0.8))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
                         .background(theme.background.screen)
                         .overlay(
@@ -311,19 +296,19 @@ private struct QuestionRow: View {
         if let options = question.suggestedOptions, !options.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 CRTText("QUICK PICK:", style: .caption, glowIntensity: .none, color: theme.dim)
-                FlowLayout(spacing: 6) {
+                FlowLayout(spacing: 8) {
                     ForEach(options, id: \.self) { option in
                         Button {
-                            onAnswer(nil, option)
+                            send { await onAnswer(nil, option) }
                         } label: {
                             Text(option)
-                                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                .font(.system(size: 14, weight: .medium, design: .monospaced))
                                 // Allow text to wrap to multiple lines when FlowLayout
                                 // constrains chip width to the container (adj-181.24).
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
                                 .background(theme.primary.opacity(0.15))
                                 .foregroundColor(theme.primary)
                                 .overlay(
@@ -341,13 +326,15 @@ private struct QuestionRow: View {
     // MARK: - Free-text Answer
 
     private var freeTextAnswer: some View {
-        HStack(spacing: 6) {
-            TextField("TYPE ANSWER...", text: $answerText)
-                .font(.system(size: 12, design: .monospaced))
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("TYPE ANSWER...", text: $answerText, axis: .vertical)
+                .lineLimit(1...8)
+                .focused($isWriting)
+                .font(.system(size: 14, design: .monospaced))
                 .foregroundColor(theme.primary)
                 .tint(theme.primary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
                 .background(theme.background.screen)
                 .overlay(
                     RoundedRectangle(cornerRadius: 2)
@@ -357,13 +344,12 @@ private struct QuestionRow: View {
             Button("SEND") {
                 let body = answerText.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !body.isEmpty else { return }
-                onAnswer(body, nil)
-                answerText = ""
+                send { await onAnswer(body, nil) }
             }
-            .font(.system(size: 12, weight: .bold, design: .monospaced))
+            .font(.system(size: 14, weight: .bold, design: .monospaced))
             .foregroundColor(theme.primary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
             .overlay(
                 RoundedRectangle(cornerRadius: 2)
                     .stroke(theme.primary, lineWidth: 1)
@@ -374,21 +360,23 @@ private struct QuestionRow: View {
 
     // MARK: - Action Row (dismiss)
 
+    /// On the other side than SEND, and with a question of its own: there is no way back.
     private var actionRow: some View {
-        HStack {
-            Spacer()
-            Button("DISMISS") {
-                onDismiss()
-            }
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
+        Button("DISMISS") { isAskingToDismiss = true }
+            .font(.system(size: 12, weight: .medium, design: .monospaced))
             .foregroundColor(theme.dim)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .overlay(
-                RoundedRectangle(cornerRadius: 2)
-                    .stroke(theme.dim.opacity(0.5), lineWidth: 1)
-            )
-        }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .confirmationDialog(
+                "Dismiss this question?",
+                isPresented: $isAskingToDismiss,
+                titleVisibility: .visible
+            ) {
+                Button("Dismiss", role: .destructive) { send(onDismiss) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("\(question.agentId) won't get an answer.")
+            }
     }
 
     // MARK: - Computed
@@ -400,19 +388,6 @@ private struct QuestionRow: View {
         case .normal:   return Color(red: 0, green: 0.67, blue: 0)  // --pipboy-green-dim
         case .low:      return Color(red: 0, green: 0.67, blue: 0).opacity(0.5)
         }
-    }
-
-    /// Human-readable age from `createdAt` SQLite timestamp string.
-    /// Falls back to "?" on parse failure — never crashes.
-    private var ageString: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        guard let date = formatter.date(from: question.createdAt) else { return "?" }
-        let interval = Date().timeIntervalSince(date)
-        if interval < 60 { return "<1M" }
-        if interval < 3600 { return "\(Int(interval / 60))M" }
-        if interval < 86400 { return "\(Int(interval / 3600))H" }
-        return "\(Int(interval / 86400))D"
     }
 }
 
@@ -429,9 +404,9 @@ private struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
                 .background(isActive ? color.opacity(0.2) : Color.clear)
                 .foregroundColor(isActive ? color : color.opacity(0.5))
                 .overlay(
@@ -514,74 +489,6 @@ private extension QuestionCategory {
         case .approval:       return "APPROVAL"
         case .actionRequired: return "ACTION"
         case .other:          return "OTHER"
-        }
-    }
-}
-
-// MARK: - QuestionsWSBridge
-
-/// Bridges the raw WebSocket to the `OpenQuestionsViewModel` for live updates.
-///
-/// Listens for `question:new`, `question:answered`, and `question:dismissed`
-/// events. The `question:new` payload encodes an `AgentQuestion` in the WS
-/// message body (JSON string); answered/dismissed carry the question id.
-///
-/// This class is an `ObservableObject` only so SwiftUI can hold it as a
-/// `@StateObject` — no published properties are needed; mutations go through
-/// the ViewModel.
-@MainActor
-private final class QuestionsWSBridge: ObservableObject {
-    private var wsClient: WebSocketClient?
-    private var cancellables = Set<AnyCancellable>()
-    private weak var viewModel: OpenQuestionsViewModel?
-
-    private static let decoder = JSONDecoder()
-
-    func connect(baseURL: URL, apiKey: String?, viewModel: OpenQuestionsViewModel) {
-        guard wsClient == nil else { return }
-        self.viewModel = viewModel
-
-        let client = WebSocketClient(baseURL: baseURL, apiKey: apiKey)
-        self.wsClient = client
-
-        client.messageSubject
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] msg in
-                self?.handleMessage(msg)
-            }
-            .store(in: &cancellables)
-
-        client.connect()
-    }
-
-    func disconnect() {
-        wsClient?.disconnect()
-        wsClient = nil
-        cancellables.removeAll()
-    }
-
-    private func handleMessage(_ msg: WsServerMessage) {
-        switch msg.type {
-        case "question:new":
-            // The `data` field carries the JSON-encoded AgentQuestion payload.
-            // Fall back to `body` for forward-compatibility.
-            let jsonString = msg.data ?? msg.body
-            guard let jsonString,
-                  let data = jsonString.data(using: .utf8),
-                  let question = try? Self.decoder.decode(AgentQuestion.self, from: data)
-            else { return }
-            viewModel?.handleQuestionNew(question)
-
-        case "question:answered":
-            guard let id = msg.id ?? msg.relatedId else { return }
-            viewModel?.handleQuestionAnswered(id: id)
-
-        case "question:dismissed":
-            guard let id = msg.id ?? msg.relatedId else { return }
-            viewModel?.handleQuestionDismissed(id: id)
-
-        default:
-            break
         }
     }
 }

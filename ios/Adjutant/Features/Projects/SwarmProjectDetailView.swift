@@ -36,7 +36,7 @@ struct SwarmProjectDetailView: View {
                 CRTText(viewModel.project.name.uppercased(), style: .subheader, glowIntensity: .medium)
             }
         }
-        .refreshable {
+        .pullToRefresh {
             await viewModel.refresh()
         }
         .onAppear {
@@ -90,7 +90,7 @@ struct SwarmProjectDetailView: View {
 
                     VStack(alignment: .leading, spacing: CRTTheme.Spacing.xxxs) {
                         CRTText(viewModel.project.name.uppercased(), style: .subheader, glowIntensity: .medium)
-                        CRTText(viewModel.abbreviatedPath, style: .caption, glowIntensity: .subtle, color: theme.dim)
+                        CRTText(viewModel.abbreviatedPath, style: .mono, glowIntensity: .subtle, color: theme.dim)
                             .lineLimit(1)
                     }
 
@@ -107,7 +107,7 @@ struct SwarmProjectDetailView: View {
                         Image(systemName: "arrow.triangle.branch")
                             .font(.system(size: 12))
                             .foregroundColor(theme.dim)
-                        CRTText(remote, style: .caption, glowIntensity: .subtle, color: theme.dim)
+                        CRTText(remote, style: .mono, glowIntensity: .subtle, color: theme.dim)
                             .lineLimit(1)
                     }
                 }

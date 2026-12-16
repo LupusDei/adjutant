@@ -22,9 +22,6 @@ final class AppState: ObservableObject {
     /// Whether voice features are available
     @Published private(set) var isVoiceAvailable = false
 
-    /// Whether voice/notifications are muted
-    @Published var isVoiceMuted = false
-
     /// Network connectivity status
     @Published private(set) var isNetworkAvailable = true
 
@@ -151,14 +148,8 @@ final class AppState: ObservableObject {
     }
 
     private func registerDependencies() {
-        let container = DependencyContainer.shared
-        container.registerLazySingleton((any TTSPlaybackServiceProtocol).self) { [weak self] in
-            guard let self = self else {
-                let config = APIClientConfiguration(baseURL: URL(string: "http://localhost:4201/api")!)
-                let apiClient = APIClient(configuration: config)
-                return TTSPlaybackService(apiClient: apiClient, baseURL: URL(string: "http://localhost:4201/api")!)
-            }
-            return TTSPlaybackService(apiClient: self.apiClient, baseURL: self.apiBaseURL)
+        DependencyContainer.shared.registerLazySingleton((any TTSPlaybackServiceProtocol).self) { [unowned self] in
+            TTSPlaybackService(apiClient: apiClient, baseURL: apiBaseURL)
         }
     }
 
@@ -180,6 +171,8 @@ final class AppState: ObservableObject {
     private func recreateAPIClient(baseURL: URL, apiKey: String?) {
         let config = APIClientConfiguration(baseURL: baseURL, apiKey: apiKey)
         apiClient = APIClient(configuration: config)
+        // The voice comes from the new server, too.
+        registerDependencies()
     }
 
     // MARK: - Services Ready Gate
@@ -191,7 +184,7 @@ final class AppState: ObservableObject {
 
     /// Waits until Phase B initialization AND persisted state loading have completed.
     /// Returns immediately if already ready. Push notification handlers should call
-    /// this before accessing state like `isVoiceMuted` or `isVoiceAvailable`.
+    /// this before accessing state like `isVoiceAvailable`.
     func waitForServicesReady() async {
         if isServicesReady { return }
         await withCheckedContinuation { continuation in
@@ -296,7 +289,6 @@ final class AppState: ObservableObject {
     /// Holds the result of reading all non-critical UserDefaults keys on a background thread.
     private struct PersistedPreferences: Sendable {
         let themeRaw: String?
-        let isVoiceMuted: Bool
         let communicationPriorityRaw: String?
     }
 
@@ -309,7 +301,6 @@ final class AppState: ObservableObject {
             let prefs = await Task.detached(priority: .userInitiated) {
                 PersistedPreferences(
                     themeRaw: UserDefaults.standard.string(forKey: "selectedTheme"),
-                    isVoiceMuted: UserDefaults.standard.bool(forKey: "isVoiceMuted"),
                     communicationPriorityRaw: UserDefaults.standard.string(forKey: "communicationPriority")
                 )
             }.value
@@ -320,8 +311,6 @@ final class AppState: ObservableObject {
             if let themeRaw = prefs.themeRaw {
                 self.currentTheme = Self.migrateThemeIdentifier(themeRaw)
             }
-
-            self.isVoiceMuted = prefs.isVoiceMuted
 
             if let priorityRaw = prefs.communicationPriorityRaw,
                let priority = CommunicationPriority(rawValue: priorityRaw) {
@@ -341,13 +330,6 @@ final class AppState: ObservableObject {
             .dropFirst()
             .sink { theme in
                 UserDefaults.standard.set(theme.rawValue, forKey: "selectedTheme")
-            }
-            .store(in: &cancellables)
-
-        $isVoiceMuted
-            .dropFirst()
-            .sink { isMuted in
-                UserDefaults.standard.set(isMuted, forKey: "isVoiceMuted")
             }
             .store(in: &cancellables)
 

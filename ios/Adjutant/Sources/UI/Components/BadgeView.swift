@@ -254,26 +254,25 @@ public struct StatusDot: View {
     }
 
     public var body: some View {
-        ZStack {
-            // Pulse ring
-            if pulse {
-                Circle()
-                    .fill(status.color.opacity(0.3))
-                    .frame(width: size * 2, height: size * 2)
-                    .scaleEffect(isPulsing ? 1.5 : 1.0)
-                    .opacity(isPulsing ? 0 : 0.5)
-                    .animation(
-                        .easeInOut(duration: 1.0).repeatForever(autoreverses: false),
-                        value: isPulsing
-                    )
+        Circle()
+            .fill(status.color)
+            .frame(width: size, height: size)
+            .crtGlow(color: status.color, radius: 3, intensity: 0.6)
+            // Behind the dot rather than around it, so that the dot takes the same space
+            // whether it pulses or not.
+            .background {
+                if pulse {
+                    Circle()
+                        .fill(status.color.opacity(0.3))
+                        .frame(width: size * 2, height: size * 2)
+                        .scaleEffect(isPulsing ? 1.5 : 1.0)
+                        .opacity(isPulsing ? 0 : 0.5)
+                        .animation(
+                            .easeInOut(duration: 1.0).repeatForever(autoreverses: false),
+                            value: isPulsing
+                        )
+                }
             }
-
-            // Main dot
-            Circle()
-                .fill(status.color)
-                .frame(width: size, height: size)
-                .crtGlow(color: status.color, radius: 3, intensity: 0.6)
-        }
         .onAppear {
             if pulse {
                 isPulsing = true

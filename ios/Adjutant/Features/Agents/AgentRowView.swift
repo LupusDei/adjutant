@@ -62,10 +62,10 @@ struct AgentRowView: View {
                     }
 
                     // Status label
-                    Text(statusDisplayText)
+                    Text(member.status.label)
                         .font(CRTTheme.Typography.font(size: 10, weight: .bold))
                         .tracking(0.5)
-                        .foregroundColor(statusColor)
+                        .foregroundColor(member.status.badge.color)
 
                     // Task description (separate line, more visible)
                     if let task = member.currentTask {
@@ -121,7 +121,7 @@ struct AgentRowView: View {
     // MARK: - Subviews
 
     private var statusIndicator: some View {
-        StatusDot(statusType, size: 10, pulse: shouldPulse)
+        StatusDot(member.status.badge, size: 10, pulse: shouldPulse)
     }
 
     // MARK: - Cost & Context
@@ -159,42 +159,13 @@ struct AgentRowView: View {
 
     // MARK: - Status Helpers
 
-    private var statusType: BadgeView.Style.StatusType {
-        switch member.status {
-        case .idle:
-            return .info
-        case .working:
-            return .success
-        case .blocked:
-            return .warning
-        case .stuck:
-            return .error
-        case .offline:
-            return .offline
-        }
-    }
-
-    private var statusDisplayText: String {
-        switch member.status {
-        case .idle: return "IDLE"
-        case .working: return "WORKING"
-        case .blocked: return "BLOCKED"
-        case .stuck: return "STUCK"
-        case .offline: return "OFFLINE"
-        }
-    }
-
-    private var statusColor: Color {
-        statusType.color
-    }
-
     private var shouldPulse: Bool {
         member.status == .working || member.status == .stuck
     }
 
     private var accessibilityDescription: String {
         var description = "\(member.name), \(member.type.rawValue)"
-        description += ", status: \(statusDisplayText.lowercased())"
+        description += ", status: \(member.status.rawValue)"
         if let currentTaskId {
             description += ", working on \(currentTaskId)"
         }

@@ -1,3 +1,4 @@
+import AdjutantKit
 import SwiftUI
 
 /// Horizontal strip of staged (not-yet-sent) image thumbnails with a remove

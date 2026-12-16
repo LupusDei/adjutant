@@ -49,14 +49,9 @@ extension APIClient {
     }
 
     /// Adds a task.
-    ///
-    /// Never retried: a request that timed out may have reached the server, and sending
-    /// it again would add the task twice.
     @discardableResult
     public func createTask(_ task: NewTask) async throws -> TaskItem {
-        let payload: TaskPayload = try await requestWithEnvelope(
-            .post, path: "/tasks", body: task, retryPolicy: RetryPolicy.none
-        )
+        let payload: TaskPayload = try await requestWithEnvelope(.post, path: "/tasks", body: task)
         return payload.task
     }
 

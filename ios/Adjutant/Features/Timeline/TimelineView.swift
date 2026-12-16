@@ -27,10 +27,8 @@ struct TimelineView: View {
 
     private var headerView: some View {
         HStack(spacing: CRTTheme.Spacing.sm) {
-            VStack(alignment: .leading, spacing: CRTTheme.Spacing.xxxs) {
-                CRTText("ACTIVITY TIMELINE", style: .header)
-                    .crtGlow(color: theme.primary, radius: 4, intensity: 0.4)
-            }
+            CRTText("TIMELINE", style: .header)
+                .crtGlow(color: theme.primary, radius: 4, intensity: 0.4)
 
             Spacer()
 
@@ -270,7 +268,7 @@ struct TimelineView: View {
                 }
             }
         }
-        .refreshable {
+        .pullToRefresh {
             await viewModel.refresh()
         }
     }

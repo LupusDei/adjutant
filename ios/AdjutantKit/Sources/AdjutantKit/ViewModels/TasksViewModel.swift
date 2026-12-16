@@ -139,7 +139,7 @@ public final class TasksViewModel: ObservableObject {
             pointOutAddedTask()
         } catch {
             guard thisLoad == latestLoad, !Task.isCancelled else { return }
-            loadError = "Tasks could not be loaded. \(TaskFormat.reason(for: error))"
+            loadError = "Tasks could not be loaded. \(error.localizedDescription)"
         }
         isLoading = false
     }
@@ -215,7 +215,7 @@ public final class TasksViewModel: ObservableObject {
             ))
             if draft == sent { draft = Draft(projectId: sent.projectId) }
         } catch {
-            draftError = "The task was not added. \(TaskFormat.reason(for: error))"
+            draftError = "The task was not added. \(error.localizedDescription)"
             return
         }
         justAddedId = added.id
@@ -233,7 +233,7 @@ public final class TasksViewModel: ObservableObject {
         do {
             try await apiClient().updateTask(id: id, changes)
         } catch {
-            changeError = "\(id) was not changed. \(TaskFormat.reason(for: error))"
+            changeError = "\(id) was not changed. \(error.localizedDescription)"
             if let original, let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index] = original }
         }
         await load()
@@ -245,7 +245,7 @@ public final class TasksViewModel: ObservableObject {
             try await apiClient().deleteTask(id: id)
             tasks.removeAll { $0.id == id }
         } catch {
-            changeError = "\(id) was not deleted. \(TaskFormat.reason(for: error))"
+            changeError = "\(id) was not deleted. \(error.localizedDescription)"
         }
         await load()
     }

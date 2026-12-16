@@ -25,7 +25,7 @@ public final class ProposalSharingViewModel: ObservableObject {
     public var isPublished: Bool { proposal.isPublished }
 
     /// The link for other people, or nil while there is nothing to share.
-    public var shareURL: URL? { proposal.shareURL }
+    public var shareURL: URL? { apiClient.shareURL(of: proposal) }
 
     /// Publishes the proposal; on success flips `isPublished` and exposes `shareURL`.
     public func publish() async {

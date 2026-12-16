@@ -11,6 +11,8 @@ struct MainTabView: View {
     /// A tab's view is thrown away when you leave it. Kept here, the task list and a
     /// half-typed task are still there when you come back.
     @State private var tasksViewModel = TasksViewModel(apiClient: { AppState.shared.apiClient })
+    @State private var chatSession = ChatSession()
+    @StateObject private var keyboard = KeyboardObserver()
     /// The app-root Bridge host (adj-207.1.2). The LIVE button opens the Bridge
     /// through it, so the avatar surface is mounted above the tab bar and
     /// survives navigation — replacing the old full-screen `fullScreenCover`.
@@ -25,32 +27,30 @@ struct MainTabView: View {
             TabContent(
                 selectedTab: coordinator.selectedTab,
                 coordinator: coordinator,
-                tasksViewModel: tasksViewModel
+                tasksViewModel: tasksViewModel,
+                chatSession: chatSession
             )
             .environmentObject(coordinator)
 
             // Custom tab bar — Projects moved into Settings; central LIVE button added (adj-202).
-            CRTTabBar(
-                selectedTab: $coordinator.selectedTab,
-                unreadCount: appState.unreadMailCount,
-                visibleTabs: AppTab.allCases.filter { $0 != .projects },
-                // The LIVE tab is the single way in and out of the Bridge
-                // (adj-207.2.12): open cold, reveal when hidden, or minimize when
-                // shown. `isBridgeLive` drives the live indicator (glows even while
-                // the Bridge is minimized-to-hidden in the background).
-                onLive: { bridgeHost?.toggleFromLiveTab() },
-                isLive: bridgeHost?.isBridgeLive ?? false
-            )
+            // Above the keyboard it would only take room from what you are writing.
+            if !keyboard.isVisible {
+                CRTTabBar(
+                    selectedTab: $coordinator.selectedTab,
+                    unreadCount: appState.unreadMailCount,
+                    visibleTabs: AppTab.allCases.filter { $0 != .projects },
+                    // The LIVE tab is the single way in and out of the Bridge
+                    // (adj-207.2.12): open cold, reveal when hidden, or minimize when
+                    // shown. `isBridgeLive` drives the live indicator (glows even while
+                    // the Bridge is minimized-to-hidden in the background).
+                    onLive: { bridgeHost?.toggleFromLiveTab() },
+                    isLive: bridgeHost?.isBridgeLive ?? false
+                )
+            }
         }
         .background(theme.background.screen)
         .environmentObject(coordinator)
-        .onChange(of: coordinator.selectedTab) { _, _ in
-            // Dismiss keyboard on any tab navigation
-            UIApplication.shared.sendAction(
-                #selector(UIResponder.resignFirstResponder),
-                to: nil, from: nil, for: nil
-            )
-        }
+        .onChange(of: coordinator.selectedTab) { hideKeyboard() }
         .onChange(of: appState.apiBaseURL) { forgetOldServer() }
         .onChange(of: appState.apiKey) { forgetOldServer() }
         .task {
@@ -66,6 +66,7 @@ struct MainTabView: View {
     private func forgetOldServer() {
         coordinator.closePages(exceptIn: .settings)
         tasksViewModel = TasksViewModel(apiClient: { AppState.shared.apiClient })
+        chatSession = ChatSession()
         DataSyncService.shared.forgetCrew()
         ResponseCache.shared.clear()
     }
@@ -81,6 +82,7 @@ private struct TabContent: View {
     let selectedTab: AppTab
     @ObservedObject var coordinator: AppCoordinator
     let tasksViewModel: TasksViewModel
+    let chatSession: ChatSession
     @ObservedObject private var appState = AppState.shared
 
     /// Tracks which tabs have been visited so their NavigationStack is preserved.
@@ -129,7 +131,7 @@ private struct TabContent: View {
         case .overview:
             SwarmOverviewView()
         case .chat:
-            ChatShellView(apiClient: AppState.shared.apiClient)
+            ChatShellView(session: chatSession)
         case .crew:
             AgentListView(apiClient: AppState.shared.apiClient) { member in
                 coordinator.navigateReplacingPath(to: .agentDetail(member: member))
@@ -209,18 +211,6 @@ struct CRTTabBar: View {
         .padding(.top, CRTTheme.Spacing.xs)
         .padding(.bottom, CRTTheme.Spacing.sm)
         .background(tabBarBackground)
-        .gesture(
-            DragGesture(minimumDistance: 20, coordinateSpace: .local)
-                .onEnded { value in
-                    // Swipe down on tab bar dismisses keyboard
-                    if value.translation.height > 20 {
-                        UIApplication.shared.sendAction(
-                            #selector(UIResponder.resignFirstResponder),
-                            to: nil, from: nil, for: nil
-                        )
-                    }
-                }
-        )
     }
 
     private func tabItem(_ tab: AppTab) -> some View {

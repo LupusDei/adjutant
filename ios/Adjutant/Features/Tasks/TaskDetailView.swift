@@ -42,7 +42,7 @@ struct TaskDetailView: View {
             .padding(CRTTheme.Spacing.md)
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await viewModel.load() }
+        .pullToRefresh { await viewModel.load() }
         .scrolls(to: viewModel.lastAddedId)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // A subtask has no subtasks of its own.
@@ -208,7 +208,7 @@ struct TaskDetailView: View {
                 try await viewModel.addSubtask(title)
                 subtaskTitle = ""
             } catch {
-                subtaskError = "The subtask was not added. \(TaskFormat.reason(for: error))"
+                subtaskError = "The subtask was not added. \(error.localizedDescription)"
             }
             isAddingSubtask = false
         }
@@ -347,7 +347,7 @@ private struct TaskEditor: View {
                 try await onSave(title, description)
                 dismiss()
             } catch {
-                self.error = "The changes were not saved. \(TaskFormat.reason(for: error))"
+                self.error = "The changes were not saved. \(error.localizedDescription)"
                 isSaving = false
             }
         }

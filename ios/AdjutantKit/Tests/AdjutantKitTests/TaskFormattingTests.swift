@@ -42,14 +42,6 @@ final class TaskFormattingTests: XCTestCase {
         XCTAssertEqual(question(subtasks: 3), "Delete T-7 and its 3 subtasks?")
     }
 
-    /// The server's own words are the useful part; "Server error:" in front of them is not.
-    func testReasonForAServerErrorIsTheServersMessage() {
-        let error = APIClientError.serverError(ApiError(code: "VALIDATION_ERROR", message: "title is too long"))
-
-        XCTAssertEqual(TaskFormat.reason(for: error), "title is too long")
-        XCTAssertEqual(TaskFormat.reason(for: APIClientError.timeout), "Request timed out")
-    }
-
     // MARK: - Where a task came from
 
     func testHistorySaysWhoAddedItAndWhen() {

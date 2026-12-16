@@ -37,6 +37,8 @@ extension APIClient {
             return .needsKey
         } catch APIClientError.serverError(let error) {
             return .refused(reason: error.message)
+        } catch APIClientError.cannotConnect(let reason) {
+            return .noAnswer(reason: reason)
         } catch APIClientError.networkError(let reason) {
             return .noAnswer(reason: reason)
         } catch APIClientError.timeout {

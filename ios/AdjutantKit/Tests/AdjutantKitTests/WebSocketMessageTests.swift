@@ -1,18 +1,7 @@
 import XCTest
-import Combine
 @testable import AdjutantKit
 
-final class WebSocketClientTests: XCTestCase {
-    private var cancellables: Set<AnyCancellable>!
-
-    override func setUp() {
-        cancellables = Set<AnyCancellable>()
-    }
-
-    override func tearDown() {
-        cancellables = nil
-    }
-
+final class WebSocketMessageTests: XCTestCase {
     // MARK: - WsClientMessage Session Fields
 
     func testClientMessageSessionConnect() throws {
@@ -81,8 +70,17 @@ final class WebSocketClientTests: XCTestCase {
         XCTAssertEqual(dict["approved"] as? Bool, false)
     }
 
+    func testChannelSubscriptions() throws {
+        for type in ["subscribe", "unsubscribe"] {
+            let data = try JSONEncoder().encode(WsClientMessage(type: type, conversationId: "chan-ops"))
+            let dict = try JSONSerialization.jsonObject(with: data) as? [String: String]
+
+            XCTAssertEqual(dict, ["type": type, "conversationId": "chan-ops"])
+        }
+    }
+
     func testClientMessageOmitsNilSessionFields() throws {
-        let msg = WsClientMessage(type: "message", to: "agent-1", body: "hello")
+        let msg = WsClientMessage(type: "auth_response", apiKey: "key")
         let data = try JSONEncoder().encode(msg)
         let dict = try JSONSerialization.jsonObject(with: data) as! [String: Any]
 
@@ -165,105 +163,44 @@ final class WebSocketClientTests: XCTestCase {
         XCTAssertNil(msg.name)
     }
 
-    // MARK: - Session Event Types
+    // MARK: - Chat messages
 
-    func testSessionOutputEvent() {
-        let event = SessionOutputEvent(sessionId: "sess-1", output: "test output")
-        XCTAssertEqual(event.sessionId, "sess-1")
-        XCTAssertEqual(event.output, "test output")
-
-        let event2 = SessionOutputEvent(sessionId: "sess-1", output: "test output")
-        XCTAssertEqual(event, event2)
+    private func chatMessage(_ json: String) throws -> PersistentMessage? {
+        PersistentMessage(live: try JSONDecoder().decode(WsServerMessage.self, from: Data(json.utf8)))
     }
 
-    func testSessionConnectedEvent() {
-        let event = SessionConnectedEvent(sessionId: "sess-1", buffer: ["a", "b"])
-        XCTAssertEqual(event.sessionId, "sess-1")
-        XCTAssertEqual(event.buffer, ["a", "b"])
+    func testAMessageOfTheUsersWithAPicture() throws {
+        let message = try XCTUnwrap(chatMessage("""
+        {"type":"chat_message","id":"m1","from":"user","to":"raynor","body":"Look","seq":12,
+         "timestamp":"2026-12-15 18:00:00","conversationId":"dm_3bdb35a91aa350baaa2013dc",
+         "attachments":[{"id":"p1","messageId":"m1","kind":"image","filename":"door.png",
+                         "mimeType":"image/png","sizeBytes":3,"createdAt":"2026-12-15 18:00:00"}]}
+        """))
+
+        XCTAssertEqual(message.id, "m1")
+        XCTAssertTrue(message.isFromUser)
+        XCTAssertEqual(message.recipient, "raynor")
+        XCTAssertEqual(message.body, "Look")
+        XCTAssertEqual(message.date, ServerTime.date(from: "2026-12-15 18:00:00"))
+        XCTAssertEqual(message.imageAttachments.map(\.filename), ["door.png"])
+        XCTAssertTrue(message.isDirect(with: "raynor"))
     }
 
-    func testSessionStatusEvent() {
-        let event = SessionStatusEvent(sessionId: "sess-1", status: "idle", name: "alpha")
-        XCTAssertEqual(event.sessionId, "sess-1")
-        XCTAssertEqual(event.status, "idle")
-        XCTAssertEqual(event.name, "alpha")
+    /// The server leaves out which conversation an announcement belongs to.
+    func testAnAnnouncement() throws {
+        let message = try XCTUnwrap(chatMessage("""
+        {"type":"chat_message","id":"m2","from":"nova","to":"user","body":"[COMPLETION] Door: painted",
+         "timestamp":"2026-12-15 18:00:00","metadata":{"announcementType":"completion"}}
+        """))
 
-        let event2 = SessionStatusEvent(sessionId: "sess-1", status: "working")
-        XCTAssertNil(event2.name)
+        XCTAssertFalse(message.isFromUser)
+        XCTAssertTrue(message.isDirect(with: "nova"))
     }
 
-    // MARK: - WebSocketClient Session Publishers
-
-    func testSessionOutputPublisher() {
-        let client = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
-        var received: [SessionOutputEvent] = []
-
-        client.sessionOutputSubject
-            .sink { received.append($0) }
-            .store(in: &cancellables)
-
-        // Simulate receiving a session_output message
-        client.sessionOutputSubject.send(SessionOutputEvent(
-            sessionId: "sess-1",
-            output: "Hello"
-        ))
-
-        XCTAssertEqual(received.count, 1)
-        XCTAssertEqual(received[0].sessionId, "sess-1")
-        XCTAssertEqual(received[0].output, "Hello")
-    }
-
-    func testSessionConnectedPublisher() {
-        let client = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
-        var received: [SessionConnectedEvent] = []
-
-        client.sessionConnectedSubject
-            .sink { received.append($0) }
-            .store(in: &cancellables)
-
-        client.sessionConnectedSubject.send(SessionConnectedEvent(
-            sessionId: "sess-1",
-            buffer: ["line1", "line2"]
-        ))
-
-        XCTAssertEqual(received.count, 1)
-        XCTAssertEqual(received[0].buffer, ["line1", "line2"])
-    }
-
-    func testSessionDisconnectedPublisher() {
-        let client = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
-        var received: [String] = []
-
-        client.sessionDisconnectedSubject
-            .sink { received.append($0) }
-            .store(in: &cancellables)
-
-        client.sessionDisconnectedSubject.send("sess-1")
-
-        XCTAssertEqual(received, ["sess-1"])
-    }
-
-    func testSessionStatusPublisher() {
-        let client = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
-        var received: [SessionStatusEvent] = []
-
-        client.sessionStatusSubject
-            .sink { received.append($0) }
-            .store(in: &cancellables)
-
-        client.sessionStatusSubject.send(SessionStatusEvent(
-            sessionId: "sess-1",
-            status: "working"
-        ))
-
-        XCTAssertEqual(received.count, 1)
-        XCTAssertEqual(received[0].status, "working")
-    }
-
-    // MARK: - Connection State
-
-    func testInitialConnectionState() {
-        let client = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
-        XCTAssertEqual(client.connectionStateSubject.value, .disconnected)
+    func testOtherEventsAreNotChatMessages() throws {
+        XCTAssertNil(try chatMessage(#"{"type":"typing","from":"raynor","state":"thinking"}"#))
+        XCTAssertNil(try chatMessage("""
+        {"type":"question:new","questionId":"q1","agentId":"raynor","body":"Red or blue?","urgency":"high"}
+        """))
     }
 }

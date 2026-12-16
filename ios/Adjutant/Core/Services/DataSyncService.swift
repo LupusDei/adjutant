@@ -14,6 +14,10 @@ public final class DataSyncService: ObservableObject {
     public static let shared = DataSyncService()
 
     @Published public private(set) var crew: [CrewMember] = []
+    /// Whether the server has said which agents there are.
+    @Published public private(set) var hasLoadedCrew = false
+    /// Why the agents couldn't be loaded the last time.
+    @Published public private(set) var crewError: String?
 
     /// Fires when tasks may have changed on the server.
     public let tasksChanged = PassthroughSubject<Void, Never>()
@@ -145,6 +149,8 @@ public final class DataSyncService: ObservableObject {
     /// does not count, and the new server is asked instead.
     public func forgetCrew() {
         crew = []
+        hasLoadedCrew = false
+        crewError = nil
         serverChanges += 1
         crewChangedMeanwhile = isFetchingCrew
     }
@@ -155,10 +161,14 @@ public final class DataSyncService: ObservableObject {
         do {
             latest = try await loadAgents()
         } catch {
-            print("[DataSyncService] Crew fetch failed: \(error.localizedDescription)")
+            let isCancelled = error is CancellationError || error as? APIClientError == .cancelled
+            if serverChanges == changesBefore, !isCancelled { crewError = error.localizedDescription }
             return
         }
-        guard serverChanges == changesBefore, latest != crew else { return }
+        guard serverChanges == changesBefore else { return }
+        hasLoadedCrew = true
+        if crewError != nil { crewError = nil }
+        guard latest != crew else { return }
         crew = latest
         widgetsAreStale.send()
         adjustCommunicationPriority()

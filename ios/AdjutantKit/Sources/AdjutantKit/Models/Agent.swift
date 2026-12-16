@@ -30,6 +30,11 @@ public struct CrewMember: Codable, Identifiable, Equatable, Hashable {
     public let contextPercent: Double?
     /// Linked persona ID (nil if agent has no persona)
     public let personaId: String?
+    /// Whether the agent runs in a terminal on the server's computer. The others are only connected,
+    /// and Adjutant can't end them.
+    public let injectable: Bool?
+
+    public var canBeTerminated: Bool { injectable == true }
 
     public init(
         id: String,
@@ -45,7 +50,8 @@ public struct CrewMember: Codable, Identifiable, Equatable, Hashable {
         sessionId: String? = nil,
         cost: Double? = nil,
         contextPercent: Double? = nil,
-        personaId: String? = nil
+        personaId: String? = nil,
+        injectable: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -61,11 +67,12 @@ public struct CrewMember: Codable, Identifiable, Equatable, Hashable {
         self.cost = cost
         self.contextPercent = contextPercent
         self.personaId = personaId
+        self.injectable = injectable
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, type, status, project, currentTask, unreadMail
-        case firstSubject, firstFrom, branch, sessionId, cost, contextPercent, personaId
+        case firstSubject, firstFrom, branch, sessionId, cost, contextPercent, personaId, injectable
     }
 }
 

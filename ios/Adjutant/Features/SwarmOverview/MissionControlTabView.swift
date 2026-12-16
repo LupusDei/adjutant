@@ -24,7 +24,7 @@ struct MissionControlTabView: View {
                     map(height: max(geo.size.height, 480))
                         .frame(width: geo.size.width)
                 }
-                .refreshable {
+                .pullToRefresh {
                     await viewModel.refresh()
                     await viewModel.loadAllProjects()
                 }

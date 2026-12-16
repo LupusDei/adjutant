@@ -126,7 +126,6 @@ final class AppCoordinator: Coordinator, ObservableObject {
         navigateReplacingPath(to: .taskDetail(id: id))
     }
 
-    @Published var activeViewingAgentId: String?
     @Published var pendingChatAgentId: String?
 
     private func handleChatNotificationTap(agentId: String) {
@@ -169,14 +168,14 @@ final class AppCoordinator: Coordinator, ObservableObject {
     }
 
     func navigateReplacingPath(to route: AppRoute) {
-        dismissKeyboard()
+        hideKeyboard()
         var newPath = NavigationPath()
         newPath.append(route)
         setPath(newPath, for: selectedTab)
     }
 
     private func appendToCurrentPath(_ route: AppRoute) {
-        dismissKeyboard()
+        hideKeyboard()
         switch selectedTab {
         case .overview: overviewPath.append(route)
         case .chat: chatPath.append(route)
@@ -190,19 +189,19 @@ final class AppCoordinator: Coordinator, ObservableObject {
     }
 
     func selectTab(_ tab: AppTab) {
-        dismissKeyboard()
+        hideKeyboard()
         selectedTab = tab
     }
 
     func pop() {
-        dismissKeyboard()
+        hideKeyboard()
         if !path.isEmpty {
             path.removeLast()
         }
     }
 
     func popToRoot() {
-        dismissKeyboard()
+        hideKeyboard()
         setPath(NavigationPath(), for: selectedTab)
     }
 
@@ -211,10 +210,6 @@ final class AppCoordinator: Coordinator, ObservableObject {
         for tab in AppTab.allCases where tab != kept {
             setPath(NavigationPath(), for: tab)
         }
-    }
-
-    private func dismissKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     // MARK: - Sheet Presentation

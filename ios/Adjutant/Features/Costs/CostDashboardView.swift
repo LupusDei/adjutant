@@ -43,7 +43,7 @@ struct CostDashboardView: View {
             .padding(.vertical, CRTTheme.Spacing.md)
         }
         .background(theme.background.screen)
-        .refreshable {
+        .pullToRefresh {
             await viewModel.refresh()
         }
         .onAppear {

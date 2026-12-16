@@ -1,3 +1,4 @@
+import AdjutantKit
 import SwiftUI
 import PhotosUI
 
@@ -9,34 +10,29 @@ struct ChatInputView: View {
 
     @Binding var text: String
     let recipientName: String
-    let isRecordingVoice: Bool
     let canSend: Bool
     let onSend: () -> Void
-    let onVoiceToggle: () -> Void
 
-    /// Staged image attachments (adj-203). Optional so existing previews /
-    /// call sites without attachment support keep compiling.
-    @ObservedObject var attachments: ComposerAttachments = ComposerAttachments()
-
-    @State private var photoItem: PhotosPickerItem?
-    @State private var attachmentError: String?
+    /// Nil where no pictures can be sent.
+    var attachments: ComposerAttachments?
+    var isRecordingVoice = false
+    /// Nil where there is no voice input.
+    var onVoiceToggle: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
-            // Staged image thumbnails (only shown when non-empty).
-            AttachmentPreviewStrip(attachments: attachments)
+            if let attachments {
+                AttachmentPreviewStrip(attachments: attachments)
+            }
 
             HStack(spacing: CRTTheme.Spacing.xs) {
-                // Attach image (PhotosPicker) + paste
-                attachButton
-
-                // Voice input button
-                voiceButton
-
-                // Text input
+                if let attachments {
+                    PictureButtons(attachments: attachments)
+                }
+                if let onVoiceToggle {
+                    voiceButton(action: onVoiceToggle)
+                }
                 textInput
-
-                // Send button
                 sendButton
             }
         }
@@ -52,93 +48,12 @@ struct ChatInputView: View {
                     alignment: .top
                 )
         )
-        .onChange(of: photoItem) { _, newItem in
-            guard let newItem else { return }
-            Task { await stage(from: newItem) }
-        }
-        .alert(
-            "Couldn't attach image",
-            isPresented: Binding(
-                get: { attachmentError != nil },
-                set: { if !$0 { attachmentError = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) { attachmentError = nil }
-        } message: {
-            Text(attachmentError ?? "")
-        }
-    }
-
-    // MARK: - Attachment intake
-
-    private var attachButton: some View {
-        HStack(spacing: CRTTheme.Spacing.xxs) {
-            PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
-                Image(systemName: "photo.on.rectangle")
-                    .font(.system(size: 20))
-                    .foregroundColor(attachments.canAddMore ? theme.primary : theme.dim.opacity(0.4))
-                    .frame(width: 36, height: 44)
-            }
-            .disabled(!attachments.canAddMore)
-            .accessibilityLabel("Attach image")
-
-            Button(action: pasteImage) {
-                Image(systemName: "doc.on.clipboard")
-                    .font(.system(size: 18))
-                    .foregroundColor(attachments.canAddMore ? theme.primary : theme.dim.opacity(0.4))
-                    .frame(width: 30, height: 44)
-            }
-            .buttonStyle(.plain)
-            .disabled(!attachments.canAddMore)
-            .accessibilityLabel("Paste image")
-        }
-    }
-
-    /// Load a picked photo's bytes, normalize the format (HEIC → JPEG), and stage it.
-    private func stage(from item: PhotosPickerItem) async {
-        defer { photoItem = nil }
-        guard let data = try? await item.loadTransferable(type: Data.self) else {
-            attachmentError = "Couldn't load the selected image."
-            return
-        }
-        // Convert off the main actor — HEIC decode + JPEG encode can be heavy.
-        let normalized = await Task.detached {
-            ImageConverter.normalizedImageData(from: data)
-        }.value
-        stage(normalized)
-    }
-
-    /// Paste an image from the system clipboard, if present.
-    private func pasteImage() {
-        guard let image = UIPasteboard.general.image, let data = image.pngData() else {
-            attachmentError = "No image found on the clipboard."
-            return
-        }
-        stage(ImageConverter.normalizedImageData(from: data))
-    }
-
-    /// Stage a normalized (allowlist-safe) image, or surface clear feedback.
-    private func stage(_ normalized: (data: Data, mimeType: String)?) {
-        guard let normalized else {
-            attachmentError = "That file isn't a supported image and couldn't be converted."
-            return
-        }
-        let added = attachments.add(
-            PendingAttachment(
-                data: normalized.data,
-                filename: ImageMimeSniffer.filename(for: normalized.mimeType),
-                mimeType: normalized.mimeType
-            )
-        )
-        if !added {
-            attachmentError = "You can attach up to \(ComposerAttachments.maxCount) images."
-        }
     }
 
     // MARK: - Subviews
 
-    private var voiceButton: some View {
-        Button(action: onVoiceToggle) {
+    private func voiceButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Image(systemName: isRecordingVoice ? "mic.fill" : "mic")
                 .font(.system(size: 20))
                 .foregroundColor(isRecordingVoice ? CRTTheme.State.error : theme.primary)
@@ -225,6 +140,96 @@ struct ChatInputView: View {
     }
 }
 
+// MARK: - Pictures
+
+/// Adds pictures to a message, from the photo library or the clipboard.
+private struct PictureButtons: View {
+    @Environment(\.crtTheme) private var theme
+    @ObservedObject var attachments: ComposerAttachments
+
+    @State private var photoItem: PhotosPickerItem?
+    @State private var attachmentError: String?
+
+    var body: some View {
+        HStack(spacing: CRTTheme.Spacing.xxs) {
+            PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.system(size: 20))
+                    .foregroundColor(attachments.canAddMore ? theme.primary : theme.dim.opacity(0.4))
+                    .frame(width: 36, height: 44)
+            }
+            .disabled(!attachments.canAddMore)
+            .accessibilityLabel("Attach image")
+
+            Button(action: pasteImage) {
+                Image(systemName: "doc.on.clipboard")
+                    .font(.system(size: 18))
+                    .foregroundColor(attachments.canAddMore ? theme.primary : theme.dim.opacity(0.4))
+                    .frame(width: 30, height: 44)
+            }
+            .buttonStyle(.plain)
+            .disabled(!attachments.canAddMore)
+            .accessibilityLabel("Paste image")
+        }
+        .onChange(of: photoItem) { _, newItem in
+            guard let newItem else { return }
+            Task { await stage(from: newItem) }
+        }
+        .alert(
+            "Couldn't attach image",
+            isPresented: Binding(
+                get: { attachmentError != nil },
+                set: { if !$0 { attachmentError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { attachmentError = nil }
+        } message: {
+            Text(attachmentError ?? "")
+        }
+    }
+
+    /// Load a picked photo's bytes, normalize the format (HEIC → JPEG), and stage it.
+    private func stage(from item: PhotosPickerItem) async {
+        defer { photoItem = nil }
+        guard let data = try? await item.loadTransferable(type: Data.self) else {
+            attachmentError = "Couldn't load the selected image."
+            return
+        }
+        // Convert off the main actor — HEIC decode + JPEG encode can be heavy.
+        let normalized = await Task.detached {
+            ImageConverter.normalizedImageData(from: data)
+        }.value
+        stage(normalized)
+    }
+
+    /// Paste an image from the system clipboard, if present.
+    private func pasteImage() {
+        guard let image = UIPasteboard.general.image, let data = image.pngData() else {
+            attachmentError = "No image found on the clipboard."
+            return
+        }
+        stage(ImageConverter.normalizedImageData(from: data))
+    }
+
+    /// Stage a normalized (allowlist-safe) image, or surface clear feedback.
+    private func stage(_ normalized: (data: Data, mimeType: String)?) {
+        guard let normalized else {
+            attachmentError = "That file isn't a supported image and couldn't be converted."
+            return
+        }
+        let added = attachments.add(
+            PendingAttachment(
+                data: normalized.data,
+                filename: ImageMimeSniffer.filename(for: normalized.mimeType),
+                mimeType: normalized.mimeType
+            )
+        )
+        if !added {
+            attachmentError = "You can attach up to \(ComposerAttachments.maxCount) images."
+        }
+    }
+}
+
 // MARK: - Preview
 
 #Preview("ChatInputView") {
@@ -237,35 +242,12 @@ struct ChatInputView: View {
                 Spacer()
                 ChatInputView(
                     text: $text,
-                    recipientName: "SYSTEM",
-                    isRecordingVoice: isRecording,
+                    recipientName: "RAYNOR",
                     canSend: !text.isEmpty,
                     onSend: { text = "" },
-                    onVoiceToggle: { isRecording.toggle() }
-                )
-            }
-            .background(CRTTheme.ColorTheme.pipboy.background.screen)
-        }
-    }
-
-    return PreviewWrapper()
-}
-
-#Preview("ChatInputView with Text") {
-    struct PreviewWrapper: View {
-        @State private var text = "Hello, I have a question"
-        @State private var isRecording = false
-
-        var body: some View {
-            VStack {
-                Spacer()
-                ChatInputView(
-                    text: $text,
-                    recipientName: "STUKOV",
+                    attachments: ComposerAttachments(),
                     isRecordingVoice: isRecording,
-                    canSend: !text.isEmpty,
-                    onSend: { },
-                    onVoiceToggle: { }
+                    onVoiceToggle: { isRecording.toggle() }
                 )
             }
             .background(CRTTheme.ColorTheme.pipboy.background.screen)

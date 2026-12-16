@@ -182,6 +182,108 @@ final class APIClientConversationsTests: XCTestCase {
         XCTAssertEqual(qi.first(where: { $0.name == "limit" })?.value, "25")
     }
 
+    // MARK: - getDirectMessages
+
+    private func emptyPage(for request: URLRequest) throws -> (HTTPURLResponse, Data) {
+        try MockURLProtocol.mockResponse(json: [
+            "success": true,
+            "data": ["items": [], "total": 0, "hasMore": false],
+            "timestamp": "2026-05-29T12:00:00.000Z"
+        ])(request)
+    }
+
+    func testGetDirectMessagesAsksForTheChatWithThatAgent() async throws {
+        var requested: [URL] = []
+        MockURLProtocol.mockHandler = { request in
+            requested.append(request.url!)
+            return try self.emptyPage(for: request)
+        }
+
+        _ = try await client.getDirectMessages(with: "raynor")
+
+        XCTAssertEqual(
+            requested.map(\.absoluteString),
+            ["http://test.local/api/conversations/dm_3bdb35a91aa350baaa2013dc/messages?limit=50"]
+        )
+    }
+
+    func testGetDirectMessagesBeforeTheOldestOne() async throws {
+        let oldest = PersistentMessage(
+            id: "m7", agentId: "raynor", role: .agent, body: "Morning.",
+            createdAt: "2026-12-15 08:00:00", updatedAt: "2026-12-15 09:00:00"
+        )
+        var query: [URLQueryItem] = []
+        MockURLProtocol.mockHandler = { request in
+            query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            return try self.emptyPage(for: request)
+        }
+
+        _ = try await client.getDirectMessages(with: "raynor", before: oldest, limit: 20)
+
+        XCTAssertEqual(
+            query,
+            [
+                URLQueryItem(name: "before", value: "2026-12-15 08:00:00"),
+                URLQueryItem(name: "beforeId", value: "m7"),
+                URLQueryItem(name: "limit", value: "20")
+            ]
+        )
+    }
+
+    /// The server only knows a chat once somebody has opened it.
+    func testGetDirectMessagesOpensAChatThatIsNew() async throws {
+        var requested: [String] = []
+        MockURLProtocol.mockHandler = { request in
+            let path = request.url!.path
+            requested.append(path)
+            if path == "/api/conversations/dm/raynor" {
+                return try MockURLProtocol.mockResponse(json: [
+                    "success": true,
+                    "data": ["conversation": [
+                        "id": "dm_3bdb35a91aa350baaa2013dc", "kind": "dm", "title": NSNull(), "archived": false,
+                        "createdAt": "2026-12-15 08:00:00", "updatedAt": "2026-12-15 08:00:00"
+                    ]],
+                    "timestamp": "2026-12-15T08:00:00.000Z"
+                ])(request)
+            }
+            guard requested.contains("/api/conversations/dm/raynor") else {
+                return try MockURLProtocol.mockError(
+                    statusCode: 404, code: "NOT_FOUND",
+                    message: "Conversation 'dm_3bdb35a91aa350baaa2013dc' not found"
+                )(request)
+            }
+            return try self.emptyPage(for: request)
+        }
+
+        let page = try await client.getDirectMessages(with: "raynor")
+
+        XCTAssertEqual(page.items, [])
+        XCTAssertEqual(requested, [
+            "/api/conversations/dm_3bdb35a91aa350baaa2013dc/messages",
+            "/api/conversations/dm/raynor",
+            "/api/conversations/dm_3bdb35a91aa350baaa2013dc/messages"
+        ])
+    }
+
+    func testGetDirectMessagesPassesOnOtherErrors() async {
+        var requests = 0
+        MockURLProtocol.mockHandler = { request in
+            requests += 1
+            return try MockURLProtocol.mockError(statusCode: 500, code: "INTERNAL_ERROR", message: "boom")(request)
+        }
+
+        do {
+            _ = try await client.getDirectMessages(with: "raynor")
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual(
+                error as? APIClientError,
+                .serverError(ApiError(code: "INTERNAL_ERROR", message: "boom"))
+            )
+        }
+        XCTAssertEqual(requests, 1)
+    }
+
     func testGetConversationMessagesPercentEncodesConversationId() async throws {
         var capturedURL: URL?
         MockURLProtocol.mockHandler = { request in

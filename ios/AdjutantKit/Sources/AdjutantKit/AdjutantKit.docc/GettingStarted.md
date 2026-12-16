@@ -75,10 +75,9 @@ do {
         print("\(agent.name): \(agent.status)")
     }
 
-    // Get mail inbox
-    let messages = try await client.getMail()
-    let unread = messages.filter { !$0.read }
-    print("Unread messages: \(unread.count)")
+    // Get the newest messages of the chat with an agent
+    let chat = try await client.getDirectMessages(with: "raynor")
+    print("\(chat.items.count) messages")
 
 } catch let error as APIClientError {
     print("API Error: \(error.localizedDescription)")
@@ -88,12 +87,7 @@ do {
 ### Sending Messages
 
 ```swift
-try await client.sendMail(
-    to: "adjutant/agent-abc",
-    subject: "Alert",
-    body: "Detected unusual activity.",
-    priority: .high
-)
+try await client.sendChatMessage(agentId: "raynor", body: "How far are you?")
 ```
 
 ### Working with Tasks

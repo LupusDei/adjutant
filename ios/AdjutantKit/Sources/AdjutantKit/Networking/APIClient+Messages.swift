@@ -106,28 +106,23 @@ extension APIClient {
         try await requestWithEnvelope(.post, path: "/messages/broadcast")
     }
 
-    /// Search messages by text query.
+    /// Finds messages that contain the words of `query`, the newest first.
     ///
-    /// Maps to `GET /api/messages/search?q=&agentId=`
-    ///
-    /// - Parameters:
-    ///   - query: The search query string.
-    ///   - agentId: Optional agent ID to scope the search.
-    /// - Returns: A ``MessagesListResponse`` with matching messages.
-    public func searchMessages(
-        query: String,
-        agentId: String? = nil
-    ) async throws -> MessagesListResponse {
-        var queryItems: [URLQueryItem] = [
-            URLQueryItem(name: "q", value: query)
-        ]
-        if let agentId {
-            queryItems.append(URLQueryItem(name: "agentId", value: agentId))
+    /// - Parameter conversationId: Look only in this conversation.
+    public func searchMessages(query: String, conversationId: String? = nil) async throws -> [PersistentMessage] {
+        var queryItems = [URLQueryItem(name: "q", value: query)]
+        if let conversationId {
+            queryItems.append(URLQueryItem(name: "conversationId", value: conversationId))
         }
-        return try await requestWithEnvelope(
+        let found: SearchPayload = try await requestWithEnvelope(
             .get,
             path: "/messages/search",
             queryItems: queryItems
         )
+        return found.items
     }
+}
+
+private struct SearchPayload: Decodable {
+    let items: [PersistentMessage]
 }

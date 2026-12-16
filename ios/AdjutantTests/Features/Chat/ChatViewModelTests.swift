@@ -1,893 +1,472 @@
-import XCTest
-import Combine
 import AdjutantKit
+import XCTest
 @testable import AdjutantUI
 
+/// The direct chats with the agents.
 @MainActor
 final class ChatViewModelTests: XCTestCase {
-    private var viewModel: ChatViewModel!
-    private var mockAPIClient: APIClient!
-    private var cancellables: Set<AnyCancellable>!
+    private let server = ChatServerStub()
+    private let live = LiveConnectionStub()
+    private lazy var chat = ChatViewModel.sample(server: server, live: live)
 
-    override func setUp() async throws {
-        cancellables = Set<AnyCancellable>()
-        mockAPIClient = createMockAPIClient()
-        viewModel = ChatViewModel(apiClient: mockAPIClient)
+    private var ids: [String] { chat.messages.map(\.id) }
+
+    /// Opens the screen, with a live connection.
+    private func openChat(with agent: String) async {
+        await chat.setRecipient(agent)?.value
+        chat.onAppear()
+        await live.connect()
+        await waitUntil { self.chat.hasLoaded && self.chat.hasLoadedRecipients }
     }
 
-    override func tearDown() async throws {
-        viewModel = nil
-        mockAPIClient = nil
-        cancellables = nil
-        MockURLProtocol.mockHandler = nil
-    }
+    // MARK: - Choosing a chat
 
-    // MARK: - Initial State Tests
-
-    func testInitialState() {
-        XCTAssertTrue(viewModel.messages.isEmpty)
-        XCTAssertEqual(viewModel.inputText, "")
-        XCTAssertEqual(viewModel.selectedRecipient, "")
-        XCTAssertTrue(viewModel.availableRecipients.isEmpty)
-        XCTAssertFalse(viewModel.isTyping)
-        XCTAssertFalse(viewModel.isRecordingVoice)
-        XCTAssertTrue(viewModel.hasMoreHistory)
-        XCTAssertFalse(viewModel.isLoadingHistory)
-        XCTAssertEqual(viewModel.connectionState, .disconnected)
-        XCTAssertNil(viewModel.streamingText)
-    }
-
-    // MARK: - Connection State Tests
-
-    func testInitialConnectionState() {
-        XCTAssertEqual(viewModel.communicationMethod, .http)
-        XCTAssertEqual(viewModel.connectionState, .connecting)
-        XCTAssertFalse(viewModel.isStreamActive)
-        XCTAssertNil(viewModel.lastPollTime)
-    }
-
-    func testRefreshUpdatesConnectionStateToConnected() async {
-        let testMessages = [
-            createTestMessage(id: "test-1", agentId: "agent-1", role: .agent)
-        ]
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: testMessages)
-
-        await viewModel.refresh()
-
-        XCTAssertEqual(viewModel.connectionState, .connected)
-        XCTAssertNotNil(viewModel.lastPollTime)
-    }
-
-    func testServerURLReturnsHost() {
-        let url = viewModel.serverURL
-        XCTAssertFalse(url.isEmpty)
-    }
-
-    // MARK: - Message Loading Tests
-
-    func testRefreshLoadsMessagesFromGetMessages() async {
-        let testMessages = [
-            createTestMessage(id: "test-1", agentId: "agent-1", role: .agent),
-            createTestMessage(id: "test-2", agentId: "user", role: .user, recipient: "agent-1")
+    func testShowsTheMessagesWithTheChosenAgent() async {
+        server.messages = [
+            .sample("m1", from: "raynor", at: "2026-12-15T10:00:00Z"),
+            .sample("m2", from: "nova", at: "2026-12-15T10:01:00Z"),
+            .sample("m3", from: "user", to: "raynor", at: "2026-12-15T10:02:00Z"),
         ]
 
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: testMessages)
+        await chat.setRecipient("raynor")?.value
 
-        await viewModel.refresh()
-
-        XCTAssertEqual(viewModel.messages.count, 2)
-        XCTAssertFalse(viewModel.isLoading)
-        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertEqual(ids, ["m1", "m3"])
+        XCTAssertTrue(chat.hasLoaded)
+        XCTAssertFalse(chat.hasMoreHistory)
+        XCTAssertEqual(chat.recipientDisplayName, "RAYNOR")
     }
 
-    func testRefreshCallsGetMessagesWithAgentId() async {
-        var capturedURL: URL?
+    func testAnAnswerForTheChatBeforeIsIgnored() async {
+        server.messages = [.sample("m1", from: "raynor"), .sample("m2", from: "nova")]
+        server.gate.lock()
+        let first = chat.setRecipient("raynor")
+        await waitUntil { self.server.requests.count == 1 }
 
-        MockURLProtocol.mockHandler = { request in
-            capturedURL = request.url
-            return self.mockMessagesResponse(messages: [])(request)
+        let second = chat.setRecipient("nova")
+        server.gate.unlock()
+        await first?.value
+        await second?.value
+
+        XCTAssertEqual(ids, ["m2"])
+    }
+
+    func testOpensTheFirstAgentAtTheVeryFirstVisit() async {
+        server.agents = [.sample("nova"), .sample("raynor")]
+        server.messages = [.sample("m1", from: "nova")]
+
+        chat.onAppear()
+
+        await waitUntil { self.ids == ["m1"] }
+        XCTAssertEqual(chat.selectedRecipient, "nova")
+    }
+
+    func testOpensTheChatFromLastTime() async {
+        server.agents = [.sample("nova"), .sample("raynor")]
+        server.messages = [.sample("m1", from: "raynor")]
+        chat = .sample(server: server, live: live, recipient: "raynor")
+
+        chat.onAppear()
+
+        await waitUntil { self.ids == ["m1"] && self.chat.hasLoadedRecipients }
+        XCTAssertEqual(chat.selectedRecipient, "raynor")
+    }
+
+    func testOnlyLeavesTheChatFromLastTimeIfNobodyHasWrittenInItAndTheAgentIsGone() async {
+        server.agents = [.sample("nova")]
+        chat = .sample(server: server, live: live, recipient: "raynor")
+        chat.onAppear()
+        await waitUntil { self.chat.selectedRecipient == "nova" }
+
+        server.messages = [.sample("m1", from: "raynor")]
+        chat = .sample(server: server, live: live, recipient: "raynor")
+        chat.onAppear()
+        await waitUntil { self.chat.hasLoadedRecipients && self.ids == ["m1"] }
+        XCTAssertEqual(chat.selectedRecipient, "raynor")
+        XCTAssertNil(chat.recipient)
+    }
+
+    func testStaysInAChosenChatWithAnAgentThatIsGone() async {
+        server.agents = [.sample("nova")]
+
+        await openChat(with: "raynor")
+
+        XCTAssertEqual(chat.selectedRecipient, "raynor")
+    }
+
+    func testKeepsWhatTheUserIsWritingInEachChat() {
+        chat.setRecipient("raynor")
+        chat.inputText = "Print the"
+        chat.attachments.add(.sample)
+
+        chat.setRecipient("nova")
+        XCTAssertEqual(chat.inputText, "")
+        XCTAssertTrue(chat.attachments.isEmpty)
+        chat.inputText = "Hello"
+
+        chat.setRecipient("raynor")
+        XCTAssertEqual(chat.inputText, "Print the")
+        XCTAssertEqual(chat.attachments.count, 1)
+    }
+
+    // MARK: - Reading
+
+    func testShowsTheMessagesFromLastTimeWhileTheyLoad() async {
+        let cache = ResponseCache()
+        chat = .sample(server: server, live: live, cache: cache)
+        cache.updateChatMessages(
+            [
+                .sample("m1", from: "raynor"),
+                // Older versions of the app kept these, too.
+                .sample("m2", from: "nova"),
+                .sample("local-1", from: "user", to: "raynor"),
+            ],
+            forAgent: "raynor"
+        )
+        server.messages = [.sample("m1", from: "raynor"), .sample("m3", from: "raynor", at: "2026-12-15T11:00:00Z")]
+
+        let loading = chat.setRecipient("raynor")
+        XCTAssertEqual(ids, ["m1"])
+        XCTAssertFalse(chat.hasLoaded)
+
+        await loading?.value
+        XCTAssertEqual(ids, ["m1", "m3"])
+        XCTAssertEqual(cache.chatMessages(forAgent: "raynor").map(\.id), ["m1", "m3"])
+    }
+
+    func testLoadsOlderMessages() async {
+        server.messages = (1...120).map {
+            .sample("m\($0)", from: "raynor", at: String(format: "2026-12-15T10:%02d:%02dZ", $0 / 60, $0 % 60))
         }
+        await chat.setRecipient("raynor")?.value
+        XCTAssertEqual(ids, (71...120).map { "m\($0)" })
+        XCTAssertTrue(chat.hasMoreHistory)
 
-        await viewModel.refresh()
+        await chat.loadMoreHistory()
+        XCTAssertEqual(ids, (21...120).map { "m\($0)" })
 
-        // Should call /api/messages?agentId=agent-1
-        let components = URLComponents(url: capturedURL!, resolvingAgainstBaseURL: false)!
-        let agentParam = components.queryItems?.first(where: { $0.name == "agentId" })
-        XCTAssertEqual(agentParam?.value, "agent-1")
+        await chat.loadMoreHistory()
+        XCTAssertEqual(ids, (1...120).map { "m\($0)" })
+        XCTAssertFalse(chat.hasMoreHistory)
+
+        await chat.refresh()
+        XCTAssertEqual(ids.count, 120)
     }
 
-    func testMessagesSortedOldestFirst() async {
-        let now = Date()
-        let testMessages = [
-            createTestMessage(id: "test-new", agentId: "agent-1", role: .agent, date: now),
-            createTestMessage(id: "test-old", agentId: "agent-1", role: .agent, date: now.addingTimeInterval(-3600))
-        ]
+    func testAddsWhatComesInLive() async {
+        server.messages = [.sample("m1", from: "raynor")]
+        await openChat(with: "raynor")
 
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: testMessages)
+        let message = PersistentMessage.sample("m2", from: "raynor", at: "2026-12-15T10:05:00Z")
+        live.receive(message)
+        live.receive(message)
 
-        await viewModel.refresh()
-
-        XCTAssertEqual(viewModel.messages.first?.id, "test-old")
-        XCTAssertEqual(viewModel.messages.last?.id, "test-new")
+        XCTAssertEqual(ids, ["m1", "m2"])
     }
 
-    func testHasMoreHistoryReflectsServerResponse() async {
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: [], hasMore: true)
+    func testWhatOtherAgentsWriteStaysOutOfTheChat() async {
+        await openChat(with: "raynor")
 
-        await viewModel.refresh()
+        live.receive(.sample("m1", from: "nova"))
+        live.receive(.sample("m2", from: "nova", to: "raynor"))
+        live.receive(PersistentMessage(
+            id: "m3", agentId: "raynor", recipient: "user", role: .agent, body: "To all",
+            conversationId: "a-channel", createdAt: "2026-12-15T10:00:00Z", updatedAt: "2026-12-15T10:00:00Z"
+        ))
 
-        XCTAssertTrue(viewModel.hasMoreHistory)
+        XCTAssertEqual(ids, [])
     }
 
-    func testHasMoreHistoryFalseWhenServerSaysNoMore() async {
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: [], hasMore: false)
+    func testLoadsWhatCameInWhileTheConnectionWasDown() async {
+        server.messages = [.sample("m1", from: "raynor")]
+        await openChat(with: "raynor")
+        live.lose()
+        await waitUntil { self.server.requests.filter { $0.hasPrefix("GET /conversations") }.count >= 4 }
 
-        await viewModel.refresh()
+        server.messages.append(.sample("m2", from: "raynor", at: "2026-12-15T10:05:00Z"))
+        await live.connect()
 
-        XCTAssertFalse(viewModel.hasMoreHistory)
+        await waitUntil { self.ids == ["m1", "m2"] }
     }
 
-    // MARK: - Agent Scoping Tests
+    // MARK: - Unread messages
 
-    func testSetRecipientClearsMessagesAndRefreshes() async {
-        // Load initial messages
-        let initialMessages = [
-            createTestMessage(id: "test-1", agentId: "agent-1", role: .agent)
-        ]
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: initialMessages)
-        await viewModel.refresh()
-        XCTAssertEqual(viewModel.messages.count, 1)
+    func testCountsUnreadMessagesOfTheAgentsInTheList() async {
+        server.agents = [.sample("raynor"), .sample("nova")]
+        server.unread = ["nova": 3, "gone": 5]
 
-        // Switch recipient
-        let newMessages = [
-            createTestMessage(id: "test-2", agentId: "coder", role: .agent)
-        ]
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: newMessages)
-        await viewModel.setRecipient("coder")
+        await openChat(with: "raynor")
 
-        XCTAssertEqual(viewModel.selectedRecipient, "coder")
-        XCTAssertEqual(viewModel.messages.count, 1)
-        XCTAssertEqual(viewModel.messages.first?.agentId, "coder")
+        await waitUntil { self.chat.unreadCounts["nova"] == 3 }
+        await waitUntil { AppState.shared.unreadMailCount == 3 }
     }
 
-    func testSetRecipientSameRecipientDoesNothing() async {
-        var refreshCount = 0
-        MockURLProtocol.mockHandler = { request in
-            refreshCount += 1
-            return self.mockMessagesResponse(messages: [])(request)
-        }
+    func testAMessageFromAnotherAgentIsUnread() async {
+        server.agents = [.sample("raynor"), .sample("nova")]
+        await openChat(with: "raynor")
+        XCTAssertNil(chat.unreadCounts["nova"])
 
-        await viewModel.setRecipient("") // Same as default
-        XCTAssertEqual(refreshCount, 0)
+        server.unread = ["nova": 1]
+        live.receive(.sample("m1", from: "nova"))
+
+        await waitUntil { self.chat.unreadCounts["nova"] == 1 }
     }
 
-    // MARK: - Send Message Tests
+    func testWhatTheUserSeesIsRead() async {
+        server.agents = [.sample("raynor")]
+        server.unread = ["raynor": 1]
+        server.messages = [.sample("m1", from: "raynor", status: .delivered)]
 
-    func testSendMessageClearsInputImmediately() async {
-        viewModel.inputText = "Hello Agent"
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: [])
+        await openChat(with: "raynor")
 
-        let task = Task {
-            await viewModel.sendMessage()
-        }
-
-        try? await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertEqual(viewModel.inputText, "")
-
-        await task.value
+        await waitUntil { self.server.unread.isEmpty }
+        XCTAssertEqual(server.parameters(of: "PATCH /messages/read-all"), [["agentId": "raynor"]])
+        await waitUntil { self.chat.unreadCounts.isEmpty }
     }
 
-    func testSendMessageCreatesOptimisticPersistentMessage() async {
-        viewModel.inputText = "Test message"
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: [])
+    func testNothingIsReadWhileTheChatIsNotOnScreen() async {
+        server.messages = [.sample("m1", from: "raynor", status: .delivered)]
 
-        await viewModel.sendMessage()
+        await chat.setRecipient("raynor")?.value
+        try? await Task.sleep(nanoseconds: 700_000_000)
 
-        // Should have an optimistic local message
-        let localMessages = viewModel.messages.filter { $0.id.hasPrefix("local-") }
-        XCTAssertEqual(localMessages.count, 1)
-        XCTAssertEqual(localMessages.first?.body, "Test message")
-        XCTAssertEqual(localMessages.first?.role, .user)
-        XCTAssertEqual(localMessages.first?.deliveryStatus, .pending)
+        XCTAssertFalse(server.requests.contains("PATCH /messages/read-all"))
     }
 
-    func testSendMessageWithEmptyInputDoesNothing() async {
-        viewModel.inputText = "   "
-        await viewModel.sendMessage()
-        XCTAssertTrue(viewModel.messages.isEmpty)
+    // MARK: - Writing
+
+    func testSendsAMessage() async {
+        await chat.setRecipient("raynor")?.value
+        XCTAssertFalse(chat.canSend)
+        chat.inputText = "  Print the receipt \n"
+        XCTAssertTrue(chat.canSend)
+
+        await chat.sendMessage()
+
+        XCTAssertEqual(server.sent, [.init(to: "raynor", body: "Print the receipt", attachmentIds: nil)])
+        XCTAssertEqual(chat.inputText, "")
+        XCTAssertEqual(ids, ["sent-1"])
+        XCTAssertEqual(chat.messages[0].deliveryStatus, .delivered)
     }
 
-    func testCanSendIsFalseWhenInputEmpty() {
-        viewModel.inputText = ""
-        XCTAssertFalse(viewModel.canSend)
+    func testShowsAMessageBeforeItHasArrived() async {
+        await chat.setRecipient("raynor")?.value
+        server.gate.lock()
+        chat.inputText = "Print the receipt"
+        let sending = Task { await chat.sendMessage() }
 
-        viewModel.inputText = "   "
-        XCTAssertFalse(viewModel.canSend)
+        await waitUntil { self.chat.messages.first?.deliveryStatus == .sending }
+        XCTAssertEqual(chat.messages.map(\.body), ["Print the receipt"])
+        XCTAssertEqual(chat.inputText, "")
+
+        server.gate.unlock()
+        await sending.value
+        XCTAssertEqual(ids, ["sent-1"])
     }
 
-    func testCanSendIsTrueWhenInputHasText() {
-        viewModel.inputText = "Hello"
-        XCTAssertTrue(viewModel.canSend)
-    }
+    /// The server sends it to all clients before it answers the one that has sent it.
+    func testAMessageThatComesBackLiveIsShownOnce() async {
+        await openChat(with: "raynor")
+        server.gate.lock()
+        chat.inputText = "Print the receipt"
+        let sending = Task { await chat.sendMessage() }
+        await waitUntil { self.chat.messages.count == 1 }
 
-    // MARK: - Outgoing Message Detection Tests
-
-    func testIsOutgoingForUserMessage() {
-        let userMsg = createTestMessage(id: "test", agentId: "user", role: .user, recipient: "agent-1")
-        XCTAssertTrue(viewModel.isOutgoing(userMsg))
-    }
-
-    func testIsOutgoingFalseForAgentMessage() {
-        let agentMsg = createTestMessage(id: "test", agentId: "agent-1", role: .agent)
-        XCTAssertFalse(viewModel.isOutgoing(agentMsg))
-    }
-
-    // MARK: - Recipient Display Name Tests
-
-    func testRecipientDisplayNameForEmptyRecipient() {
-        XCTAssertEqual(viewModel.recipientDisplayName, "")
-    }
-
-    // MARK: - Load More History Tests
-
-    func testLoadMoreHistorySetsLoadingState() async {
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: [])
-
-        let expectation = XCTestExpectation(description: "isLoadingHistory changes")
-        var loadingStates: [Bool] = []
-
-        viewModel.$isLoadingHistory
-            .sink { isLoading in
-                loadingStates.append(isLoading)
-                if loadingStates.count == 3 {
-                    expectation.fulfill()
-                }
-            }
-            .store(in: &cancellables)
-
-        await viewModel.loadMoreHistory()
-
-        await fulfillment(of: [expectation], timeout: 2.0)
-        XCTAssertEqual(loadingStates, [false, true, false])
-    }
-
-    func testLoadMoreHistoryUsesBeforeIdPagination() async {
-        // First load some messages
-        let messages = [createTestMessage(id: "msg-1", agentId: "agent-1", role: .agent)]
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: messages)
-        await viewModel.refresh()
-
-        // Now load more - should pass beforeId
-        var capturedURL: URL?
-        MockURLProtocol.mockHandler = { request in
-            capturedURL = request.url
-            return self.mockMessagesResponse(messages: [], hasMore: false)(request)
-        }
-
-        await viewModel.loadMoreHistory()
-
-        let components = URLComponents(url: capturedURL!, resolvingAgainstBaseURL: false)!
-        let beforeIdParam = components.queryItems?.first(where: { $0.name == "beforeId" })
-        XCTAssertEqual(beforeIdParam?.value, "msg-1")
-    }
-
-    // MARK: - Voice Transcription Tests
-
-    func testSendVoiceTranscriptionSetsInputAndSends() async {
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: [])
-
-        await viewModel.sendVoiceTranscription("Voice message text")
-
-        XCTAssertEqual(viewModel.inputText, "")
-    }
-
-    // MARK: - WebSocket Incoming Message Tests
-
-    func testIncomingWebSocketMessageAppendsToMessages() async {
-        // Load initial messages
-        let initial = [createTestMessage(id: "msg-1", agentId: "agent-1", role: .agent)]
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: initial)
-        await viewModel.refresh()
-        XCTAssertEqual(viewModel.messages.count, 1)
-
-        // Simulate a WebSocket chat_message event by directly calling the service's publisher
-        // The ChatViewModel subscribes to wsService.incomingMessage
-        let wsService = ChatWebSocketService()
-        let vm = ChatViewModel(apiClient: mockAPIClient, wsService: wsService)
-
-        // Seed the VM with some initial messages via refresh
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: initial)
-        await vm.refresh()
-        XCTAssertEqual(vm.messages.count, 1)
-
-        // Simulate incoming WebSocket message for the selected agent
         let now = ISO8601DateFormatter().string(from: Date())
-        let wsMessage = PersistentMessage(
-            id: "ws-msg-1",
-            agentId: "agent-1",
-            recipient: "user",
-            role: .agent,
-            body: "WebSocket message",
-            deliveryStatus: .delivered,
-            createdAt: now,
-            updatedAt: now
-        )
-        wsService.incomingMessage.send(wsMessage)
+        live.receive(.sample("sent-1", from: "user", to: "raynor", "Print the receipt", at: now))
+        XCTAssertEqual(ids, ["sent-1"])
 
-        // Give the main actor a chance to process
-        try? await Task.sleep(nanoseconds: 50_000_000)
-
-        XCTAssertEqual(vm.messages.count, 2)
-        XCTAssertTrue(vm.messages.contains(where: { $0.id == "ws-msg-1" }))
+        server.gate.unlock()
+        await sending.value
+        XCTAssertEqual(ids, ["sent-1"])
     }
 
-    func testIncomingWebSocketMessageFromOtherAgentIsFiltered() async {
-        let wsService = ChatWebSocketService()
-        let vm = ChatViewModel(apiClient: mockAPIClient, wsService: wsService)
-
-        let initial = [createTestMessage(id: "msg-1", agentId: "agent-1", role: .agent)]
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: initial)
-        await vm.refresh()
-        XCTAssertEqual(vm.messages.count, 1)
-
-        // Send a message from a different agent (not the selected "agent-1")
-        let now = ISO8601DateFormatter().string(from: Date())
-        let otherMessage = PersistentMessage(
-            id: "ws-msg-other",
-            agentId: "coder",
-            recipient: "user",
-            role: .agent,
-            body: "From another agent",
-            deliveryStatus: .delivered,
-            createdAt: now,
-            updatedAt: now
-        )
-        wsService.incomingMessage.send(otherMessage)
-
-        try? await Task.sleep(nanoseconds: 50_000_000)
-
-        // Should still be 1 message (the other agent's message was filtered)
-        XCTAssertEqual(vm.messages.count, 1)
-        XCTAssertFalse(vm.messages.contains(where: { $0.id == "ws-msg-other" }))
-    }
-
-    func testIncomingWebSocketMessageDeduplicatesById() async {
-        let wsService = ChatWebSocketService()
-        let vm = ChatViewModel(apiClient: mockAPIClient, wsService: wsService)
-
-        let initial = [createTestMessage(id: "msg-1", agentId: "agent-1", role: .agent)]
-        MockURLProtocol.mockHandler = mockMessagesResponse(messages: initial)
-        await vm.refresh()
-        XCTAssertEqual(vm.messages.count, 1)
-
-        // Send a message with the same ID that already exists
-        let now = ISO8601DateFormatter().string(from: Date())
-        let duplicate = PersistentMessage(
-            id: "msg-1",
-            agentId: "agent-1",
-            recipient: "user",
-            role: .agent,
-            body: "Duplicate",
-            deliveryStatus: .delivered,
-            createdAt: now,
-            updatedAt: now
-        )
-        wsService.incomingMessage.send(duplicate)
-
-        try? await Task.sleep(nanoseconds: 50_000_000)
-
-        // Should still be 1 message (duplicate was filtered)
-        XCTAssertEqual(vm.messages.count, 1)
-    }
-
-    // MARK: - Error Handling Tests
-
-    func testRefreshHandlesError() async {
-        MockURLProtocol.mockHandler = MockURLProtocol.mockError(
-            statusCode: 500,
-            code: "SERVER_ERROR",
-            message: "Internal server error"
-        )
-
-        await viewModel.refresh()
-
-        XCTAssertNotNil(viewModel.errorMessage)
-        XCTAssertFalse(viewModel.isLoading)
-    }
-
-    // MARK: - Subject Generation Tests
-
-    func testShortMessage() {
-        XCTAssertEqual(ChatViewModel.generateSubject(from: "Short"), "Short")
-    }
-
-    func testEmptyMessage() {
-        XCTAssertEqual(ChatViewModel.generateSubject(from: ""), "Chat")
-    }
-
-    func testWhitespaceOnly() {
-        XCTAssertEqual(ChatViewModel.generateSubject(from: "   "), "Chat")
-    }
-
-    func testExactly50Chars() {
-        let text = String(repeating: "a", count: 50)
-        XCTAssertEqual(ChatViewModel.generateSubject(from: text), text)
-    }
-
-    func testLongMessageTruncatesAtWordBoundary() {
-        let text = "This is a very long message that should be truncated at word boundary for subject"
-        let subject = ChatViewModel.generateSubject(from: text)
-        XCTAssertTrue(subject.hasSuffix("..."))
-        XCTAssertLessThanOrEqual(subject.count, 53)
-    }
-
-    func testLongMessageNoSpacesTruncatesAtCharLimit() {
-        let text = String(repeating: "x", count: 60)
-        let subject = ChatViewModel.generateSubject(from: text)
-        XCTAssertTrue(subject.hasSuffix("..."))
-        XCTAssertEqual(subject.count, 53)
-    }
-
-    // MARK: - Helpers
-
-    private func createMockAPIClient() -> APIClient {
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [MockURLProtocol.self]
-
-        let apiConfig = APIClientConfiguration(baseURL: URL(string: "http://test.local/api")!)
-        return APIClient(configuration: apiConfig, urlSessionConfiguration: config)
-    }
-
-    private func createTestMessage(
-        id: String,
-        agentId: String,
-        role: MessageRole,
-        recipient: String? = nil,
-        body: String = "Test message",
-        date: Date = Date()
-    ) -> PersistentMessage {
-        let now = ISO8601DateFormatter().string(from: date)
-        return PersistentMessage(
-            id: id,
-            agentId: agentId,
-            recipient: recipient,
-            role: role,
-            body: body,
-            deliveryStatus: .delivered,
-            createdAt: now,
-            updatedAt: now
-        )
-    }
-
-    private func mockMessagesResponse(
-        messages: [PersistentMessage],
-        hasMore: Bool = false
-    ) -> MockURLProtocol.MockHandler {
-        { request in
-            let items: [[String: Any]] = try messages.map { msg in
-                let data = try JSONEncoder().encode(msg)
-                return try JSONSerialization.jsonObject(with: data) as! [String: Any]
-            }
-            let envelope: [String: Any] = [
-                "success": true,
-                "data": [
-                    "items": items,
-                    "total": messages.count,
-                    "hasMore": hasMore
-                ],
-                "timestamp": ISO8601DateFormatter().string(from: Date())
-            ]
-            let data = try JSONSerialization.data(withJSONObject: envelope)
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: "HTTP/1.1",
-                headerFields: ["Content-Type": "application/json"]
-            )!
-            return (response, data)
+    func testMessagesArriveInTheOrderInWhichTheyWereWritten() async {
+        await chat.setRecipient("raynor")?.value
+        server.gate.lock()
+        var sending: [Task<Void, Never>] = []
+        for text in ["one", "two", "three"] {
+            chat.inputText = text
+            sending.append(Task { await chat.sendMessage() })
+            await waitUntil { self.chat.inputText.isEmpty }
         }
+        XCTAssertEqual(chat.messages.map(\.body), ["one", "two", "three"])
+        server.gate.unlock()
+        for task in sending { await task.value }
+
+        XCTAssertEqual(server.sent.map(\.body), ["one", "two", "three"])
+        XCTAssertEqual(chat.messages.map(\.body), ["one", "two", "three"])
+    }
+
+    func testAMessageThatCantBeSentStaysUntilItIsSentOrDeleted() async {
+        await chat.setRecipient("raynor")?.value
+        server.isDown = true
+        chat.inputText = "Print the receipt"
+        await chat.sendMessage()
+        chat.inputText = "And the bill"
+        await chat.sendMessage()
+
+        XCTAssertEqual(chat.messages.map(\.deliveryStatus), [.failed, .failed])
+        XCTAssertNil(chat.errorMessage, "The bubble and the banner say it already")
+
+        server.isDown = false
+        await chat.retry(chat.messages[0])
+        XCTAssertEqual(server.sent.map(\.body), ["Print the receipt"])
+
+        chat.discard(chat.messages[1])
+        XCTAssertEqual(ids, ["sent-1"])
+    }
+
+    func testSaysWhyAMessageWasRefused() async {
+        await chat.setRecipient("raynor")?.value
+        server.failure = (400, "The message is too long")
+        chat.inputText = "A very long message"
+
+        await chat.sendMessage()
+
+        XCTAssertEqual(chat.messages.map(\.deliveryStatus), [.failed])
+        XCTAssertEqual(chat.errorMessage, "The message is too long")
+    }
+
+    func testAMessageGoesToTheChatInWhichItWasWritten() async {
+        await chat.setRecipient("raynor")?.value
+        server.gate.lock()
+        chat.inputText = "Print the receipt"
+        let sending = Task { await chat.sendMessage() }
+        await waitUntil { self.chat.messages.count == 1 }
+
+        let loading = chat.setRecipient("nova")
+        server.gate.unlock()
+        await sending.value
+        await loading?.value
+
+        XCTAssertEqual(server.sent.map(\.to), ["raynor"])
+        XCTAssertEqual(ids, [])
+    }
+
+    func testSendsPictures() async {
+        await chat.setRecipient("raynor")?.value
+        chat.attachments.add(.sample)
+        chat.attachments.add(.sample)
+        XCTAssertTrue(chat.canSend, "A picture needs no text")
+
+        await chat.sendMessage()
+
+        XCTAssertEqual(server.sent, [.init(to: "raynor", body: "", attachmentIds: ["upload-1", "upload-2"])])
+        XCTAssertTrue(chat.attachments.isEmpty)
+        XCTAssertEqual(chat.messages[0].imageAttachments.map(\.id), ["upload-1", "upload-2"])
+        XCTAssertNotNil(AttachmentImageLoader.cachedData(for: "upload-1"), "It needn't be downloaded again")
+    }
+
+    func testUnsentMessagesSurviveARelaunch() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        chat = .sample(server: server, outbox: Outbox(file: file), recipient: "raynor")
+        server.isDown = true
+        chat.inputText = "Print the receipt"
+        await chat.sendMessage()
+
+        server.isDown = false
+        chat = .sample(server: server, outbox: Outbox(file: file), recipient: "raynor")
+
+        XCTAssertEqual(chat.messages.map(\.body), ["Print the receipt"])
+        await chat.retry(try XCTUnwrap(chat.messages.first))
+        XCTAssertEqual(server.sent.map(\.body), ["Print the receipt"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    // MARK: - Connection
+
+    func testSaysWhenAdjutantCantBeReached() async {
+        server.messages = [.sample("m1", from: "raynor")]
+        server.isDown = true
+        XCTAssertEqual(chat.connectionState, .connecting)
+
+        await chat.setRecipient("raynor")?.value
+        XCTAssertEqual(chat.connectionState, .disconnected)
+        XCTAssertFalse(chat.hasLoaded)
+        XCTAssertNil(chat.errorMessage)
+
+        server.isDown = false
+        await chat.refresh()
+        XCTAssertEqual(chat.connectionState, .connected)
+        XCTAssertEqual(chat.communicationMethod, .http)
+        XCTAssertEqual(ids, ["m1"])
+    }
+
+    func testShowsTheLiveConnection() async {
+        await openChat(with: "raynor")
+        XCTAssertEqual(chat.connectionState, .connected)
+        XCTAssertEqual(chat.communicationMethod, .websocket)
+
+        server.isDown = true
+        live.lose()
+
+        await waitUntil { self.chat.connectionState == .disconnected }
+        XCTAssertEqual(chat.communicationMethod, .http)
+    }
+
+    func testAsksAgainAfterRetry() async {
+        server.isDown = true
+        chat = .sample(server: server, live: live, recipient: "raynor")
+        chat.onAppear()
+        await waitUntil { self.chat.connectionState == .disconnected }
+
+        server.isDown = false
+        server.messages = [.sample("m1", from: "raynor")]
+        chat.reconnect()
+
+        XCTAssertEqual(live.clients.count, 2)
+        await waitUntil { self.ids == ["m1"] }
+        XCTAssertEqual(chat.connectionState, .connected)
+    }
+
+    func testOtherErrorsAreShown() async {
+        server.failure = (500, "The database is locked")
+
+        await chat.setRecipient("raynor")?.value
+
+        XCTAssertEqual(chat.errorMessage, "The database is locked")
+        XCTAssertEqual(chat.connectionState, .connected)
+    }
+
+    // MARK: - Search
+
+    func testSearchesTheOpenChat() async {
+        server.messages = [
+            .sample("m1", from: "raynor", "The receipt is printed"),
+            .sample("m2", from: "raynor", "Good morning"),
+            .sample("m3", from: "nova", "Which receipt?"),
+        ]
+        await chat.setRecipient("raynor")?.value
+        chat.searchQuery = "rec"
+        chat.performSearch()
+        XCTAssertTrue(chat.isSearching)
+        chat.searchQuery = "receipt"
+        chat.performSearch()
+
+        await waitUntil { !self.chat.isSearching }
+        XCTAssertEqual(chat.searchResults?.map(\.id), ["m1"])
+        XCTAssertEqual(server.parameters(of: "GET /messages/search").map { $0["q"] }, ["receipt"])
+
+        chat.clearSearch()
+        XCTAssertNil(chat.searchResults)
+    }
+
+    func testSaysWhenSearchingFails() async {
+        await chat.setRecipient("raynor")?.value
+        server.isDown = true
+        chat.searchQuery = "receipt"
+
+        chat.performSearch()
+
+        await waitUntil { self.chat.searchError != nil }
+        XCTAssertFalse(chat.isSearching)
+        XCTAssertNil(chat.searchResults)
     }
 }
 
-// MARK: - Speech Integration Tests
-
-@MainActor
-final class ChatViewModelSpeechTests: XCTestCase {
-    private var viewModel: ChatViewModel!
-    private var mockAPIClient: APIClient!
-    private var mockSpeechService: MockSpeechRecognitionService!
-    private var cancellables: Set<AnyCancellable>!
-
-    override func setUp() async throws {
-        cancellables = Set<AnyCancellable>()
-        mockAPIClient = createMockAPIClient()
-        mockSpeechService = MockSpeechRecognitionService()
-        viewModel = ChatViewModel(apiClient: mockAPIClient, speechService: mockSpeechService)
-    }
-
-    override func tearDown() async throws {
-        viewModel = nil
-        mockAPIClient = nil
-        mockSpeechService = nil
-        cancellables = nil
-        MockURLProtocol.mockHandler = nil
-    }
-
-    // MARK: - Initial State Tests
-
-    func testInitialSpeechState() {
-        XCTAssertFalse(viewModel.isRecordingVoice)
-        XCTAssertNil(viewModel.speechError)
-    }
-
-    // MARK: - Voice Toggle Tests
-
-    func testToggleVoiceRecordingStartsRecording() {
-        mockSpeechService.authorizationStatus = .authorized
-
-        viewModel.toggleVoiceRecording()
-
-        XCTAssertTrue(mockSpeechService.startRecordingCalled)
-    }
-
-    func testToggleVoiceRecordingStopsWhenAlreadyRecording() {
-        mockSpeechService.authorizationStatus = .authorized
-        mockSpeechService.state = .recording
-
-        viewModel.toggleVoiceRecording()
-
-        XCTAssertTrue(mockSpeechService.stopRecordingCalled)
-    }
-
-    func testToggleVoiceRecordingRequestsAuthorizationIfNeeded() async {
-        mockSpeechService.authorizationStatus = .notDetermined
-        mockSpeechService.authorizationToReturn = .authorized
-
-        viewModel.toggleVoiceRecording()
-
-        try? await Task.sleep(nanoseconds: 100_000_000)
-
-        XCTAssertTrue(mockSpeechService.requestAuthorizationCalled)
-        XCTAssertTrue(mockSpeechService.startRecordingCalled)
-    }
-
-    func testToggleVoiceRecordingSetsErrorWhenAuthorizationDenied() async {
-        mockSpeechService.authorizationStatus = .notDetermined
-        mockSpeechService.authorizationToReturn = .denied
-
-        viewModel.toggleVoiceRecording()
-
-        try? await Task.sleep(nanoseconds: 100_000_000)
-
-        XCTAssertNotNil(viewModel.speechError)
-    }
-
-    func testToggleVoiceRecordingSetsErrorWhenServiceThrows() {
-        mockSpeechService.authorizationStatus = .authorized
-        mockSpeechService.shouldThrowOnStartRecording = true
-
-        viewModel.toggleVoiceRecording()
-
-        XCTAssertNotNil(viewModel.speechError)
-    }
-
-    // MARK: - Transcription Binding Tests
-
-    func testTranscriptionUpdatesInputText() async {
-        mockSpeechService.authorizationStatus = .authorized
-
-        viewModel.toggleVoiceRecording()
-        mockSpeechService.simulateTranscription("Hello world")
-
-        try? await Task.sleep(nanoseconds: 100_000_000)
-
-        XCTAssertEqual(viewModel.inputText, "Hello world")
-    }
-
-    // MARK: - Recording State Binding Tests
-
-    func testRecordingStateBindsToIsRecordingVoice() {
-        let expectation = XCTestExpectation(description: "isRecordingVoice updated")
-
-        viewModel.$isRecordingVoice
-            .dropFirst()
-            .sink { isRecording in
-                if isRecording {
-                    expectation.fulfill()
-                }
-            }
-            .store(in: &cancellables)
-
-        mockSpeechService.state = .recording
-
-        wait(for: [expectation], timeout: 1.0)
-        XCTAssertTrue(viewModel.isRecordingVoice)
-    }
-
-    // MARK: - Error Handling Tests
-
-    func testSpeechErrorBindsFromState() {
-        let expectation = XCTestExpectation(description: "speechError updated")
-
-        viewModel.$speechError
-            .dropFirst()
-            .sink { error in
-                if error != nil {
-                    expectation.fulfill()
-                }
-            }
-            .store(in: &cancellables)
-
-        mockSpeechService.simulateError("Test error")
-
-        wait(for: [expectation], timeout: 1.0)
-        XCTAssertEqual(viewModel.speechError, "Test error")
-    }
-
-    func testClearSpeechError() {
-        viewModel.toggleVoiceRecording()
-        mockSpeechService.shouldThrowOnStartRecording = true
-
-        mockSpeechService.simulateError("Test error")
-
-        viewModel.clearSpeechError()
-
-        XCTAssertNil(viewModel.speechError)
-    }
-
-    // MARK: - No Speech Service Tests
-
-    func testToggleVoiceRecordingWithNoServiceSetsError() {
-        let viewModelNoSpeech = ChatViewModel(apiClient: mockAPIClient, speechService: nil)
-
-        viewModelNoSpeech.toggleVoiceRecording()
-
-        XCTAssertNotNil(viewModelNoSpeech.speechError)
-        XCTAssertEqual(viewModelNoSpeech.speechError, "Speech recognition not available")
-    }
-
-    // MARK: - Helpers
-
-    private func createMockAPIClient() -> APIClient {
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [MockURLProtocol.self]
-
-        let apiConfig = APIClientConfiguration(baseURL: URL(string: "http://test.local/api")!)
-        return APIClient(configuration: apiConfig, urlSessionConfiguration: config)
-    }
-}
-
-// MARK: - WebSocket Service Tests
-
-@MainActor
-final class ChatWebSocketServiceTests: XCTestCase {
-    private var service: ChatWebSocketService!
-    private var cancellables: Set<AnyCancellable>!
-
-    override func setUp() async throws {
-        cancellables = Set<AnyCancellable>()
-        service = ChatWebSocketService()
-    }
-
-    override func tearDown() async throws {
-        service.disconnect()
-        service = nil
-        cancellables = nil
-    }
-
-    func testInitialState() {
-        XCTAssertEqual(service.connectionState, .disconnected)
-        XCTAssertFalse(service.isRemoteTyping)
-        XCTAssertNil(service.activeStream)
-        XCTAssertFalse(service.isConnected)
-    }
-
-    func testDisconnectClearsState() {
-        service.disconnect()
-        XCTAssertEqual(service.connectionState, .disconnected)
-        XCTAssertFalse(service.isRemoteTyping)
-        XCTAssertNil(service.activeStream)
-    }
-}
-
-// MARK: - WebSocket Client Tests
-
-final class WebSocketClientTests: XCTestCase {
-    func testClientCreationWithHTTPURL() {
-        let client = WebSocketClient(
-            baseURL: URL(string: "http://localhost:4201/api")!,
-            apiKey: nil
-        )
-        XCTAssertNotNil(client)
-    }
-
-    func testClientCreationWithHTTPSURL() {
-        let client = WebSocketClient(
-            baseURL: URL(string: "https://example.com/api")!,
-            apiKey: "test-key"
-        )
-        XCTAssertNotNil(client)
-    }
-
-    func testInitialConnectionStateIsDisconnected() {
-        let client = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
-        XCTAssertEqual(client.connectionStateSubject.value, .disconnected)
-    }
-
-    func testDisconnectSetsStateToDisconnected() {
-        let client = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
-        client.disconnect()
-        XCTAssertEqual(client.connectionStateSubject.value, .disconnected)
-    }
-}
-
-// MARK: - WsServerMessage Decoding Tests
-
-final class WsServerMessageDecodingTests: XCTestCase {
-    private let decoder = JSONDecoder()
-
-    func testDecodeAuthChallenge() throws {
-        let json = "{\"type\":\"auth_challenge\"}".data(using: .utf8)!
-        let msg = try decoder.decode(WsServerMessage.self, from: json)
-        XCTAssertEqual(msg.type, "auth_challenge")
-    }
-
-    func testDecodeConnected() throws {
-        let json = "{\"type\":\"connected\",\"sessionId\":\"abc-123\",\"lastSeq\":42,\"serverTime\":\"2026-02-14T00:00:00Z\"}".data(using: .utf8)!
-        let msg = try decoder.decode(WsServerMessage.self, from: json)
-        XCTAssertEqual(msg.type, "connected")
-        XCTAssertEqual(msg.sessionId, "abc-123")
-        XCTAssertEqual(msg.lastSeq, 42)
-    }
-
-    func testDecodeChatMessage() throws {
-        let json = "{\"type\":\"message\",\"id\":\"msg-1\",\"seq\":5,\"from\":\"agent-1\",\"to\":\"user\",\"body\":\"Hello\",\"timestamp\":\"2026-02-14T00:00:00Z\"}".data(using: .utf8)!
-        let msg = try decoder.decode(WsServerMessage.self, from: json)
-        XCTAssertEqual(msg.type, "message")
-        XCTAssertEqual(msg.id, "msg-1")
-        XCTAssertEqual(msg.seq, 5)
-        XCTAssertEqual(msg.from, "agent-1")
-        XCTAssertEqual(msg.body, "Hello")
-    }
-
-    func testDecodeChatMessageEvent() throws {
-        let json = "{\"type\":\"chat_message\",\"id\":\"msg-2\",\"from\":\"coder\",\"to\":\"user\",\"body\":\"Build complete\",\"timestamp\":\"2026-02-21T00:00:00Z\"}".data(using: .utf8)!
-        let msg = try decoder.decode(WsServerMessage.self, from: json)
-        XCTAssertEqual(msg.type, "chat_message")
-        XCTAssertEqual(msg.id, "msg-2")
-        XCTAssertEqual(msg.from, "coder")
-        XCTAssertEqual(msg.body, "Build complete")
-    }
-
-    func testDecodeDelivered() throws {
-        let json = "{\"type\":\"delivered\",\"messageId\":\"server-id\",\"clientId\":\"client-id\",\"timestamp\":\"2026-02-14T00:00:00Z\"}".data(using: .utf8)!
-        let msg = try decoder.decode(WsServerMessage.self, from: json)
-        XCTAssertEqual(msg.type, "delivered")
-        XCTAssertEqual(msg.messageId, "server-id")
-        XCTAssertEqual(msg.clientId, "client-id")
-    }
-
-    func testDecodeTypingIndicator() throws {
-        let json = "{\"type\":\"typing\",\"from\":\"agent-1\",\"state\":\"started\"}".data(using: .utf8)!
-        let msg = try decoder.decode(WsServerMessage.self, from: json)
-        XCTAssertEqual(msg.type, "typing")
-        XCTAssertEqual(msg.from, "agent-1")
-        XCTAssertEqual(msg.state, "started")
-    }
-
-    func testDecodeStreamToken() throws {
-        let json = "{\"type\":\"stream_token\",\"streamId\":\"stream-1\",\"token\":\"Hello \",\"from\":\"agent-1\"}".data(using: .utf8)!
-        let msg = try decoder.decode(WsServerMessage.self, from: json)
-        XCTAssertEqual(msg.type, "stream_token")
-        XCTAssertEqual(msg.streamId, "stream-1")
-        XCTAssertEqual(msg.token, "Hello ")
-    }
-
-    func testDecodeStreamEnd() throws {
-        let json = "{\"type\":\"stream_end\",\"streamId\":\"stream-1\",\"messageId\":\"msg-final\"}".data(using: .utf8)!
-        let msg = try decoder.decode(WsServerMessage.self, from: json)
-        XCTAssertEqual(msg.type, "stream_end")
-        XCTAssertEqual(msg.streamId, "stream-1")
-        XCTAssertEqual(msg.messageId, "msg-final")
-    }
-
-    func testDecodeError() throws {
-        let json = "{\"type\":\"error\",\"code\":\"rate_limited\",\"message\":\"Too many messages\"}".data(using: .utf8)!
-        let msg = try decoder.decode(WsServerMessage.self, from: json)
-        XCTAssertEqual(msg.type, "error")
-        XCTAssertEqual(msg.code, "rate_limited")
-        XCTAssertEqual(msg.message, "Too many messages")
-    }
-
-    func testDecodeSyncResponse() throws {
-        let json = "{\"type\":\"sync_response\",\"missed\":[{\"type\":\"message\",\"id\":\"m1\",\"seq\":1,\"body\":\"hi\"}]}".data(using: .utf8)!
-        let msg = try decoder.decode(WsServerMessage.self, from: json)
-        XCTAssertEqual(msg.type, "sync_response")
-        XCTAssertEqual(msg.missed?.count, 1)
-        XCTAssertEqual(msg.missed?.first?.body, "hi")
-    }
-
-    func testDecodeMinimalMessage() throws {
-        let json = "{\"type\":\"pong\"}".data(using: .utf8)!
-        let msg = try decoder.decode(WsServerMessage.self, from: json)
-        XCTAssertEqual(msg.type, "pong")
-        XCTAssertNil(msg.id)
-        XCTAssertNil(msg.seq)
-    }
-}
-
-// MARK: - WsClientMessage Encoding Tests
-
-final class WsClientMessageEncodingTests: XCTestCase {
-    private let encoder = JSONEncoder()
-
-    func testEncodeAuthResponse() throws {
-        let msg = WsClientMessage(type: "auth_response", apiKey: "test-key")
-        let data = try encoder.encode(msg)
-        let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        XCTAssertEqual(json["type"] as? String, "auth_response")
-        XCTAssertEqual(json["apiKey"] as? String, "test-key")
-    }
-
-    func testEncodeChatMessage() throws {
-        let msg = WsClientMessage(type: "message", id: "client-1", to: "agent-1", body: "Hello")
-        let data = try encoder.encode(msg)
-        let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        XCTAssertEqual(json["type"] as? String, "message")
-        XCTAssertEqual(json["id"] as? String, "client-1")
-        XCTAssertEqual(json["to"] as? String, "agent-1")
-        XCTAssertEqual(json["body"] as? String, "Hello")
-    }
-
-    func testEncodeTyping() throws {
-        let msg = WsClientMessage(type: "typing", state: "started")
-        let data = try encoder.encode(msg)
-        let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        XCTAssertEqual(json["type"] as? String, "typing")
-        XCTAssertEqual(json["state"] as? String, "started")
-    }
-
-    func testEncodeSync() throws {
-        let msg = WsClientMessage(type: "sync", lastSeqSeen: 42)
-        let data = try encoder.encode(msg)
-        let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        XCTAssertEqual(json["type"] as? String, "sync")
-        XCTAssertEqual(json["lastSeqSeen"] as? Int, 42)
-    }
-
-    func testEncodeAck() throws {
-        let msg = WsClientMessage(type: "ack", seq: 10)
-        let data = try encoder.encode(msg)
-        let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        XCTAssertEqual(json["type"] as? String, "ack")
-        XCTAssertEqual(json["seq"] as? Int, 10)
-    }
-}
-
-// MARK: - StreamingResponse Tests
-
-@MainActor
-final class StreamingResponseTests: XCTestCase {
-    func testAssembledText() {
-        var stream = StreamingResponse(streamId: "s1", from: "agent-1")
-        stream.tokens = ["Hello", " ", "world"]
-        XCTAssertEqual(stream.assembledText, "Hello world")
-    }
-
-    func testEmptyStream() {
-        let stream = StreamingResponse(streamId: "s1", from: "agent-1")
-        XCTAssertEqual(stream.assembledText, "")
-        XCTAssertFalse(stream.isComplete)
-        XCTAssertNil(stream.messageId)
-    }
-
-    func testStreamCompletion() {
-        var stream = StreamingResponse(streamId: "s1", from: "agent-1")
-        stream.tokens = ["Done"]
-        stream.isComplete = true
-        stream.messageId = "msg-final"
-        XCTAssertTrue(stream.isComplete)
-        XCTAssertEqual(stream.messageId, "msg-final")
-        XCTAssertEqual(stream.assembledText, "Done")
+private extension PendingAttachment {
+    static var sample: PendingAttachment {
+        PendingAttachment(data: Data([0x89, 0x50, 0x4E, 0x47, 1]), filename: "shot.png", mimeType: "image/png")
     }
 }

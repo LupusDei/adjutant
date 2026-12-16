@@ -7,8 +7,7 @@ struct SwarmOverviewView: View {
     @EnvironmentObject private var coordinator: AppCoordinator
     @Environment(\.crtTheme) private var theme
     @State private var skeletonPulse = false
-    /// Tracks whether a long-press gesture fired, to suppress the button's tap action on release.
-    @State private var longPressTriggered = false
+    @State private var isStartingAgent = false
     /// Overview segmented control (adj-208.3.4) — default Summary; Mission Control is opt-in.
     @State private var segment: MissionControlSegment = .defaultSegment
     /// Drives the Mission Control map: loading/loaded/error + pull-to-refresh + ~30s poll.
@@ -31,18 +30,8 @@ struct SwarmOverviewView: View {
             viewModel.onDisappear()
             missionControl.onDisappear()  // stop the map poll when leaving the Overview tab
         }
-        .onChange(of: viewModel.spawnedSessionId) { _, newId in
-            if let sessionId = newId {
-                coordinator.pendingChatAgentId = sessionId
-                coordinator.selectTab(.chat)
-                viewModel.spawnedSessionId = nil
-            }
-        }
-        .sheet(isPresented: $viewModel.showingCallsignPicker) {
-            CallsignPickerView { callsign in
-                viewModel.showingCallsignPicker = false
-                Task<Void, Never> { await viewModel.startAgent(callsign: callsign) }
-            }
+        .sheet(isPresented: $isStartingAgent) {
+            SpawnAgentSheet { Task { await viewModel.refresh() } }
         }
     }
 
@@ -117,7 +106,7 @@ struct SwarmOverviewView: View {
             .padding(.vertical, CRTTheme.Spacing.md)
             .padding(.horizontal, CRTTheme.Spacing.md)
         }
-        .refreshable {
+        .pullToRefresh {
             await viewModel.refresh()
         }
     }
@@ -203,26 +192,13 @@ struct SwarmOverviewView: View {
             VStack(alignment: .leading, spacing: CRTTheme.Spacing.sm) {
                 // Action buttons row
                 HStack(spacing: CRTTheme.Spacing.sm) {
-                    // Start Agent button
-                    // Tap = spawn with random callsign; Long-press = show callsign picker
                     CRTButton("START AGENT", variant: .secondary, size: .medium) {
-                        if longPressTriggered {
-                            longPressTriggered = false
-                            return
-                        }
-                        Task<Void, Never> { await viewModel.startAgent() }
+                        isStartingAgent = true
                     }
-                    .simultaneousGesture(
-                        LongPressGesture(minimumDuration: 0.5)
-                            .onEnded { _ in
-                                longPressTriggered = true
-                                viewModel.showingCallsignPicker = true
-                            }
-                    )
 
-                    // Trigger Update button — pings all agents for a status update
+                    // Asks every agent what it is doing
                     CRTButton(
-                        viewModel.isBroadcasting ? "PINGING..." : "TRIGGER UPDATE",
+                        viewModel.isBroadcasting ? "ASKING..." : "ASK FOR NEWS",
                         variant: .secondary,
                         size: .medium
                     ) {
@@ -259,7 +235,7 @@ struct SwarmOverviewView: View {
                             agentRow(agent)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
-                                    coordinator.navigate(to: .agentDetail(member: crewMember(from: agent)))
+                                    coordinator.navigate(to: .agentDetailById(id: agent.id))
                                 }
                                 .onLongPressGesture {
                                     coordinator.pendingChatAgentId = agent.name
@@ -541,28 +517,8 @@ struct SwarmOverviewView: View {
 
     // MARK: - Helpers
 
-    private func crewMember(from agent: AgentOverview) -> CrewMember {
-        CrewMember(
-            id: agent.id,
-            name: agent.name,
-            type: .agent,
-            status: CrewMemberStatus(rawValue: agent.status) ?? .idle,
-            currentTask: agent.currentTask,
-            unreadMail: agent.unreadCount,
-            sessionId: agent.sessionId,
-            cost: agent.cost,
-            contextPercent: agent.contextPercent,
-            personaId: agent.personaId
-        )
-    }
-
     private func statusColor(for status: String) -> Color {
-        switch status.lowercased() {
-        case "working": return CRTTheme.State.success
-        case "idle": return CRTTheme.State.info
-        case "blocked": return CRTTheme.State.error
-        default: return CRTTheme.State.offline
-        }
+        (CrewMemberStatus(rawValue: status) ?? .offline).badge.color
     }
 
     private func contextColor(for percent: Double) -> Color {

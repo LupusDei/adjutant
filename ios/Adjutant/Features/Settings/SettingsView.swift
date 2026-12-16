@@ -167,7 +167,7 @@ struct SettingsView: View {
                         .tint(theme.primary)
                     }
                     if let active = serverStore.active {
-                        CRTText(active.baseURL, style: .caption, color: theme.dim)
+                        CRTText(active.baseURL, style: .mono, color: theme.dim)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -212,7 +212,7 @@ struct SettingsView: View {
         CRTCard(header: "NOTIFICATIONS") {
             SettingsToggleRow(
                 title: "PUSH NOTIFICATIONS",
-                subtitle: "Receive alerts for new mail and crew status",
+                subtitle: "Receive alerts for new messages and questions",
                 isOn: $viewModel.notificationsEnabled
             )
         }

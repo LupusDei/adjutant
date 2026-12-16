@@ -15,6 +15,14 @@ class BaseViewModel: ObservableObject, ViewModelProtocol {
     /// The current error message, if any
     @Published var errorMessage: String?
 
+    /// Several operations can run at once, such as a refresh while something else loads.
+    private var runningOperations = 0 {
+        didSet {
+            let isLoading = runningOperations > 0
+            if isLoading != self.isLoading { self.isLoading = isLoading }
+        }
+    }
+
     // MARK: - Internal Properties
 
     /// Set to store Combine cancellables for proper cleanup
@@ -61,24 +69,13 @@ class BaseViewModel: ObservableObject, ViewModelProtocol {
         showLoading: Bool = true,
         _ operation: @escaping () async throws -> T
     ) async -> T? {
-        if showLoading {
-            isLoading = true
-        }
+        if showLoading { runningOperations += 1 }
+        defer { if showLoading { runningOperations -= 1 } }
         errorMessage = nil
 
         do {
-            let result = try await operation()
-            if showLoading {
-                isLoading = false
-            }
-            return result
-        } catch is CancellationError {
-            // Task was cancelled, don't update state
-            return nil
+            return try await operation()
         } catch {
-            if showLoading {
-                isLoading = false
-            }
             handleError(error)
             return nil
         }

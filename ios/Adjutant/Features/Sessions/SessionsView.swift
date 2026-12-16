@@ -120,6 +120,7 @@ struct SessionsView: View {
                 glowIntensity: .none,
                 color: theme.dim.opacity(0.6)
             )
+            .multilineTextAlignment(.center)
         }
         .padding(CRTTheme.Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -157,7 +158,7 @@ struct SessionsView: View {
             .padding(.horizontal, CRTTheme.Spacing.md)
             .padding(.vertical, CRTTheme.Spacing.sm)
         }
-        .refreshable {
+        .pullToRefresh {
             await viewModel.refresh()
         }
     }
@@ -177,23 +178,14 @@ struct SessionSwitcherButton: View {
         Button {
             showingSessions = true
         } label: {
-            HStack(spacing: CRTTheme.Spacing.xxs) {
-                Image(systemName: "terminal")
-                    .font(.system(size: 12, weight: .medium))
-                CRTText("SESSIONS", style: .caption, glowIntensity: .subtle)
-            }
-            .foregroundColor(theme.primary)
-            .padding(.horizontal, CRTTheme.Spacing.sm)
-            .padding(.vertical, CRTTheme.Spacing.xxs)
-            .background(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                    .fill(theme.primary.opacity(0.1))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
-                    .stroke(theme.primary.opacity(0.3), lineWidth: 1)
-            )
+            Image(systemName: "terminal")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(theme.primary)
+                .frame(width: 32, height: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Sessions")
         .sheet(isPresented: $showingSessions) {
             SessionsView(onSessionSelected: onSessionSelected)
                 .presentationDetents([.medium, .large])

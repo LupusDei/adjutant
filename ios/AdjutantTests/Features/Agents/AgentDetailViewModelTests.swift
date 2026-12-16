@@ -1,207 +1,81 @@
+import AdjutantKit
 import XCTest
 @testable import AdjutantUI
-@testable import AdjutantKit
 
 @MainActor
 final class AgentDetailViewModelTests: XCTestCase {
+    private let server = ChatServerStub()
 
-    // MARK: - Properties
-
-    private var sut: AgentDetailViewModel!
-
-    // MARK: - Setup
-
-    override func setUp() async throws {
-        try await super.setUp()
-    }
-
-    override func tearDown() async throws {
-        sut = nil
-        try await super.tearDown()
-    }
-
-    // MARK: - Initialization Tests
-
-    func testInit_withSession_setsHasTermTrue() async {
-        // Given
-        let member = createAgentWithSession()
-
-        // When
-        sut = AgentDetailViewModel(member: member)
-
-        // Then
-        XCTAssertTrue(sut.hasTerm)
-    }
-
-    func testInit_withoutSession_setsHasTermFalse() async {
-        // Given
-        let member = createUserMember()
-
-        // When
-        sut = AgentDetailViewModel(member: member)
-
-        // Then
-        XCTAssertFalse(sut.hasTerm)
-    }
-
-    func testInit_hasAutoScrollEnabled() async {
-        // Given
-        let member = createAgentWithSession()
-
-        // When
-        sut = AgentDetailViewModel(member: member)
-
-        // Then
-        XCTAssertTrue(sut.autoScrollEnabled)
-    }
-
-    func testInit_terminalContentIsNil() async {
-        // Given
-        let member = createAgentWithSession()
-
-        // When
-        sut = AgentDetailViewModel(member: member)
-
-        // Then
-        XCTAssertNil(sut.terminalContent)
-    }
-
-    // MARK: - Terminal Loading Tests
-
-    func testLoadTerminal_noSession_doesNotLoad() async {
-        // Given
-        let member = createAgentWithoutSession()
-        sut = AgentDetailViewModel(member: member)
-
-        // When
-        await sut.loadTerminal()
-
-        // Then
-        XCTAssertNil(sut.terminalContent)
-    }
-
-    // MARK: - Status Display Tests
-
-    func testStatusDisplayText_idle() async {
-        // Given
-        let member = createAgentWithSession(status: .idle)
-
-        // When
-        sut = AgentDetailViewModel(member: member)
-
-        // Then
-        XCTAssertEqual(sut.statusDisplayText, "IDLE")
-    }
-
-    func testStatusDisplayText_working() async {
-        // Given
-        let member = createAgentWithSession(status: .working)
-
-        // When
-        sut = AgentDetailViewModel(member: member)
-
-        // Then
-        XCTAssertEqual(sut.statusDisplayText, "WORKING")
-    }
-
-    func testStatusDisplayText_blocked() async {
-        // Given
-        let member = createAgentWithSession(status: .blocked)
-
-        // When
-        sut = AgentDetailViewModel(member: member)
-
-        // Then
-        XCTAssertEqual(sut.statusDisplayText, "BLOCKED")
-    }
-
-    func testStatusDisplayText_stuck() async {
-        // Given
-        let member = createAgentWithSession(status: .stuck)
-
-        // When
-        sut = AgentDetailViewModel(member: member)
-
-        // Then
-        XCTAssertEqual(sut.statusDisplayText, "STUCK")
-    }
-
-    func testStatusDisplayText_offline() async {
-        // Given
-        let member = createAgentWithSession(status: .offline)
-
-        // When
-        sut = AgentDetailViewModel(member: member)
-
-        // Then
-        XCTAssertEqual(sut.statusDisplayText, "OFFLINE")
-    }
-
-    // MARK: - Formatted Timestamp Tests
-
-    func testFormattedTimestamp_noTimestamp_returnsEmpty() async {
-        // Given
-        let member = createAgentWithSession()
-        sut = AgentDetailViewModel(member: member)
-
-        // Then
-        XCTAssertTrue(sut.formattedTimestamp.isEmpty)
-    }
-
-    // MARK: - Auto-scroll Toggle Tests
-
-    func testAutoScrollEnabled_canToggle() async {
-        // Given
-        let member = createAgentWithSession()
-        sut = AgentDetailViewModel(member: member)
-        XCTAssertTrue(sut.autoScrollEnabled)
-
-        // When
-        sut.autoScrollEnabled = false
-
-        // Then
-        XCTAssertFalse(sut.autoScrollEnabled)
-
-        // When
-        sut.autoScrollEnabled = true
-
-        // Then
-        XCTAssertTrue(sut.autoScrollEnabled)
-    }
-
-    // MARK: - Helper Methods
-
-    private func createAgentWithSession(status: CrewMemberStatus = .working) -> CrewMember {
-        CrewMember(
-            id: "agent-abc",
-            name: "agent-abc",
-            type: .agent,
-            status: status,
-            currentTask: "Working on feature",
-            unreadMail: 0,
-            branch: "feature/test",
-            sessionId: "session-123"
+    private func viewModel(of member: CrewMember, dataSync: DataSyncService? = nil) -> AgentDetailViewModel {
+        AgentDetailViewModel(
+            member: member,
+            apiClient: server.client,
+            dataSync: dataSync ?? DataSyncService(loadAgents: { [] })
         )
     }
 
-    private func createAgentWithoutSession(status: CrewMemberStatus = .idle) -> CrewMember {
-        CrewMember(
-            id: "agent-orphan",
-            name: "agent-orphan",
-            type: .agent,
-            status: status,
-            unreadMail: 0
-        )
+    func testFollowsTheAgent() async {
+        var status = CrewMemberStatus.working
+        let dataSync = DataSyncService(loadAgents: { [.sample("nova"), .sample("raynor", status)] })
+        let sut = viewModel(of: .sample("raynor"), dataSync: dataSync)
+
+        await dataSync.refreshCrew()
+        XCTAssertEqual(sut.member.status, .working)
+
+        status = .blocked
+        await dataSync.refreshCrew()
+        XCTAssertEqual(sut.member.status, .blocked)
+        XCTAssertEqual(sut.member.name, "raynor")
     }
 
-    private func createUserMember() -> CrewMember {
-        CrewMember(
-            id: "user",
-            name: "User",
-            type: .user,
-            status: .working,
-            currentTask: "Coordinating",
-            unreadMail: 0
-        )
+    func testEndsTheSessionOfAnAgent() async {
+        let sut = viewModel(of: .sample("raynor", sessionId: "session-1", injectable: true))
+
+        await sut.terminateAgent()
+
+        XCTAssertEqual(server.requests, ["DELETE /sessions/session-1"])
+        XCTAssertTrue(sut.didTerminate)
+        XCTAssertFalse(sut.isTerminating)
+    }
+
+    func testSaysWhyAnAgentIsStillThere() async {
+        server.failure = (404, "Session not found: session-1")
+        let sut = viewModel(of: .sample("raynor", sessionId: "session-1", injectable: true))
+
+        await sut.terminateAgent()
+
+        XCTAssertFalse(sut.didTerminate)
+        XCTAssertFalse(sut.isTerminating)
+        XCTAssertEqual(sut.errorMessage, "Session not found: session-1")
+    }
+
+    /// Their session is only their connection, and the server has no way to end it.
+    func testOnlyAgentsInATerminalCanBeTerminated() {
+        XCTAssertTrue(CrewMember.sample("raynor", injectable: true).canBeTerminated)
+        XCTAssertFalse(CrewMember.sample("raynor", injectable: false).canBeTerminated)
+        XCTAssertFalse(CrewMember.sample("raynor").canBeTerminated)
+    }
+
+    func testAnAgentWithoutAPersonaIsNoError() async {
+        for member in [CrewMember.sample("raynor"), .sample("nova", personaId: "deleted")] {
+            let sut = viewModel(of: member)
+
+            await sut.loadPersona()
+
+            XCTAssertNil(sut.persona)
+            XCTAssertNil(sut.errorMessage)
+            XCTAssertFalse(sut.isLoadingPersona)
+        }
+    }
+
+    /// The page must not say that there is no persona then.
+    func testSaysWhenThePersonaCouldNotBeLoaded() async {
+        server.isDown = true
+        let sut = viewModel(of: .sample("raynor"))
+
+        await sut.loadPersona()
+
+        XCTAssertNotNil(sut.errorMessage)
+        XCTAssertFalse(sut.isLoadingPersona)
     }
 }

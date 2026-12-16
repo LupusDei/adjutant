@@ -56,37 +56,8 @@ final class NotificationSuppressionTests: XCTestCase {
     }
 }
 
-// MARK: - AppCoordinator Active Viewing Tests
-
 @MainActor
-final class AppCoordinatorActiveViewingTests: XCTestCase {
-    var coordinator: AppCoordinator!
-
-    override func setUp() async throws {
-        coordinator = AppCoordinator()
-    }
-
-    override func tearDown() async throws {
-        coordinator = nil
-    }
-
-    func testActiveViewingAgentIdInitiallyNil() {
-        XCTAssertNil(coordinator.activeViewingAgentId)
-    }
-
-    func testSetActiveViewingAgentId() {
-        coordinator.activeViewingAgentId = "agent-1"
-
-        XCTAssertEqual(coordinator.activeViewingAgentId, "agent-1")
-    }
-
-    func testClearActiveViewingAgentId() {
-        coordinator.activeViewingAgentId = "agent-1"
-        coordinator.activeViewingAgentId = nil
-
-        XCTAssertNil(coordinator.activeViewingAgentId)
-    }
-
+final class NotificationDeepLinkTests: XCTestCase {
     func testPendingDeepLinkConsumedOnInit() {
         // Set a pending deep link before creating coordinator
         NotificationService.shared.pendingDeepLinkAgentId = "deep-link-agent"

@@ -273,12 +273,12 @@ final class BridgeHost {
 /// navigation stack, so navigating `content` cannot unmount or reload it. When
 /// no session is active the overlay is absent (zero cost).
 struct BridgeHostContainer<Content: View>: View {
-    @State private var host: BridgeHost
+    private let host: BridgeHost
     @Environment(\.scenePhase) private var scenePhase
     private let content: Content
 
     init(host: BridgeHost, @ViewBuilder content: () -> Content) {
-        _host = State(initialValue: host)
+        self.host = host
         self.content = content()
     }
 

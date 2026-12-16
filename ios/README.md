@@ -32,7 +32,13 @@ Most logic is in the package, where tests take seconds and need no simulator:
 cd AdjutantKit && swift test
 ```
 
-The tests of the app itself need one:
+The same package checks itself against a real server, with `npm run sandbox` running in the main folder:
+
+```bash
+cd AdjutantKit && ADJUTANT_SANDBOX=http://127.0.0.1:4310 swift test --filter SandboxTests
+```
+
+The tests of the app itself need a simulator:
 
 ```bash
 xcodebuild test -scheme Adjutant -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \

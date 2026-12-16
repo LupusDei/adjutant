@@ -196,7 +196,7 @@ struct SendToAgentSheet: View {
 
     private func agentRow(_ agent: CrewMember) -> some View {
         let isSelected = selectedAgent == agent.name
-        let statusColor = agentStatusColor(agent.status)
+        let statusColor = agent.status.badge.color
 
         return Button {
             withAnimation(.easeInOut(duration: 0.1)) {
@@ -531,21 +531,6 @@ struct SendToAgentSheet: View {
         } catch {
             isSending = false
             errorMessage = error.localizedDescription
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func agentStatusColor(_ status: CrewMemberStatus) -> Color {
-        switch status {
-        case .working:
-            return CRTTheme.State.success
-        case .idle:
-            return CRTTheme.State.info
-        case .blocked, .stuck:
-            return CRTTheme.State.warning
-        case .offline:
-            return CRTTheme.State.error
         }
     }
 }

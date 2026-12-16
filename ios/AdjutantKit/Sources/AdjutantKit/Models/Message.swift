@@ -63,19 +63,7 @@ public struct Message: Codable, Identifiable, Equatable, Hashable {
         self.isInfrastructure = isInfrastructure
     }
 
-    // Shared date formatters (avoid per-call allocation — adj-6yp4.1)
-    private static let isoFormatterFractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    private static let isoFormatterBasic = ISO8601DateFormatter()
-
-    /// Parse the timestamp string into a Date
-    public var date: Date? {
-        Self.isoFormatterFractional.date(from: timestamp)
-            ?? Self.isoFormatterBasic.date(from: timestamp)
-    }
+    public var date: Date? { ServerTime.date(from: timestamp) }
 
     /// Get the sender name without trailing slash
     public var senderName: String {

@@ -103,7 +103,7 @@ final class ArtifactsViewModelTests: XCTestCase {
         await vm.publish(vm.artifacts[0])
 
         XCTAssertTrue(vm.artifacts[0].isPublished, "published artifact should be updated in place")
-        XCTAssertEqual(vm.artifacts[0].shareURL?.absoluteString, "https://shop.ngrok.app/a/abc123def456ghi7")
+        XCTAssertEqual(vm.shareURL(for: vm.artifacts[0])?.absoluteString, "https://shop.ngrok.app/a/abc123def456ghi7")
         XCTAssertFalse(vm.artifacts[1].isPublished, "other artifacts untouched")
         XCTAssertFalse(vm.isWorking)
     }
@@ -126,7 +126,22 @@ final class ArtifactsViewModelTests: XCTestCase {
         await vm.unpublish(vm.artifacts[0])
 
         XCTAssertFalse(vm.artifacts[0].isPublished)
-        XCTAssertNil(vm.artifacts[0].shareURL)
+        XCTAssertNil(vm.shareURL(for: vm.artifacts[0]))
+    }
+
+    /// An older server doesn't say where the page is, but it has it at the address that the app uses.
+    func testKnowsTheLinkOnAnOlderServer() async {
+        var published = ArtifactAPITests.artifactDict(id: "a-001", published: true)
+        published["publicUrl"] = nil
+        MockURLProtocol.mockHandler = MockURLProtocol.mockResponse(json: [
+            "success": true,
+            "data": [published],
+            "timestamp": "2026-08-10T10:00:00.000Z"
+        ])
+        let vm = makeVM()
+        await vm.load()
+
+        XCTAssertEqual(vm.shareURL(for: vm.artifacts[0])?.absoluteString, "http://test.local/a/abc123def456ghi7")
     }
 
     func testPublishErrorSetsMessageAndKeepsState() async {
@@ -235,5 +250,38 @@ final class ArtifactsViewModelTests: XCTestCase {
 
         vm.clearSelection()
         XCTAssertNil(vm.selectedArtifact)
+    }
+
+    // MARK: - Saving
+
+    func testSavesThePageAsAFile() async throws {
+        MockURLProtocol.mockHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/artifacts/a-001/download")
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data("<h1>Pizza</h1>".utf8))
+        }
+        let vm = makeVM()
+
+        let saved = await vm.file(for: artifact(title: "Pizza dough"))
+        let file = try XCTUnwrap(saved)
+
+        XCTAssertEqual(file.lastPathComponent, "pizza-dough.html")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "<h1>Pizza</h1>")
+        XCTAssertNil(vm.errorMessage)
+    }
+
+    func testSaysWhyAPageWasNotSaved() async {
+        MockURLProtocol.mockHandler = MockURLProtocol.mockError(statusCode: 404, code: "NOT_FOUND", message: "It was deleted")
+        let vm = makeVM()
+
+        let file = await vm.file(for: artifact(title: "Pizza dough"))
+
+        XCTAssertNil(file)
+        XCTAssertEqual(vm.errorMessage, "It was deleted")
+        vm.clearError()
+        XCTAssertNil(vm.errorMessage)
+    }
+
+    private func artifact(title: String) -> Artifact {
+        Artifact(id: "a-001", title: title, html: "<p>x</p>", isPublic: false, createdAt: "2026-08-10 10:00:00", updatedAt: "2026-08-10 10:00:00")
     }
 }

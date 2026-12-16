@@ -50,26 +50,43 @@ struct ProposalsView: View {
     // MARK: - Filter Bar
 
     private var filterBar: some View {
-        HStack(spacing: CRTTheme.Spacing.sm) {
-            // Status filter
-            statusPicker
-
-            // Type filter
-            typePicker
-
-            // Project filter
-            projectPicker
-
-            Spacer()
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: CRTTheme.Spacing.xs) {
+                statusPicker
+                typePicker
+                projectPicker
+            }
+            .padding(.horizontal, CRTTheme.Spacing.md)
+            .padding(.vertical, CRTTheme.Spacing.sm)
         }
-        .padding(.horizontal, CRTTheme.Spacing.md)
-        .padding(.vertical, CRTTheme.Spacing.sm)
         .background(theme.background.panel.opacity(0.5))
         .overlay(
             Rectangle()
                 .frame(height: 1)
                 .foregroundColor(theme.primary.opacity(0.2)),
             alignment: .bottom
+        )
+    }
+
+    private func filterLabel(_ text: String, isOn: Bool) -> some View {
+        HStack(spacing: CRTTheme.Spacing.xxs) {
+            Text(text)
+                .font(CRTTheme.Typography.font(size: 12, weight: isOn ? .bold : .medium))
+                .tracking(CRTTheme.Typography.letterSpacing)
+                .lineLimit(1)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 10))
+        }
+        .foregroundColor(isOn ? theme.primary : theme.dim)
+        .padding(.horizontal, CRTTheme.Spacing.sm)
+        .padding(.vertical, CRTTheme.Spacing.xs)
+        .background(
+            RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
+                .fill(theme.primary.opacity(isOn ? 0.1 : 0.05))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
+                .stroke(theme.primary.opacity(isOn ? 0.3 : 0.2), lineWidth: 1)
         )
     }
 
@@ -99,24 +116,7 @@ struct ProposalsView: View {
                 }
             }
         } label: {
-            HStack(spacing: CRTTheme.Spacing.xxs) {
-                Text(statusFilterLabel)
-                    .font(CRTTheme.Typography.font(size: 12, weight: .bold))
-                    .tracking(CRTTheme.Typography.letterSpacing)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10))
-            }
-            .foregroundColor(theme.primary)
-            .padding(.horizontal, CRTTheme.Spacing.sm)
-            .padding(.vertical, CRTTheme.Spacing.xs)
-            .background(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
-                    .fill(theme.primary.opacity(0.1))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
-                    .stroke(theme.primary.opacity(0.3), lineWidth: 1)
-            )
+            filterLabel(statusFilterLabel, isOn: viewModel.statusFilter != nil)
         }
         .accessibilityLabel("Status filter: \(statusFilterLabel)")
     }
@@ -147,24 +147,7 @@ struct ProposalsView: View {
                 }
             }
         } label: {
-            HStack(spacing: CRTTheme.Spacing.xxs) {
-                Text(typeFilterLabel)
-                    .font(CRTTheme.Typography.font(size: 12, weight: .medium))
-                    .tracking(CRTTheme.Typography.letterSpacing)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10))
-            }
-            .foregroundColor(theme.dim)
-            .padding(.horizontal, CRTTheme.Spacing.sm)
-            .padding(.vertical, CRTTheme.Spacing.xs)
-            .background(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
-                    .fill(theme.primary.opacity(0.05))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
-                    .stroke(theme.primary.opacity(0.2), lineWidth: 1)
-            )
+            filterLabel(typeFilterLabel, isOn: viewModel.typeFilter != nil)
         }
         .accessibilityLabel("Type filter: \(typeFilterLabel)")
     }
@@ -195,24 +178,7 @@ struct ProposalsView: View {
                 }
             }
         } label: {
-            HStack(spacing: CRTTheme.Spacing.xxs) {
-                Text(projectFilterLabel)
-                    .font(CRTTheme.Typography.font(size: 12, weight: .medium))
-                    .tracking(CRTTheme.Typography.letterSpacing)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10))
-            }
-            .foregroundColor(theme.dim)
-            .padding(.horizontal, CRTTheme.Spacing.sm)
-            .padding(.vertical, CRTTheme.Spacing.xs)
-            .background(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
-                    .fill(theme.primary.opacity(0.05))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
-                    .stroke(theme.primary.opacity(0.2), lineWidth: 1)
-            )
+            filterLabel(projectFilterLabel, isOn: viewModel.selectedProjectId != nil)
         }
         .accessibilityLabel("Project filter: \(projectFilterLabel)")
     }
@@ -255,7 +221,7 @@ struct ProposalsView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(theme.background.screen)
-        .refreshable {
+        .pullToRefresh {
             await viewModel.load()
         }
     }
@@ -278,7 +244,6 @@ struct ProposalsView: View {
             Spacer()
             ErrorBanner(
                 message: message,
-                details: "Pull down to retry",
                 onRetry: {
                     Task {
                         await viewModel.load()

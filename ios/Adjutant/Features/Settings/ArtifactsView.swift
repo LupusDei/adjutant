@@ -1,22 +1,12 @@
 import SwiftUI
-import WebKit
 import AdjutantKit
 
-/// The Artifacts library screen — reached from an **ARTIFACTS** row in Settings
-/// (adj-j7az6).
-///
-/// Lists the fleet-wide (global/personal) artifacts. Each artifact can be opened in a
-/// WKWebView viewer (rendering the composed, self-contained document), published /
-/// unpublished, shared via its public link, saved to Files, and deleted. All list +
-/// load/error + publish/save/share/delete logic lives in the AdjutantKit
-/// ``ArtifactsViewModel`` (unit-tested); this view is CI-verified.
+/// The pages that agents made, from all projects: to open, share, save and delete.
 struct ArtifactsView: View {
     @Environment(\.crtTheme) private var theme
     @StateObject private var viewModel: ArtifactsViewModel
-
-    /// Present the viewer when non-nil (bound to the VM selection).
-    @State private var showShareSheet = false
-    @State private var shareItems: [Any] = []
+    @State private var shared: URL?
+    @State private var toDelete: Artifact?
 
     init() {
         _viewModel = StateObject(wrappedValue: ArtifactsViewModel(apiClient: AppState.shared.apiClient))
@@ -25,8 +15,6 @@ struct ArtifactsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: CRTTheme.Spacing.md) {
-                header
-
                 if viewModel.isLoading && viewModel.artifacts.isEmpty {
                     loadingState
                 } else if let error = viewModel.errorMessage, viewModel.artifacts.isEmpty {
@@ -37,86 +25,63 @@ struct ArtifactsView: View {
                     ForEach(viewModel.artifacts) { artifact in
                         ArtifactRow(
                             artifact: artifact,
-                            isWorking: viewModel.isWorking,
-                            onView: { openViewer(artifact) },
+                            shareURL: viewModel.shareURL(for: artifact),
+                            isChanging: viewModel.changingId == artifact.id,
+                            onView: {
+                                Task<Void, Never> { await viewModel.openDocument(for: artifact) }
+                            },
                             onTogglePublish: {
                                 Task<Void, Never> { await viewModel.togglePublished(artifact) }
                             },
-                            onShare: {
-                                if let url = artifact.shareURL {
-                                    shareItems = [url]
-                                    showShareSheet = true
-                                }
+                            onShare: { shared = viewModel.shareURL(for: artifact) },
+                            onSave: {
+                                Task<Void, Never> { shared = await viewModel.file(for: artifact) }
                             },
-                            onSave: { saveToFiles(artifact) },
-                            onDelete: {
-                                Task<Void, Never> { await viewModel.delete(artifact) }
-                            }
+                            onDelete: { toDelete = artifact }
                         )
+                        .disabled(viewModel.isWorking)
                     }
                 }
             }
             .padding(.vertical, CRTTheme.Spacing.md)
             .padding(.horizontal, CRTTheme.Spacing.md)
         }
+        .safeAreaInset(edge: .bottom) {
+            if let error = viewModel.errorMessage, !viewModel.isEmpty, viewModel.selectedArtifact == nil {
+                ErrorBanner(message: error, onDismiss: viewModel.clearError)
+                    .padding(CRTTheme.Spacing.sm)
+                    .background(theme.background.screen)
+            }
+        }
         .background(theme.background.screen)
-        .navigationTitle("ARTIFACTS")
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .navigationBarBackButtonHidden(true)
+        .enableSwipeBack()
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) { CRTBackButton() }
+            ToolbarItem(placement: .principal) {
+                CRTText("ARTIFACTS", style: .subheader, glowIntensity: .subtle)
+            }
+        }
         .task {
             if viewModel.artifacts.isEmpty { await viewModel.load() }
         }
-        .refreshable { await viewModel.load() }
-        .sheet(item: $viewModel.selectedArtifact) { artifact in
-            ArtifactViewerScreen(
-                artifact: artifact,
-                viewModel: viewModel,
-                onSave: { saveToFiles(artifact) }
-            )
+        .pullToRefresh { await viewModel.load() }
+        .sheet(item: $viewModel.selectedArtifact, onDismiss: viewModel.closeDocument) { artifact in
+            ArtifactViewerScreen(artifact: artifact, viewModel: viewModel)
         }
-        .sheet(isPresented: $showShareSheet) {
-            ArtifactShareSheet(items: shareItems)
-        }
-    }
-
-    // MARK: - Actions
-
-    private func openViewer(_ artifact: Artifact) {
-        Task<Void, Never> { await viewModel.openDocument(for: artifact) }
-    }
-
-    /// Fetch the composed document, write it to a file, and present the share sheet so the
-    /// user can Save to Files. This is the critical mobile download flow.
-    private func saveToFiles(_ artifact: Artifact) {
-        Task<Void, Never> {
-            do {
-                let html: String
-                if let loaded = viewModel.documentHTML, viewModel.selectedArtifact?.id == artifact.id {
-                    html = loaded
-                } else {
-                    html = try await AppState.shared.apiClient.downloadArtifactDocument(id: artifact.id)
-                }
-                let filename = artifactDownloadFilename(for: artifact)
-                let url = try writeArtifactDocument(html, filename: filename)
-                shareItems = [url]
-                showShareSheet = true
-            } catch {
-                // Surface via the VM's error channel for a consistent UX.
-                await viewModel.load()
+        .shareSheet(for: $shared)
+        .alert(
+            toDelete.map { "Delete “\($0.title)”?" } ?? "",
+            isPresented: Binding { toDelete != nil } set: { if !$0 { toDelete = nil } },
+            presenting: toDelete
+        ) { artifact in
+            Button("Delete for good", role: .destructive) {
+                Task<Void, Never> { await viewModel.delete(artifact) }
             }
-        }
-    }
-
-    // MARK: - Header & states
-
-    private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: CRTTheme.Spacing.xxs) {
-                CRTText("ARTIFACTS", style: .header)
-                CRTText("PUBLISHED HTML PAGES", style: .caption, color: theme.dim)
-            }
-            Spacer()
+            Button("Keep it", role: .cancel) {}
+        } message: { artifact in
+            Text(artifact.isPublished ? "Its link stops working. This can’t be undone." : "This can’t be undone.")
         }
     }
 
@@ -135,7 +100,7 @@ struct ArtifactsView: View {
                 .foregroundColor(theme.dim)
             CRTText("NO ARTIFACTS", style: .subheader)
             CRTText(
-                "Artifacts published by agents appear here. Open one to view, share, or save it to Files.",
+                "Pages that agents make for you appear here.",
                 style: .caption,
                 color: theme.dim
             )
@@ -168,7 +133,8 @@ private struct ArtifactRow: View {
     @Environment(\.crtTheme) private var theme
 
     let artifact: Artifact
-    let isWorking: Bool
+    let shareURL: URL?
+    let isChanging: Bool
     let onView: () -> Void
     let onTogglePublish: () -> Void
     let onShare: () -> Void
@@ -195,10 +161,9 @@ private struct ArtifactRow: View {
                         artifact.isPublished ? "UNPUBLISH" : "PUBLISH",
                         variant: artifact.isPublished ? .danger : .primary,
                         size: .small,
-                        isLoading: isWorking,
+                        isLoading: isChanging,
                         action: onTogglePublish
                     )
-                    .disabled(isWorking)
 
                     Spacer()
                 }
@@ -206,18 +171,17 @@ private struct ArtifactRow: View {
                 HStack(spacing: CRTTheme.Spacing.sm) {
                     CRTButton("SAVE", variant: .secondary, size: .small, action: onSave)
 
-                    if artifact.shareURL != nil {
+                    if shareURL != nil {
                         CRTButton("SHARE", variant: .secondary, size: .small, action: onShare)
                     }
 
                     Spacer()
 
                     CRTButton("DELETE", variant: .danger, size: .small, action: onDelete)
-                        .disabled(isWorking)
                 }
 
-                if let url = artifact.shareURL {
-                    CRTText(url.absoluteString, style: .caption, color: theme.dim)
+                if let url = shareURL {
+                    CRTText(url.absoluteString, style: .mono, color: theme.dim)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
@@ -238,15 +202,13 @@ private struct ArtifactRow: View {
 
 // MARK: - Viewer Screen
 
-/// Full-screen sheet that renders the selected artifact's composed document in a WKWebView
-/// with a Save / Done toolbar.
 private struct ArtifactViewerScreen: View {
     @Environment(\.crtTheme) private var theme
 
     let artifact: Artifact
     @ObservedObject var viewModel: ArtifactsViewModel
-    let onSave: () -> Void
 
+    @State private var saved: URL?
     @State private var isRendering = false
     @State private var renderError: String?
 
@@ -256,8 +218,9 @@ private struct ArtifactViewerScreen: View {
                 Color.black.ignoresSafeArea()
 
                 if let html = viewModel.documentHTML {
-                    ArtifactWebView(html: html, isLoading: $isRendering, loadError: $renderError)
+                    AgentPage(html: html, runsScripts: true, isLoading: $isRendering, loadError: $renderError)
                         .ignoresSafeArea(edges: .bottom)
+                        .opacity(isRendering ? 0 : 1)
                     if isRendering { overlay("RENDERING…") }
                     if let renderError { errorOverlay(renderError) }
                 } else if viewModel.isLoadingDocument {
@@ -267,9 +230,7 @@ private struct ArtifactViewerScreen: View {
                 }
             }
             .navigationTitle(artifact.title)
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("DONE") { viewModel.closeDocument() }
@@ -277,14 +238,16 @@ private struct ArtifactViewerScreen: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
-                        onSave()
+                        Task<Void, Never> { saved = await viewModel.file(for: artifact) }
                     } label: {
                         Image(systemName: "square.and.arrow.down")
                     }
+                    .accessibilityLabel("Save")
                     .foregroundColor(theme.primary)
                     .disabled(viewModel.documentHTML == nil)
                 }
             }
+            .shareSheet(for: $saved)
         }
     }
 
@@ -309,94 +272,6 @@ private struct ArtifactViewerScreen: View {
         }
         .padding(CRTTheme.Spacing.lg)
     }
-}
-
-// MARK: - WKWebView
-
-/// Renders a self-contained, pre-sanitized artifact document via `loadHTMLString`.
-/// JavaScript is disabled and link taps open in the system browser — a read-only viewer.
-private struct ArtifactWebView: UIViewRepresentable {
-    let html: String
-    @Binding var isLoading: Bool
-    @Binding var loadError: String?
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        let pagePrefs = WKWebpagePreferences()
-        pagePrefs.allowsContentJavaScript = false
-        configuration.defaultWebpagePreferences = pagePrefs
-
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.navigationDelegate = context.coordinator
-        webView.isOpaque = false
-        webView.backgroundColor = .black
-        webView.scrollView.backgroundColor = .black
-        return webView
-    }
-
-    func updateUIView(_ webView: WKWebView, context: Context) {
-        guard context.coordinator.loadedHTML != html else { return }
-        context.coordinator.loadedHTML = html
-        DispatchQueue.main.async {
-            isLoading = true
-            loadError = nil
-        }
-        webView.loadHTMLString(html, baseURL: nil)
-    }
-
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        private let parent: ArtifactWebView
-        var loadedHTML: String?
-
-        init(_ parent: ArtifactWebView) { self.parent = parent }
-
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            parent.isLoading = false
-        }
-
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            parent.isLoading = false
-            parent.loadError = error.localizedDescription
-        }
-
-        func webView(
-            _ webView: WKWebView,
-            didFailProvisionalNavigation navigation: WKNavigation!,
-            withError error: Error
-        ) {
-            parent.isLoading = false
-            parent.loadError = error.localizedDescription
-        }
-
-        func webView(
-            _ webView: WKWebView,
-            decidePolicyFor navigationAction: WKNavigationAction,
-            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
-        ) {
-            if navigationAction.navigationType == .linkActivated,
-               let url = navigationAction.request.url {
-                UIApplication.shared.open(url)
-                decisionHandler(.cancel)
-                return
-            }
-            decisionHandler(.allow)
-        }
-    }
-}
-
-// MARK: - Share Sheet
-
-/// Thin `UIActivityViewController` wrapper for sharing the public URL or a saved `.html` file.
-private struct ArtifactShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - Preview

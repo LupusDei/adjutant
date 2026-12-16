@@ -2,14 +2,7 @@ import Foundation
 import Combine
 import AdjutantKit
 
-/// ViewModel for the Slack-style channel surface (adj-164.6.2).
-///
-/// Owns the list of channels, the currently-open channel, per-channel unread
-/// counts, and which channels the operator is a member of. It is the channel
-/// analogue of ``ChatViewModel`` but deliberately leaner: channel timelines are
-/// flat and text-first (no voice/TTS/streaming), so this VM concerns itself
-/// only with list/membership/unread state. The per-room message timeline is
-/// driven by ``ChannelView`` via the conversation-scoped message API.
+/// The channels, and the messages and members of the open one.
 @MainActor
 final class ChannelViewModel: BaseViewModel {
     // MARK: - Published State
@@ -20,26 +13,36 @@ final class ChannelViewModel: BaseViewModel {
     /// The channel currently open in the room view, or nil for the list.
     @Published private(set) var selectedChannelId: String?
 
-    /// Per-channel unread counts keyed by channel id.
-    @Published private(set) var unreadCounts: [String: Int] = [:]
-
-    /// Messages of the currently-open channel, oldest first. Empty when no
-    /// channel is open or the room has no messages.
+    /// Messages of the currently-open channel, oldest first.
     @Published private(set) var messages: [PersistentMessage] = []
+    /// Whether the server has said what is in the open channel.
+    @Published private(set) var hasLoadedMessages = false
+    @Published private(set) var hasMoreHistory = false
+    @Published private(set) var isLoadingHistory = false
+
+    private var timeline = MessageTimeline() {
+        didSet {
+            messages = timeline.messages
+            hasMoreHistory = timeline.hasOlder
+        }
+    }
 
     /// Members of the currently-open channel (adj-4wrro). Drives the roster
     /// sheet and lets the add-agent picker filter out existing members. Empty
     /// when no channel is open or the roster hasn't loaded yet.
     @Published private(set) var members: [ChannelMember] = []
+    @Published private var hasLoadedMembers = false
 
     /// Draft text for the open channel's composer.
     @Published var inputText: String = ""
+    /// What the user has started to write in the other channels.
+    private var drafts: [String: String] = [:]
 
     // MARK: - Membership
 
     /// Channels the operator has joined. Channels the user created or explicitly
     /// joined are members; this gates whether the room view lets them post.
-    private var joinedChannelIds: Set<String> = []
+    @Published private var joinedChannelIds: Set<String> = []
 
     // MARK: - Dependencies
 
@@ -48,12 +51,22 @@ final class ChannelViewModel: BaseViewModel {
     static let userMemberId = "user"
 
     private let apiClient: APIClient
+    private let live: LiveConnection
 
     // MARK: - Init
 
-    init(apiClient: APIClient? = nil) {
+    init(apiClient: APIClient? = nil, live: LiveConnection? = nil) {
         self.apiClient = apiClient ?? AppState.shared.apiClient
+        self.live = live ?? LiveConnection()
         super.init()
+
+        self.live.incomingMessage
+            .sink { [weak self] in self?.applyIncoming($0) }
+            .store(in: &cancellables)
+        self.live.$state
+            .filter { $0 == .connected }
+            .sink { [weak self] _ in self?.followOpenChannel() }
+            .store(in: &cancellables)
     }
 
     // MARK: - Lifecycle
@@ -90,11 +103,12 @@ final class ChannelViewModel: BaseViewModel {
                 self.channels.insert(channel, at: 0)
             }
             self.joinedChannelIds.insert(channel.id)
-            self.selectedChannelId = channel.id
+            self.selectChannel(channel.id)
         }
     }
 
-    /// Join a channel as the operator. On success the channel is marked a member.
+    /// Join a channel as the operator. On success the channel is marked a member, and if it is
+    /// open, its members are loaded again.
     func joinChannel(_ channelId: String) async {
         await performAsyncAction(showLoading: false) {
             try await self.apiClient.joinChannel(
@@ -103,6 +117,7 @@ final class ChannelViewModel: BaseViewModel {
                 memberKind: .user
             )
             self.joinedChannelIds.insert(channelId)
+            if self.selectedChannelId == channelId { try await self.fetchMembers(of: channelId) }
         }
     }
 
@@ -115,44 +130,74 @@ final class ChannelViewModel: BaseViewModel {
                 memberId: Self.userMemberId
             )
             self.joinedChannelIds.remove(channelId)
-            if self.selectedChannelId == channelId {
-                self.selectedChannelId = nil
-            }
+            if self.selectedChannelId == channelId { self.clearSelection() }
         }
     }
 
     // MARK: - Selection
 
-    /// Open a channel's room view. Opening a channel clears its unread badge and
-    /// resets the timeline; the room view triggers `loadMessages()` on appear so
+    /// Open a channel's room view. The view loads the messages when it appears, so that
     /// selection stays a pure, synchronous state change (no network side effect).
     func selectChannel(_ channelId: String) {
+        clearSelection()
         selectedChannelId = channelId
-        unreadCounts[channelId] = 0
-        messages = []
-        // Drop the previous room's roster so the members sheet never flashes
-        // stale members before `loadMembers()` repopulates it.
-        members = []
+        inputText = drafts[channelId] ?? ""
     }
 
     /// Close the room view and return to the channel list.
     func clearSelection() {
+        if let selectedChannelId { drafts[selectedChannelId] = inputText }
         selectedChannelId = nil
-        messages = []
+        timeline = MessageTimeline()
+        hasLoadedMessages = false
         members = []
+        hasLoadedMembers = false
+        inputText = ""
+        clearError()
     }
 
-    // MARK: - Channel timeline
+    // MARK: - The open channel
+
+    /// The room view is on screen. What is written in the channel now comes in live.
+    func channelAppeared() {
+        live.connect(to: apiClient.configuration)
+    }
+
+    func channelDisappeared() {
+        live.disconnect()
+    }
+
+    /// Runs after every reconnect, because the server has forgotten the subscription by then,
+    /// and messages may have come in meanwhile.
+    private func followOpenChannel() {
+        guard let channelId = selectedChannelId else { return }
+        live.subscribeToChannel(channelId)
+        Task { await loadMessages() }
+    }
 
     /// Load the open channel's messages, scoped strictly by conversation id.
     func loadMessages() async {
         guard let channelId = selectedChannelId else { return }
         await performAsyncAction(showLoading: messages.isEmpty) {
-            let response = try await self.apiClient.getConversationMessages(conversationId: channelId)
+            let page = try await self.apiClient.getConversationMessages(conversationId: channelId, limit: 50)
             // Guard against a race where the user switched channels mid-flight.
             guard self.selectedChannelId == channelId else { return }
-            self.messages = response.items
-                .sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
+            self.timeline.update(with: page)
+            self.hasLoadedMessages = true
+        }
+    }
+
+    func loadMoreHistory() async {
+        guard !isLoadingHistory, timeline.hasOlder,
+              let channelId = selectedChannelId, let oldest = timeline.messages.first else { return }
+        isLoadingHistory = true
+        defer { isLoadingHistory = false }
+        await performAsyncAction(showLoading: false) {
+            let page = try await self.apiClient.getConversationMessages(
+                conversationId: channelId, before: oldest.createdAt, beforeId: oldest.id, limit: 50
+            )
+            guard self.selectedChannelId == channelId else { return }
+            self.timeline.prepend(page, before: oldest)
         }
     }
 
@@ -165,19 +210,27 @@ final class ChannelViewModel: BaseViewModel {
     func loadMembers() async {
         guard let channelId = selectedChannelId else { return }
         await performAsyncAction(showLoading: false) {
-            let fetched = try await self.apiClient.getChannelMembers(channelId: channelId)
-            guard self.selectedChannelId == channelId else { return }
-            self.members = fetched
-            // Hydrate the operator's membership from the SERVER (source of truth),
-            // not just the in-memory create/join history. Without this,
-            // `joinedChannelIds` is empty after an app restart or for channels
-            // created elsewhere (web/agent), so `canSend` — which gates the send
-            // button on `isMember` — stayed false forever (dead-send-button bug).
-            if fetched.contains(where: { $0.memberId == Self.userMemberId }) {
-                self.joinedChannelIds.insert(channelId)
-            } else {
-                self.joinedChannelIds.remove(channelId)
-            }
+            try await self.fetchMembers(of: channelId)
+        }
+    }
+
+    private func fetchMembers(of channelId: String) async throws {
+        let fetched = try await apiClient.getChannelMembers(channelId: channelId)
+        guard selectedChannelId == channelId else { return }
+        members = fetched
+        hasLoadedMembers = true
+        if let index = channels.firstIndex(where: { $0.id == channelId }) {
+            channels[index].memberCount = fetched.count
+        }
+        // Hydrate the operator's membership from the SERVER (source of truth),
+        // not just the in-memory create/join history. Without this,
+        // `joinedChannelIds` is empty after an app restart or for channels
+        // created elsewhere (web/agent), so `canSend` — which gates the send
+        // button on `isMember` — stayed false forever (dead-send-button bug).
+        if fetched.contains(where: { $0.memberId == Self.userMemberId }) {
+            joinedChannelIds.insert(channelId)
+        } else {
+            joinedChannelIds.remove(channelId)
         }
     }
 
@@ -202,27 +255,30 @@ final class ChannelViewModel: BaseViewModel {
             )
             // Reload only the open channel's roster; bail if the user navigated away.
             guard self.selectedChannelId == channelId else { return }
-            let fetched = try await self.apiClient.getChannelMembers(channelId: channelId)
-            guard self.selectedChannelId == channelId else { return }
-            self.members = fetched
+            try await self.fetchMembers(of: channelId)
         }
     }
 
-    /// Post the composer's text to the open channel as the operator, then clear
-    /// the draft. The posted message is appended optimistically; the canonical
-    /// row arrives via the room-scoped WS fan-out / next load.
+    /// Post the composer's text to the open channel as the operator. If that fails, the text
+    /// goes back to the composer.
     func sendMessage() async {
         let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let channelId = selectedChannelId else { return }
         inputText = ""
         await performAsyncAction(showLoading: false) {
-            let ack = try await self.apiClient.postToChannel(
-                channelId: channelId,
-                body: text,
-                senderId: Self.userMemberId
-            )
+            let ack: SendChatMessageResponse
+            do {
+                ack = try await self.apiClient.postToChannel(
+                    channelId: channelId,
+                    body: text,
+                    senderId: Self.userMemberId
+                )
+            } catch {
+                self.returnToComposer(text, of: channelId)
+                throw error
+            }
             guard self.selectedChannelId == channelId else { return }
-            let optimistic = PersistentMessage(
+            self.timeline.add(PersistentMessage(
                 id: ack.messageId,
                 agentId: Self.userMemberId,
                 recipient: channelId,
@@ -232,25 +288,23 @@ final class ChannelViewModel: BaseViewModel {
                 conversationId: channelId,
                 createdAt: ack.timestamp,
                 updatedAt: ack.timestamp
-            )
-            if !self.messages.contains(where: { $0.id == optimistic.id }) {
-                self.messages.append(optimistic)
-            }
+            ))
         }
     }
 
-    /// Apply a real-time channel message. Routed only when it belongs to the
-    /// open channel (`WebSocketClient.shouldRouteChannel`); for other channels it
-    /// bumps the unread badge instead.
-    func applyIncoming(_ message: PersistentMessage) {
-        guard let convId = message.conversationId, !convId.isEmpty else { return }
-        if convId == selectedChannelId {
-            guard !messages.contains(where: { $0.id == message.id }) else { return }
-            messages.append(message)
-            messages.sort { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
-        } else {
-            incrementUnread(for: convId)
+    /// Keeps what couldn't be posted, unless the user is writing something else by now.
+    private func returnToComposer(_ text: String, of channelId: String) {
+        if selectedChannelId == channelId {
+            if inputText.isEmpty { inputText = text }
+        } else if drafts[channelId, default: ""].isEmpty {
+            drafts[channelId] = text
         }
+    }
+
+    /// Adds a message that came in live, if it belongs to the open channel.
+    func applyIncoming(_ message: PersistentMessage) {
+        guard let channelId = selectedChannelId, message.conversationId == channelId else { return }
+        timeline.add(message)
     }
 
     /// Whether the composer can send (non-empty draft + an open channel the
@@ -260,43 +314,20 @@ final class ChannelViewModel: BaseViewModel {
         return isMember(id) && !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Whether the user has to join the open channel before they can write in it.
+    var canJoin: Bool {
+        guard let id = selectedChannelId else { return false }
+        return hasLoadedMembers && !isMember(id)
+    }
+
     /// The currently-open channel, if any.
     var selectedChannel: Channel? {
         guard let id = selectedChannelId else { return nil }
         return channels.first(where: { $0.id == id })
     }
 
-    // MARK: - Membership / Unread queries
-
     /// Whether the operator is a member of the given channel.
     func isMember(_ channelId: String) -> Bool {
         joinedChannelIds.contains(channelId)
-    }
-
-    /// Unread count for a channel, defaulting to 0 for unknown channels.
-    func unreadCount(for channelId: String) -> Int {
-        unreadCounts[channelId] ?? 0
-    }
-
-    /// Total unread across all channels — used for the tab badge.
-    var totalUnread: Int {
-        unreadCounts.values.reduce(0, +)
-    }
-
-    // MARK: - Real-time integration
-
-    /// Apply a unread delta for a channel that is not currently open. Channels
-    /// being actively viewed do not accrue unread. Called by the real-time
-    /// layer when a channel message arrives for a non-open room.
-    func incrementUnread(for channelId: String) {
-        guard channelId != selectedChannelId else { return }
-        unreadCounts[channelId, default: 0] += 1
-    }
-
-    // MARK: - Test seams
-
-    /// Seed unread counts directly for unit tests (no network round-trip).
-    func applyUnreadCountsForTesting(_ counts: [String: Int]) {
-        unreadCounts = counts
     }
 }

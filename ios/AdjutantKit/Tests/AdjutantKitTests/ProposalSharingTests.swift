@@ -276,6 +276,18 @@ final class ProposalSharingTests: XCTestCase {
         XCTAssertEqual(vm.shareURL?.absoluteString, "https://shop.ngrok.app/p/tok0123456789abcd")
     }
 
+    /// An older server doesn't say where the page is, but it has it at the address that the app uses.
+    @MainActor
+    func testSharingViewModelKnowsTheLinkOnAnOlderServer() {
+        func link(isPublic: Bool) -> String? {
+            let proposal = makeProposal(isPublic: isPublic, shareToken: "tok0123456789abcd")
+            return ProposalSharingViewModel(proposal: proposal, apiClient: client).shareURL?.absoluteString
+        }
+
+        XCTAssertEqual(link(isPublic: true), "http://test.local/p/tok0123456789abcd")
+        XCTAssertNil(link(isPublic: false))
+    }
+
     @MainActor
     func testSharingViewModelUnpublishClearsShareURL() async {
         MockURLProtocol.mockHandler = MockURLProtocol.mockResponse(json: [
@@ -357,5 +369,14 @@ final class ProposalSharingTests: XCTestCase {
             "shareToken": token,
             "publishedAt": "2026-06-18 10:05:00"
         ]
+    }
+
+    func testMostProposalsHaveNoPageOfTheirOwn() {
+        func proposal(html: String?) -> Proposal {
+            Proposal(id: "p1", author: "raynor", title: "T", description: "D", type: .product, status: .pending, createdAt: "", updatedAt: "", html: html)
+        }
+        XCTAssertFalse(proposal(html: nil).hasPage)
+        XCTAssertFalse(proposal(html: " \n").hasPage)
+        XCTAssertTrue(proposal(html: "<h1>Why</h1>").hasPage)
     }
 }

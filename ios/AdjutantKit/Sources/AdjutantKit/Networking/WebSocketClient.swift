@@ -6,16 +6,7 @@ import Combine
 /// Messages sent from client to server
 public struct WsClientMessage: Encodable {
     public let type: String
-    public var id: String?
-    public var to: String?
-    public var body: String?
-    public var replyTo: String?
-    public var metadata: [String: String]?
-    public var state: String?
-    public var streamId: String?
-    public var seq: Int?
     public var apiKey: String?
-    public var lastSeqSeen: Int?
     /// Conversation id for `subscribe`/`unsubscribe` room-scoped fan-out
     /// (adj-164.6). Matches the server's `handleSubscribe`/`handleUnsubscribe`.
     public var conversationId: String?
@@ -27,16 +18,7 @@ public struct WsClientMessage: Encodable {
 
     public init(
         type: String,
-        id: String? = nil,
-        to: String? = nil,
-        body: String? = nil,
-        replyTo: String? = nil,
-        metadata: [String: String]? = nil,
-        state: String? = nil,
-        streamId: String? = nil,
-        seq: Int? = nil,
         apiKey: String? = nil,
-        lastSeqSeen: Int? = nil,
         conversationId: String? = nil,
         sessionId: String? = nil,
         text: String? = nil,
@@ -44,16 +26,7 @@ public struct WsClientMessage: Encodable {
         replay: Bool? = nil
     ) {
         self.type = type
-        self.id = id
-        self.to = to
-        self.body = body
-        self.replyTo = replyTo
-        self.metadata = metadata
-        self.state = state
-        self.streamId = streamId
-        self.seq = seq
         self.apiKey = apiKey
-        self.lastSeqSeen = lastSeqSeen
         self.conversationId = conversationId
         self.sessionId = sessionId
         self.text = text
@@ -66,21 +39,17 @@ public struct WsClientMessage: Encodable {
 public struct WsServerMessage: Decodable, Equatable {
     public let type: String
     public let id: String?
-    public let clientId: String?
     public let seq: Int?
     public let from: String?
     public let to: String?
     public let body: String?
     public let timestamp: String?
     public let threadId: String?
-    /// Stable conversation id for `chat_message` events. Decoded when the
-    /// backend stamps it; nil for legacy broadcasts (routing then falls back to
-    /// from/to matching). Forward-compatible with the unified conversation model.
+    /// The direct conversation or channel of a `chat_message`. Announcements come without.
     public let conversationId: String?
+    /// The pictures of a `chat_message`.
+    public let attachments: [MessageAttachment]?
     public let replyTo: String?
-    public let streamId: String?
-    public let token: String?
-    public let done: Bool?
     public let messageId: String?
     public let state: String?
     public let code: String?
@@ -102,7 +71,6 @@ public struct WsServerMessage: Decodable, Equatable {
     public init(
         type: String,
         id: String? = nil,
-        clientId: String? = nil,
         seq: Int? = nil,
         from: String? = nil,
         to: String? = nil,
@@ -110,10 +78,8 @@ public struct WsServerMessage: Decodable, Equatable {
         timestamp: String? = nil,
         threadId: String? = nil,
         conversationId: String? = nil,
+        attachments: [MessageAttachment]? = nil,
         replyTo: String? = nil,
-        streamId: String? = nil,
-        token: String? = nil,
-        done: Bool? = nil,
         messageId: String? = nil,
         state: String? = nil,
         code: String? = nil,
@@ -133,7 +99,6 @@ public struct WsServerMessage: Decodable, Equatable {
     ) {
         self.type = type
         self.id = id
-        self.clientId = clientId
         self.seq = seq
         self.from = from
         self.to = to
@@ -141,10 +106,8 @@ public struct WsServerMessage: Decodable, Equatable {
         self.timestamp = timestamp
         self.threadId = threadId
         self.conversationId = conversationId
+        self.attachments = attachments
         self.replyTo = replyTo
-        self.streamId = streamId
-        self.token = token
-        self.done = done
         self.messageId = messageId
         self.state = state
         self.code = code
@@ -234,19 +197,21 @@ public struct SessionStatusEvent: Equatable {
 // MARK: - Connection State
 
 public enum WebSocketConnectionState: Equatable {
+    /// Not connected, and not trying to.
     case disconnected
     case connecting
     case authenticating
     case connected
+    /// The connection broke or couldn't be made. The next attempt follows by itself.
     case reconnecting(attempt: Int)
 }
 
 // MARK: - WebSocket Client
 
-/// WebSocket client for real-time communication with the Adjutant backend.
-/// Handles auth handshake, reconnection, sequence tracking, and gap recovery.
+/// The live connection to the server. It logs in, and connects again when the connection breaks.
+/// What the server sent in between is lost, so load everything again after a reconnect.
 @MainActor
-public final class WebSocketClient: NSObject, Sendable {
+public final class WebSocketClient {
     // MARK: - Publishers
 
     public let messageSubject = PassthroughSubject<WsServerMessage, Never>()
@@ -259,165 +224,69 @@ public final class WebSocketClient: NSObject, Sendable {
     public let sessionDisconnectedSubject = PassthroughSubject<String, Never>()
     public let sessionStatusSubject = PassthroughSubject<SessionStatusEvent, Never>()
 
-    // MARK: - Configuration
+    // MARK: - Private State
 
     private let baseURL: URL
     private let apiKey: String?
+    private let firstRetryDelay: TimeInterval
+    private let checkInterval: TimeInterval
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
-    // MARK: - Connection State
-
-    private var webSocketTask: URLSessionWebSocketTask?
-    private var session: URLSession?
-    private var lastSeqSeen: Int = 0
-    private var reconnectAttempt = 0
-    private let maxReconnectAttempts = 10
-    private let baseReconnectDelay: TimeInterval = 1.0
-    private var reconnectTask: Task<Void, Never>?
-    private var isIntentionalDisconnect = false
-    private var isHandlingDisconnect = false
+    private let session = URLSession(configuration: .default)
+    private var socket: URLSessionWebSocketTask?
+    private var failedAttempts = 0
+    private var nextAttempt: Task<Void, Never>?
+    private var checks: Task<Void, Never>?
+    private var hasAnsweredCheck = false
 
     // MARK: - Init
 
-    /// Creates a WebSocket client.
     /// - Parameters:
-    ///   - baseURL: The API base URL (e.g., http://localhost:4201/api). The /api suffix is stripped
-    ///     and /ws/chat is appended automatically.
-    ///   - apiKey: Optional API key for authentication.
-    public init(baseURL: URL, apiKey: String? = nil) {
+    ///   - baseURL: The address of the API, such as `http://localhost:4201/api`.
+    ///   - firstRetryDelay: The wait before connecting again. It doubles with every attempt
+    ///     that fails, up to 30 seconds.
+    ///   - checkInterval: How often to check that the server still answers.
+    public init(
+        baseURL: URL, apiKey: String? = nil, firstRetryDelay: TimeInterval = 1, checkInterval: TimeInterval = 15
+    ) {
         self.baseURL = baseURL
         self.apiKey = apiKey
-        super.init()
+        self.firstRetryDelay = firstRetryDelay
+        self.checkInterval = checkInterval
     }
 
     deinit {
-        // Inline cleanup since deinit is nonisolated and can't call @MainActor methods
-        webSocketTask?.cancel(with: .goingAway, reason: nil)
-        session?.invalidateAndCancel()
-    }
-
-    // MARK: - Conversation Routing (adj-164.3.4)
-
-    /// Decide whether an incoming server message should route to the chat that
-    /// currently has `openConversationId` open with `activeRecipient`.
-    ///
-    /// Only `chat_message` events are conversation-scoped; all other types
-    /// (control plane: delivered, typing, stream_*, errors, session_*) always
-    /// route so connection state and confirmations are never dropped.
-    ///
-    /// For `chat_message`:
-    ///  - If the message carries a `conversationId`, route IFF it equals the open
-    ///    conversation id — strict, so a message stamped for another DM cannot
-    ///    bleed in (root-cause fix).
-    ///  - If it has none (legacy broadcasts), fall back to from/to matching the
-    ///    active recipient so the client keeps working before the backend stamps
-    ///    conversation ids on every broadcast.
-    nonisolated public static func shouldRoute(
-        message: WsServerMessage,
-        openConversationId: String,
-        activeRecipient: String
-    ) -> Bool {
-        guard message.type == "chat_message" else { return true }
-
-        if let convId = message.conversationId, !convId.isEmpty {
-            return convId == openConversationId
-        }
-
-        // Legacy fallback: route when either endpoint is the active recipient.
-        return message.from == activeRecipient || message.to == activeRecipient
-    }
-
-    /// Decide whether an incoming server message should route to the channel
-    /// room currently open as `openChannelId` (adj-164.6.4).
-    ///
-    /// Channels are STRICTLY conversation-id scoped — unlike DMs there is no
-    /// from/to legacy fallback. A `chat_message` routes IFF its `conversationId`
-    /// equals the open channel id, so a post for another room can never bleed in.
-    /// Non-`chat_message` types (control plane) always route.
-    nonisolated public static func shouldRouteChannel(
-        message: WsServerMessage,
-        openChannelId: String
-    ) -> Bool {
-        guard message.type == "chat_message" else { return true }
-        guard let convId = message.conversationId, !convId.isEmpty else { return false }
-        return convId == openChannelId
+        nextAttempt?.cancel()
+        checks?.cancel()
+        session.invalidateAndCancel()
     }
 
     // MARK: - Public API
 
-    /// Subscribe to a channel's room-scoped fan-out. The server only delivers a
-    /// channel post to clients that have subscribed to its conversation id.
+    public func connect() {
+        guard connectionStateSubject.value == .disconnected else { return }
+        failedAttempts = 0
+        connectionStateSubject.send(.connecting)
+        openSocket()
+    }
+
+    public func disconnect() {
+        nextAttempt?.cancel()
+        checks?.cancel()
+        socket?.cancel(with: .goingAway, reason: nil)
+        socket = nil
+        connectionStateSubject.send(.disconnected)
+    }
+
+    /// The server only sends a channel's messages to clients that have asked for them. Ask
+    /// again after every reconnect.
     public func subscribeToChannel(_ conversationId: String) {
         send(WsClientMessage(type: "subscribe", conversationId: conversationId))
     }
 
-    /// Unsubscribe from a channel's room-scoped fan-out.
     public func unsubscribeFromChannel(_ conversationId: String) {
         send(WsClientMessage(type: "unsubscribe", conversationId: conversationId))
-    }
-
-    /// Connect to the WebSocket server.
-    public func connect() {
-        guard connectionStateSubject.value == .disconnected else { return }
-        isIntentionalDisconnect = false
-        isHandlingDisconnect = false
-        reconnectAttempt = 0
-        performConnect()
-    }
-
-    /// Triggers reconnection when network is restored.
-    /// Resets the reconnect attempt counter for fresh backoff.
-    public func reconnectOnNetworkRestored() {
-        guard connectionStateSubject.value == .disconnected ||
-              connectionStateSubject.value != .connected else { return }
-        reconnectAttempt = 0
-        isIntentionalDisconnect = false
-        isHandlingDisconnect = false
-        reconnectTask?.cancel()
-        reconnectTask = nil
-        performConnect()
-    }
-
-    /// Disconnect from the WebSocket server.
-    public func disconnect() {
-        isIntentionalDisconnect = true
-        reconnectTask?.cancel()
-        reconnectTask = nil
-        webSocketTask?.cancel(with: .goingAway, reason: nil)
-        webSocketTask = nil
-        session?.invalidateAndCancel()
-        session = nil
-        connectionStateSubject.send(.disconnected)
-    }
-
-    /// Send a chat message.
-    public func sendMessage(to recipient: String, body: String, clientId: String? = nil) {
-        let msg = WsClientMessage(
-            type: "message",
-            id: clientId ?? UUID().uuidString,
-            to: recipient,
-            body: body
-        )
-        send(msg)
-    }
-
-    /// Send a typing indicator.
-    public func sendTyping(state: String = "started") {
-        let msg = WsClientMessage(type: "typing", state: state)
-        send(msg)
-    }
-
-    /// Send a sequence acknowledgment.
-    public func sendAck(seq: Int) {
-        let msg = WsClientMessage(type: "ack", seq: seq)
-        send(msg)
-    }
-
-    /// Request missed messages since last known sequence.
-    public func requestSync() {
-        let msg = WsClientMessage(type: "sync", lastSeqSeen: lastSeqSeen)
-        send(msg)
     }
 
     // MARK: - Session v2 API
@@ -458,16 +327,51 @@ public final class WebSocketClient: NSObject, Sendable {
 
     // MARK: - Private: Connection
 
-    private func performConnect() {
-        connectionStateSubject.send(.connecting)
+    private func openSocket() {
+        // Not with `waitsForConnectivity`: it waits for a change in the network, and so never
+        // notices that a server is back.
+        let socket = session.webSocketTask(with: buildWebSocketURL())
+        // A message above the limit breaks the connection. The usual limit is 1 MB.
+        socket.maximumMessageSize = 16 * 1024 * 1024
+        self.socket = socket
+        socket.resume()
+        receive(from: socket)
+        keepChecking(socket)
+    }
 
-        let wsURL = buildWebSocketURL()
-        let config = URLSessionConfiguration.default
-        config.waitsForConnectivity = true
-        session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-        webSocketTask = session?.webSocketTask(with: wsURL)
-        webSocketTask?.resume()
-        receiveMessage()
+    /// Notices when the server is gone without closing the connection, such as when the Mac
+    /// has gone to sleep.
+    private func keepChecking(_ socket: URLSessionWebSocketTask) {
+        checks?.cancel()
+        checks = Task { [weak self, checkInterval] in
+            while true {
+                self?.hasAnsweredCheck = false
+                socket.sendPing { error in
+                    guard error == nil else { return }
+                    Task { @MainActor in self?.hasAnsweredCheck = true }
+                }
+                try? await Task.sleep(nanoseconds: UInt64(checkInterval * 1_000_000_000))
+                guard !Task.isCancelled, let self else { return }
+                if !self.hasAnsweredCheck {
+                    // Receiving fails then, and that connects again.
+                    socket.cancel()
+                    return
+                }
+            }
+        }
+    }
+
+    private func connectLater() {
+        socket = nil
+        failedAttempts += 1
+        connectionStateSubject.send(.reconnecting(attempt: failedAttempts))
+
+        let delay = min(firstRetryDelay * pow(2, Double(failedAttempts - 1)), 30)
+        nextAttempt = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.openSocket()
+        }
     }
 
     private func buildWebSocketURL() -> URL {
@@ -491,69 +395,48 @@ public final class WebSocketClient: NSObject, Sendable {
 
     // MARK: - Private: Message Handling
 
-    private func receiveMessage() {
-        webSocketTask?.receive { [weak self] result in
-            Task { @MainActor in
-                guard let self = self else { return }
+    private func receive(from socket: URLSessionWebSocketTask) {
+        socket.receive { [weak self] result in
+            Task { @MainActor [weak self] in
+                // One that was closed or replaced has nothing more to say.
+                guard let self, socket === self.socket else { return }
                 switch result {
-                case .success(let message):
-                    switch message {
-                    case .string(let text):
-                        self.handleRawMessage(text)
-                    case .data(let data):
-                        if let text = String(data: data, encoding: .utf8) {
-                            self.handleRawMessage(text)
-                        }
-                    @unknown default:
-                        break
-                    }
-                    self.receiveMessage()
+                case .success(.string(let text)):
+                    self.handle(Data(text.utf8))
+                case .success(.data(let data)):
+                    self.handle(data)
+                case .success:
+                    break
                 case .failure:
-                    self.handleDisconnection()
+                    self.connectLater()
+                    return
                 }
+                self.receive(from: socket)
             }
         }
     }
 
-    private func handleRawMessage(_ text: String) {
-        guard let data = text.data(using: .utf8),
-              let msg = try? decoder.decode(WsServerMessage.self, from: data) else {
+    private func handle(_ data: Data) {
+        let msg: WsServerMessage
+        do {
+            msg = try decoder.decode(WsServerMessage.self, from: data)
+        } catch {
+            print("[WebSocketClient] Skipped a message that can't be read: \(error)")
             return
-        }
-
-        // Update sequence tracking for ALL message types (not just default case)
-        if let seq = msg.seq {
-            lastSeqSeen = max(lastSeqSeen, seq)
         }
 
         switch msg.type {
         case "auth_challenge":
             connectionStateSubject.send(.authenticating)
-            let authMsg = WsClientMessage(type: "auth_response", apiKey: apiKey ?? "")
-            send(authMsg)
+            send(WsClientMessage(type: "auth_response", apiKey: apiKey ?? ""))
 
         case "connected":
+            failedAttempts = 0
             connectionStateSubject.send(.connected)
-            reconnectAttempt = 0
-            isHandlingDisconnect = false
-            if let lastSeq = msg.lastSeq, lastSeqSeen > 0 && lastSeqSeen < lastSeq {
-                requestSync()
-            }
-
-        case "sync_response":
-            if let missed = msg.missed {
-                for m in missed {
-                    if let seq = m.seq {
-                        lastSeqSeen = max(lastSeqSeen, seq)
-                    }
-                    messageSubject.send(m)
-                }
-            }
 
         case "error":
-            if msg.code == "auth_failed" || msg.code == "auth_timeout" {
-                connectionStateSubject.send(.disconnected)
-            }
+            // A wrong key doesn't become right by trying again.
+            if msg.code == "auth_failed" { disconnect() }
             messageSubject.send(msg)
 
         // Session v2 message types
@@ -605,87 +488,9 @@ public final class WebSocketClient: NSObject, Sendable {
         }
     }
 
-    // MARK: - Private: Sending
-
     private func send(_ msg: WsClientMessage) {
-        guard let data = try? encoder.encode(msg),
-              let text = String(data: data, encoding: .utf8) else { return }
-        webSocketTask?.send(.string(text)) { _ in }
-    }
-
-    // MARK: - Private: Reconnection
-
-    private func handleDisconnection() {
-        // Guard against multiple simultaneous calls (receive failure + delegate callbacks)
-        guard !isHandlingDisconnect else { return }
-        isHandlingDisconnect = true
-
-        // Cancel any pending reconnect before proceeding
-        reconnectTask?.cancel()
-        reconnectTask = nil
-
-        guard !isIntentionalDisconnect else {
-            connectionStateSubject.send(.disconnected)
-            isHandlingDisconnect = false
-            return
-        }
-        guard reconnectAttempt < maxReconnectAttempts else {
-            connectionStateSubject.send(.disconnected)
-            isHandlingDisconnect = false
-            return
-        }
-
-        reconnectAttempt += 1
-        connectionStateSubject.send(.reconnecting(attempt: reconnectAttempt))
-
-        // Clean up old session BEFORE scheduling delayed reconnect.
-        // Mark session as stale so delegate callbacks from invalidation are ignored.
-        let oldSession = session
-        webSocketTask = nil
-        session = nil
-        oldSession?.invalidateAndCancel()
-
-        let delay = min(baseReconnectDelay * pow(2.0, Double(reconnectAttempt - 1)), 30.0)
-        reconnectTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            self?.isHandlingDisconnect = false
-            self?.performConnect()
-        }
-    }
-}
-
-// MARK: - URLSessionWebSocketDelegate
-
-extension WebSocketClient: URLSessionWebSocketDelegate {
-    nonisolated public func urlSession(
-        _ session: URLSession,
-        webSocketTask: URLSessionWebSocketTask,
-        didOpenWithProtocol protocol: String?
-    ) {
-        // Connection opened, waiting for auth_challenge
-    }
-
-    nonisolated public func urlSession(
-        _ session: URLSession,
-        webSocketTask: URLSessionWebSocketTask,
-        didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
-        reason: Data?
-    ) {
-        Task { @MainActor in
-            guard session === self.session else { return }
-            self.handleDisconnection()
-        }
-    }
-
-    nonisolated public func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        didCompleteWithError error: (any Error)?
-    ) {
-        Task { @MainActor in
-            guard error != nil, session === self.session else { return }
-            self.handleDisconnection()
-        }
+        guard let data = try? encoder.encode(msg) else { return }
+        // If it fails, so does receiving, and that connects again.
+        socket?.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
     }
 }
