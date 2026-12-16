@@ -27,7 +27,7 @@ export default defineConfig({
     env: {
       BACKEND_LOG_LEVEL: "warn",
     },
-    setupFiles: ["tests/setup/isolate-home.ts"],
+    setupFiles: ["tests/setup/isolate-home.ts", "tests/setup/listen-on-loopback.ts"],
     include: ["tests/**/*.test.ts"],
     exclude: ["tests/acceptance/**"],
     coverage: {
