@@ -3,6 +3,11 @@ import express from "express";
 import { agentsRouter, costsRouter, createArtifactsRouter, createAvatarRouter, createCallsignsRouter, createEventsRouter, createMessagesRouter, createOverviewRouter, createPersonasRouter, createProjectsRouter, createProposalsRouter, createPublicArtifactsRouter, createPublicProposalsRouter, createQuestionsRouter, createSchedulesRouter, createTasksRouter, createWebhooksRouter, devicesRouter, keysRouter, mcpRouter, sessionsRouter, statusRouter, tunnelRouter, voiceRouter } from "./routes/index.js";
 import { createPublicPagesApp } from "./routes/public-pages.js";
 import { claudeHooksRouter } from "./routes/claude-hooks.js";
+import { createPersonaHookRouter } from "./routes/persona-hook.js";
+import { createSessionLaunchRouter } from "./routes/session-launches.js";
+import { createSessionLaunchStore } from "./services/session-launch-store.js";
+import { createSessionLauncher } from "./services/session-launcher.js";
+import { createSessionPersonas } from "./services/session-personas.js";
 import { createClaudeSessionStore } from "./services/claude-session-store.js";
 import { createClaudeSessionService, setClaudeSessionService } from "./services/claude-session-service.js";
 import { projectContextAt } from "./services/mcp-identity.js";
@@ -122,6 +127,28 @@ setAgentStatusStore(agentStatusStore);
 const hydratedCount = hydrateStatusesFromStore();
 logInfo(`Hydrated ${hydratedCount} agent status snapshot(s) from persistence`);
 
+// Sessions Adjutant starts, and the personas sessions take on. The service below asks them for
+// a session's name and details, so they come first.
+const sessionLaunchStore = createSessionLaunchStore(messageDb);
+const sessionPersonas = createSessionPersonas({
+  store: sessionLaunchStore,
+  personas: createPersonaService(messageDb),
+  memoryStore: createMemoryStore(messageDb),
+  messageStore,
+});
+const claudeSessionRecords = createClaudeSessionStore(messageDb);
+const sessionLauncher = createSessionLauncher({
+  store: sessionLaunchStore,
+  personas: sessionPersonas,
+  personaService: createPersonaService(messageDb),
+  project: (projectId) => {
+    const project = getProject(projectId).data;
+    return project?.id === projectId ? project : undefined;
+  },
+  adjutantUrl: `http://127.0.0.1:${PORT}`,
+  pidOf: (sessionId) => claudeSessionRecords.get(sessionId)?.pid ?? undefined,
+});
+
 // The Claude Code sessions on this computer, as the plugin's hooks report them, and the messages
 // that Adjutant passes to them.
 const claudeSessions = createClaudeSessionService({
@@ -131,6 +158,11 @@ const claudeSessions = createClaudeSessionService({
   projectName: (projectId) => getProject(projectId).data?.name,
   broadcast: (session) => {
     wsBroadcast({ type: "claude_session", claudeSession: session });
+  },
+  nameFor: (ownName) => sessionPersonas.nameFor(ownName),
+  describe: (record) => {
+    const persona = sessionPersonas.personaOf(record.agentId);
+    return { persona: persona ? { id: persona.id, name: persona.name } : null, ...sessionLauncher.describe(record.id) };
   },
 });
 setClaudeSessionService(claudeSessions);
@@ -369,6 +401,7 @@ app.use("/api/status", statusRouter);
 app.use("/api/tunnel", tunnelRouter);
 app.use("/api/keys", keysRouter);
 app.use("/api/voice", voiceRouter);
+app.use("/api/sessions", createSessionLaunchRouter({ launcher: sessionLauncher, personas: sessionPersonas }));
 app.use("/api/sessions", sessionsRouter);
 app.use("/api/costs", costsRouter);
 
@@ -456,6 +489,7 @@ setInterval(() => {
 app.use("/mcp", mcpRouter);
 // The hooks of Claude Code sessions on this computer. Like /mcp, they need no API key.
 app.use("/hooks/claude", claudeHooksRouter);
+app.use("/hooks/persona", createPersonaHookRouter({ launcher: sessionLauncher, personas: sessionPersonas }));
 
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });

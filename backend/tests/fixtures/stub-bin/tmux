@@ -1,0 +1,87 @@
+#!/bin/sh
+# Stands in for tmux in the tests and the sandbox, so that they never start a real Claude Code.
+#
+# It does what session-launcher.ts asks of tmux, with plain processes: `new-session` runs the
+# command in the background with the given folder and environment, and keeps its output, its
+# arguments and its process id in $STUB_TMUX_DIR/<socket>/<session>.*; `capture-pane` prints the
+# output, `list-panes` says whether the process still runs, `kill-session` hangs up on it.
+
+state="${STUB_TMUX_DIR:-${TMPDIR:-/tmp}/adjutant-stub-tmux}"
+socket=default
+if [ "${1:-}" = "-L" ]; then
+  socket="$2"
+  shift 2
+fi
+dir="$state/$socket"
+mkdir -p "$dir"
+command="${1:-}"
+[ $# -gt 0 ] && shift
+
+target() {
+  while [ $# -gt 0 ]; do
+    if [ "$1" = "-t" ]; then
+      printf '%s' "$2"
+      return
+    fi
+    shift
+  done
+}
+
+running() {
+  [ -f "$dir/$1.pid" ] && kill -0 "$(cat "$dir/$1.pid")" 2>/dev/null
+}
+
+case "$command" in
+  new-session)
+    name=""
+    folder="$PWD"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -d) shift ;;
+        -s) name="$2"; shift 2 ;;
+        -c) folder="$2"; shift 2 ;;
+        -x | -y) shift 2 ;;
+        -e) export "$2"; shift 2 ;;
+        --) shift; break ;;
+        *) break ;;
+      esac
+    done
+    if [ -f "$dir/$name.pid" ]; then
+      echo "duplicate session: $name" >&2
+      exit 1
+    fi
+    printf '%s\n' "$@" >"$dir/$name.args"
+    (cd "$folder" && exec "$@") >"$dir/$name.log" 2>&1 </dev/null &
+    echo $! >"$dir/$name.pid"
+    ;;
+  has-session)
+    running "$(target "$@")"
+    ;;
+  list-panes)
+    name="$(target "$@")"
+    if [ ! -f "$dir/$name.pid" ]; then
+      echo "can't find session: $name" >&2
+      exit 1
+    fi
+    if running "$name"; then echo 0; else echo 1; fi
+    ;;
+  capture-pane)
+    name="$(target "$@")"
+    [ -f "$dir/$name.log" ] && cat "$dir/$name.log"
+    ;;
+  kill-session)
+    name="$(target "$@")"
+    if [ ! -f "$dir/$name.pid" ]; then
+      echo "can't find session: $name" >&2
+      exit 1
+    fi
+    kill -HUP "$(cat "$dir/$name.pid")" 2>/dev/null
+    rm -f "$dir/$name.pid"
+    ;;
+  set-option)
+    ;;
+  *)
+    echo "the stand-in for tmux can't $command" >&2
+    exit 1
+    ;;
+esac

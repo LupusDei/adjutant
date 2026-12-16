@@ -57,6 +57,9 @@ export interface PersonaService {
   /** Link a callsign to a persona. Uses INSERT OR IGNORE for race-condition safety. */
   linkCallsignPersona(callsign: string, personaId: string): void;
 
+  /** The callsign a persona goes by: the first one linked to it. Null if it has none. */
+  getCallsignOfPersona(personaId: string): string | null;
+
   /** Update the source field of a persona (hand-crafted vs self-generated). */
   updatePersonaSource?(id: string, source: "hand-crafted" | "self-generated"): void;
 
@@ -139,6 +142,10 @@ export function createPersonaService(db: Database.Database): PersonaService {
     INSERT OR IGNORE INTO callsign_personas (callsign, persona_id)
     VALUES (?, ?)
   `);
+
+  const getCallsignOfPersonaStmt = db.prepare(
+    "SELECT callsign FROM callsign_personas WHERE persona_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1",
+  );
 
   const updateSourceStmt = db.prepare(
     "UPDATE personas SET source = ? WHERE id = ?",
@@ -252,6 +259,11 @@ export function createPersonaService(db: Database.Database): PersonaService {
 
     linkCallsignPersona(callsign: string, personaId: string): void {
       linkCallsignStmt.run(callsign, personaId);
+    },
+
+    getCallsignOfPersona(personaId: string): string | null {
+      const row = getCallsignOfPersonaStmt.get(personaId) as { callsign: string } | undefined;
+      return row?.callsign ?? null;
     },
 
     updatePersonaSource(id: string, source: "hand-crafted" | "self-generated"): void {

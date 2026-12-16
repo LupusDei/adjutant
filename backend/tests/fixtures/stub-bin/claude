@@ -1,0 +1,47 @@
+#!/bin/sh
+# Stands in for Claude Code in the tests and the sandbox.
+#
+# `claude auth status` answers like the real one: logged in, unless STUB_CLAUDE_LOGGED_IN=0.
+# Otherwise it plays a session: prints its arguments, runs the plugin's real SessionStart hooks
+# (hooks/persona.sh and hooks/report.sh) with its own process id, as Claude Code would, prints what
+# persona.sh answered, and runs until it is hung up on, when it reports SessionEnd.
+#
+# STUB_CLAUDE_SCREEN makes it show that text instead and wait, as Claude Code does at a question
+# it asks once; with STUB_CLAUDE_EXIT=1 it exits after showing it.
+
+if [ "${1:-}" = "auth" ] && [ "${2:-}" = "status" ]; then
+  if [ "${STUB_CLAUDE_LOGGED_IN:-1}" = "1" ]; then
+    echo '{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty"}'
+    exit 0
+  fi
+  echo '{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}'
+  exit 1
+fi
+
+echo "claude $*"
+session=""
+source=startup
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --session-id) session="$2"; shift 2 ;;
+    --resume) session="$2"; source=resume; shift 2 ;;
+    *) shift ;;
+  esac
+done
+
+if [ -n "${STUB_CLAUDE_SCREEN:-}" ]; then
+  printf '%s\n' "$STUB_CLAUDE_SCREEN"
+  [ "${STUB_CLAUDE_EXIT:-0}" = "1" ] && exit 1
+  while :; do sleep 1; done
+fi
+
+hooks="$(cd "$(dirname "$0")/../../../.." && pwd)/hooks"
+input=$(printf '{"session_id":"%s","hook_event_name":"SessionStart","source":"%s","cwd":"%s"}' "$session" "$source" "$PWD")
+printf '%s' "$input" | "$hooks/persona.sh" $$
+printf '%s' "$input" | "$hooks/report.sh" $$ >/dev/null
+
+trap 'printf "{\"session_id\":\"%s\",\"hook_event_name\":\"SessionEnd\",\"cwd\":\"%s\"}" "$session" "$PWD" | "$hooks/report.sh" $$ >/dev/null; exit 0' HUP TERM INT
+while :; do
+  sleep 1 &
+  wait $!
+done
