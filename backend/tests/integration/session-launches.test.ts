@@ -293,6 +293,16 @@ describe("starting a session", () => {
     expect(stub(onlyTmuxSession(), "args")).toContain("--permission-mode\nbypassPermissions\n");
   });
 
+  it("gives the session a shell's environment, not the server's keys", async () => {
+    Object.assign(launcherEnv, { RUNWAYML_API_SECRET: "rw-test", ANTHROPIC_API_KEY: "sk-test" });
+    await start({});
+    const names = stub(onlyTmuxSession(), "log").split("\n").find((line) => line.startsWith("environment:")) ?? "";
+    expect(names).toContain(" ADJUTANT_AGENT_ID ");
+    expect(names).toContain(" ADJUTANT_URL ");
+    expect(names).not.toContain("RUNWAYML_API_SECRET");
+    expect(names).not.toContain("ANTHROPIC_API_KEY");
+  });
+
   it("gives a session without a persona a name of its own and no system prompt file", async () => {
     const result = await start({});
     const session = result.body.data.session as ClaudeSession;

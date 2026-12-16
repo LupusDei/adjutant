@@ -148,6 +148,9 @@ export interface SessionLauncher {
   describe(sessionId: string): { startedByAdjutant: boolean; permissionMode: PermissionMode | null };
 }
 
+/** The environment a session gets from Adjutant's (see sessionEnv). `STUB_` is for the stand-ins. */
+const SESSION_ENV_KEYS = new Set(["HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "CLAUDE_CONFIG_DIR"]);
+
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Plain words for the user, for each question Claude Code asks only once. */
@@ -227,7 +230,20 @@ export function createSessionLauncher(deps: SessionLauncherDeps): SessionLaunche
     return undefined;
   }
 
-  const tmux = (tmuxPath: string, ...args: string[]): Promise<RunResult> => run(tmuxPath, ["-L", socket, ...args], env);
+  /**
+   * What the sessions get of Adjutant's environment: what a shell would have, and no more. The
+   * server's own keys (backend/.env) stay with it, and an API key would make Claude Code use it
+   * instead of the user's account, with which Remote Control doesn't work.
+   */
+  const sessionEnv = (): NodeJS.ProcessEnv => ({
+    ...Object.fromEntries(
+      Object.entries(env).filter(([key]) => SESSION_ENV_KEYS.has(key) || key.startsWith("STUB_") || key.startsWith("LC_")),
+    ),
+    PATH: searchPath.join(delimiter),
+  });
+
+  const tmux = (tmuxPath: string, ...args: string[]): Promise<RunResult> =>
+    run(tmuxPath, ["-L", socket, ...args], sessionEnv());
 
   function failure(status: 404 | 409 | 422 | 503, problem: Problem, message: string): StartResult {
     return { ok: false, status, problem, message };
@@ -239,7 +255,7 @@ export function createSessionLauncher(deps: SessionLauncherDeps): SessionLaunche
     if (claude === undefined) {
       return { status: 503, problem: "claude_missing", message: "Claude Code isn't installed on this Mac, or Adjutant can't find it." };
     }
-    const auth = await run(claude, ["auth", "status"], env);
+    const auth = await run(claude, ["auth", "status"], sessionEnv());
     try {
       const status = JSON.parse(auth.stdout) as { loggedIn?: unknown };
       if (status.loggedIn === false) {

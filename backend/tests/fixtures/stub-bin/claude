@@ -2,7 +2,7 @@
 # Stands in for Claude Code in the tests and the sandbox.
 #
 # `claude auth status` answers like the real one: logged in, unless STUB_CLAUDE_LOGGED_IN=0.
-# Otherwise it plays a session: prints its arguments, runs the plugin's real SessionStart hooks
+# Otherwise it plays a session: prints its arguments and the names in its environment, runs the plugin's real SessionStart hooks
 # (hooks/persona.sh and hooks/report.sh) with its own process id, as Claude Code would, prints what
 # persona.sh answered, and runs until it is hung up on, when it reports SessionEnd.
 #
@@ -19,6 +19,7 @@ if [ "${1:-}" = "auth" ] && [ "${2:-}" = "status" ]; then
 fi
 
 echo "claude $*"
+echo "environment: $(env | cut -d= -f1 | sort | tr '\n' ' ')"
 session=""
 source=startup
 while [ $# -gt 0 ]; do
