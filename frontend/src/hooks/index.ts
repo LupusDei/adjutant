@@ -19,8 +19,6 @@ export { useOverseerNotifications } from "./useOverseerNotifications";
 export type { UseOverseerNotificationsReturn, OverseerNotificationSettings } from "./useOverseerNotifications";
 
 
-export { useSwarmAgents } from "./useSwarmAgents";
-export type { UseSwarmAgentsResult } from "./useSwarmAgents";
 
 export { useChatMessages } from "./useChatMessages";
 export type { UseChatMessagesResult } from "./useChatMessages";

@@ -13,7 +13,6 @@ export const BRIDGE_READONLY_TOOLS = [
   'list_agents',
   'list_questions',
   'list_tasks',
-  'get_auto_develop_status',
 ] as const;
 
 export type BridgeToolName = (typeof BRIDGE_READONLY_TOOLS)[number];

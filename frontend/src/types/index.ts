@@ -59,16 +59,12 @@ export interface CrewMember {
   /** Estimated context window usage percentage (0-100) */
   contextPercent?: number;
   /**
-   * adj-xugvt: how the fleet reaches this agent — "tmux" (a local session) or
-   * "mcp" (a connection only, e.g. an off-platform agent).
+   * How messages reach this agent: "claude" (a Claude Code session that reports to Adjutant
+   * through the plugin's hooks, and gets them at its next stop) or "mcp" (a connection only,
+   * which has to read them itself).
    */
-  transport?: 'tmux' | 'mcp';
-  /**
-   * adj-xugvt: whether a prompt can be injected into a local session. An
-   * MCP-only agent is messageable but NOT injectable, so session-bound controls
-   * (kill, terminal stream) must not be offered for it. Absent means "unknown",
-   * which is treated as injectable so older payloads keep working.
-   */
+  transport?: 'claude' | 'mcp';
+  /** Whether messages are handed to the agent's session. False for an MCP-only agent. */
   injectable?: boolean;
 }
 
@@ -295,18 +291,25 @@ export interface Artifact {
   updatedAt: string;
 }
 
-export interface SessionInfo {
+/** What a Claude Code session is doing, as its hooks report it. */
+export type ClaudeSessionStatus = 'working' | 'waiting' | 'finished' | 'ended';
+
+/** A Claude Code session on the user's computer (GET /api/sessions). */
+export interface ClaudeSession {
   id: string;
-  name: string;
-  tmuxSession: string;
-  tmuxPane: string;
-  projectPath: string;
-  status: string;
-  workspaceType: string;
-  connectedClients: string[];
-  pipeActive: boolean;
-  createdAt: string;
-  lastActivity: string;
+  /** The agent the session is in Adjutant: messages to this id reach it. */
+  agentId: string;
+  projectId: string | null;
+  projectName: string | null;
+  cwd: string;
+  /** What the session was last asked, shortened. */
+  title: string | null;
+  status: ClaudeSessionStatus;
+  startedAt: string;
+  lastActivityAt: string;
+  endedAt: string | null;
+  /** Opens the session in the Claude app, while Remote Control is on for it. */
+  remoteUrl: string | null;
 }
 
 // ============================================================================
@@ -546,35 +549,5 @@ export function emptyTraits(): TraitValues {
   }
   return traits as TraitValues;
 }
-
-// ============================================================================
-// Auto-Develop Types
-// ============================================================================
-
-/** Status of the auto-develop loop for a project. */
-export interface AutoDevelopStatus {
-  enabled: boolean;
-  paused: boolean;
-  pausedAt: string | null;
-  currentPhase: string | null;
-  activeCycleId: string | null;
-  visionContext: string | null;
-  proposals: { inReview: number; accepted: number; escalated: number; dismissed: number };
-  cycleStats: { totalCycles: number; completedCycles: number; currentCycleNumber: number };
-  productOwner: string | null;
-}
-
-/** Phases of the auto-develop loop in order. */
-export const AUTO_DEVELOP_PHASES = [
-  'ANALYZE',
-  'IDEATE',
-  'REVIEW',
-  'GATE',
-  'PLAN',
-  'EXECUTE',
-  'VALIDATE',
-] as const;
-
-export type AutoDevelopPhase = (typeof AUTO_DEVELOP_PHASES)[number];
 
 export * from './tasks';

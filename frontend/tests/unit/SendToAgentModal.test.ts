@@ -36,11 +36,9 @@ const mockAgents: CrewMember[] = [
   } as CrewMember,
 ];
 
-const { mockAgentList, mockMessagesSend, mockSessionsCreate, mockSessionsSendInput, mockProjectsList } = vi.hoisted(() => ({
+const { mockAgentList, mockMessagesSend, mockProjectsList } = vi.hoisted(() => ({
   mockAgentList: vi.fn(),
   mockMessagesSend: vi.fn(),
-  mockSessionsCreate: vi.fn(),
-  mockSessionsSendInput: vi.fn(),
   mockProjectsList: vi.fn(),
 }));
 
@@ -48,10 +46,6 @@ vi.mock("../../src/services/api", () => {
   const apiObj = {
     agents: { list: mockAgentList },
     messages: { send: mockMessagesSend },
-    sessions: {
-      create: mockSessionsCreate,
-      sendInput: mockSessionsSendInput,
-    },
     projects: { list: mockProjectsList },
   };
   return {
@@ -70,21 +64,6 @@ describe("SendToAgentModal", () => {
     mockAgentList.mockResolvedValue(mockAgents);
     mockProjectsList.mockResolvedValue([{ id: "proj-1", name: "adjutant", path: "/Users/Reason/code/ai/adjutant", mode: "swarm" }]);
     mockMessagesSend.mockResolvedValue({ messageId: "m1", timestamp: "2026-02-24T00:00:00Z" });
-    mockSessionsCreate.mockResolvedValue({
-      id: "s1",
-      name: "probe",
-      tmuxSession: "adj-probe",
-      tmuxPane: "%0",
-      projectPath: "/test",
-      mode: "swarm",
-      status: "idle",
-      workspaceType: "primary",
-      connectedClients: [],
-      pipeActive: false,
-      createdAt: "2026-02-24T00:00:00Z",
-      lastActivity: "2026-02-24T00:00:00Z",
-    });
-    mockSessionsSendInput.mockResolvedValue({ sent: true });
   });
 
   afterEach(() => {
@@ -103,12 +82,11 @@ describe("SendToAgentModal", () => {
     );
   }
 
-  it("renders modal with header and tabs", () => {
+  it("renders modal with header, and no way to start an agent", () => {
     renderModal();
 
     expect(screen.getByText("SEND TO AGENT")).toBeTruthy();
-    expect(screen.getByText("EXISTING AGENT")).toBeTruthy();
-    expect(screen.getByText("SPAWN NEW")).toBeTruthy();
+    expect(screen.queryByText("SPAWN NEW")).toBeNull();
   });
 
   it("shows proposal summary", () => {
@@ -157,7 +135,7 @@ describe("SendToAgentModal", () => {
     renderModal();
 
     await waitFor(() => {
-      expect(screen.getByText("NO ACTIVE AGENTS FOUND")).toBeTruthy();
+      expect(screen.getByText(/NO ACTIVE AGENTS FOUND/)).toBeTruthy();
     });
   });
 
@@ -193,53 +171,6 @@ describe("SendToAgentModal", () => {
     });
   });
 
-  it("switches to spawn tab", () => {
-    renderModal();
-
-    fireEvent.click(screen.getByText("SPAWN NEW"));
-
-    expect(screen.getByText("CALLSIGN (OPTIONAL)")).toBeTruthy();
-    expect(screen.getByText("SPAWN & SEND")).toBeTruthy();
-  });
-
-  it("spawns new agent and sends proposal", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    renderModal();
-
-    fireEvent.click(screen.getByText("SPAWN NEW"));
-    fireEvent.click(screen.getByText("SPAWN & SEND"));
-
-    await waitFor(() => {
-      expect(mockSessionsCreate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          mode: "swarm",
-          workspaceType: "primary",
-        })
-      );
-    });
-
-    vi.useRealTimers();
-  });
-
-  it("spawns agent with custom callsign", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    renderModal();
-
-    fireEvent.click(screen.getByText("SPAWN NEW"));
-
-    const input = screen.getByPlaceholderText("Auto-assigned if empty...");
-    fireEvent.change(input, { target: { value: "zeratul" } });
-    fireEvent.click(screen.getByText("SPAWN & SEND"));
-
-    await waitFor(() => {
-      expect(mockSessionsCreate).toHaveBeenCalledWith(
-        expect.objectContaining({ name: "zeratul" })
-      );
-    });
-
-    vi.useRealTimers();
-  });
-
   it("closes on escape key", () => {
     renderModal();
 
@@ -269,21 +200,5 @@ describe("SendToAgentModal", () => {
     await waitFor(() => {
       expect(screen.getByText(/ERROR:/)).toBeTruthy();
     });
-  });
-
-  it("shows error when spawn fails", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    mockSessionsCreate.mockRejectedValue(new Error("Spawn failed"));
-
-    renderModal();
-
-    fireEvent.click(screen.getByText("SPAWN NEW"));
-    fireEvent.click(screen.getByText("SPAWN & SEND"));
-
-    await waitFor(() => {
-      expect(screen.getByText(/ERROR:/)).toBeTruthy();
-    });
-
-    vi.useRealTimers();
   });
 });

@@ -15,7 +15,7 @@ import type {
   UnreadCount,
   Proposal,
   Artifact,
-  SessionInfo,
+  ClaudeSession,
   ProjectInfo,
   ProjectHealth,
   ProjectStyleGuide,
@@ -24,7 +24,6 @@ import type {
   CreatePersonaInput,
   UpdatePersonaInput,
   CallsignListResponse,
-  AutoDevelopStatus,
   UploadResult,
   RemoteAddresses,
   AccessKey,
@@ -217,39 +216,6 @@ export const api = {
     async check(): Promise<{ healthy: boolean; issues: string[] }> {
       return apiFetch('/agents/health');
     },
-
-    /**
-     * Spawn a new agent session.
-     * When personaId is provided, the agent gets the persona's prompt and auto-suffixed name.
-     */
-    async spawn(params: {
-      personaId?: string;
-      projectPath?: string;
-      projectId?: string;
-      callsign?: string;
-    }): Promise<{
-      sessionId: string;
-      callsign: string;
-      projectPath: string;
-      spawned: boolean;
-      personaId?: string;
-      personaName?: string;
-    }> {
-      return apiFetch('/agents/spawn', { method: 'POST', body: params });
-    },
-
-    /**
-     * Get terminal content for a swarm agent by session ID.
-     * Returns plain text terminal output for lightweight display.
-     */
-    async getSessionTerminal(sessionId: string): Promise<{
-      content: string;
-      sessionId: string;
-      sessionName: string;
-      timestamp: string;
-    }> {
-      return apiFetch(`/agents/session/${encodeURIComponent(sessionId)}/terminal`);
-    },
   },
 
   /**
@@ -333,31 +299,13 @@ export const api = {
   },
 
   /**
-   * Session operations.
+   * The Claude Code sessions that report to Adjutant. They are started in the Claude apps; to
+   * write to one, send a message to its agentId.
    */
   sessions: {
-    async list(): Promise<SessionInfo[]> {
+    /** Open Claude Code sessions, and those that ended in the last day, newest first. */
+    async list(): Promise<ClaudeSession[]> {
       return apiFetch('/sessions');
-    },
-
-    async create(params: {
-      projectPath?: string;
-      projectId?: string;
-      name?: string;
-      workspaceType?: 'primary' | 'worktree' | 'copy';
-    }): Promise<SessionInfo> {
-      return apiFetch('/sessions', { method: 'POST', body: params });
-    },
-
-    async sendInput(sessionId: string, text: string): Promise<{ sent: boolean }> {
-      return apiFetch(`/sessions/${encodeURIComponent(sessionId)}/input`, {
-        method: 'POST',
-        body: { text },
-      });
-    },
-
-    async kill(sessionId: string): Promise<{ killed: boolean }> {
-      return apiFetch(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
     },
   },
 
@@ -394,17 +342,6 @@ export const api = {
       return apiFetch('/projects', { method: 'POST', body: params });
     },
 
-    async updateAutoDevelop(id: string, autoDevelop: boolean, visionContext?: string): Promise<ProjectInfo> {
-      return apiFetch(`/projects/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        body: { autoDevelop, visionContext },
-      });
-    },
-
-    async getAutoDevelopStatus(id: string): Promise<AutoDevelopStatus> {
-      return apiFetch(`/projects/${encodeURIComponent(id)}/auto-develop`);
-    },
-
     /**
      * Read a project's proposal style guide (brand color, adj-201).
      * An unset guide returns both colors as `null` — a valid, non-error state.
@@ -425,18 +362,6 @@ export const api = {
       return apiFetch(`/projects/${encodeURIComponent(id)}/style-guide`, {
         method: 'PUT',
         body: input,
-      });
-    },
-  },
-
-  /**
-   * Swarm operations.
-   */
-  swarms: {
-    async addAgent(swarmId: string, name?: string): Promise<{ id: string; name: string }> {
-      return apiFetch(`/swarms/${encodeURIComponent(swarmId)}/agents`, {
-        method: 'POST',
-        body: name ? { name } : {},
       });
     },
   },

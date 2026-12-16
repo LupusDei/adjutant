@@ -1,10 +1,10 @@
 /**
  * Tests for adj-139.3.6: OverviewDashboard polling stabilization.
  *
- * Before this fix, the 15s auto-develop polling effect depended on
- * `fetchAutoDevelopStatus` (which depends on `activeProjectId`). Changing
- * project tore down and re-created the interval. Under heavy churn this
- * left orphan intervals and caused excessive renders.
+ * Before this fix, a 15s polling effect depended on the selected project.
+ * Changing project tore down and re-created the interval. Under heavy churn
+ * this left orphan intervals and caused excessive renders. (That poll was for
+ * auto-develop, which is gone; the timeline poll must keep the same promise.)
  *
  * After this fix:
  *  - setInterval is called exactly once for the lifetime of the mounted
@@ -29,11 +29,6 @@ vi.mock('../../src/contexts/ProjectContext', () => ({
 }));
 
 vi.mock('../../src/services/api', () => ({
-  api: {
-    projects: {
-      getAutoDevelopStatus: vi.fn().mockResolvedValue({ enabled: false, paused: false }),
-    },
-  },
   getTimelineEvents: vi.fn().mockResolvedValue({ events: [], hasMore: false }),
 }));
 
@@ -73,12 +68,10 @@ describe('OverviewDashboard polling stability (adj-139.3.6)', () => {
     vi.clearAllMocks();
   });
 
-  it('should create the auto-develop polling interval exactly once across 10 activeProjectId changes', () => {
+  it('should create the polling interval exactly once across 10 activeProjectId changes', () => {
     const { rerender } = render(<DashboardView />);
 
-    // The component sets multiple intervals (auto-develop + timeline). We're
-    // specifically counting auto-develop polling, which uses a 15_000 ms
-    // interval. Count those after first render.
+    // Count the 15_000 ms polling intervals after first render.
     const initialCalls = setIntervalSpy.mock.calls.filter((c) => c[1] === 15_000).length;
     expect(initialCalls).toBeGreaterThanOrEqual(1);
 
@@ -95,9 +88,8 @@ describe('OverviewDashboard polling stability (adj-139.3.6)', () => {
     }
 
     // After all rerenders, the 15s polling interval must NOT have been
-    // recreated for each project change. Allow at most the initial setup
-    // calls (1 for auto-develop + 1 for timeline = 2). The bug-shape would be
-    // 11+ since each rerender re-ran the effect.
+    // recreated for each project change. The bug-shape would be 11+ since
+    // each rerender re-ran the effect.
     const finalCalls = setIntervalSpy.mock.calls.filter((c) => c[1] === 15_000).length;
     expect(finalCalls).toBe(initialCalls);
   });

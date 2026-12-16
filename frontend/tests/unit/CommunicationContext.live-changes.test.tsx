@@ -129,3 +129,54 @@ describe('CommunicationContext question events', () => {
     expect(questionsChanged).not.toHaveBeenCalled();
   });
 });
+
+describe('CommunicationContext Claude session events', () => {
+  /** As the server sends it when a session's hooks report (backend/src/services/claude-session-service.ts). */
+  const session = {
+    id: '5a3c0f7e-1b2d-4e8f-9a6b-0c1d2e3f4a5b',
+    agentId: 'adjutant-4a5b',
+    projectId: 'proj-1',
+    projectName: 'adjutant',
+    cwd: '/Users/me/code/adjutant',
+    title: 'Fix the login',
+    status: 'working' as const,
+    startedAt: '2026-12-16T09:00:00.000Z',
+    lastActivityAt: '2026-12-16T09:05:00.000Z',
+    endedAt: null,
+    remoteUrl: null,
+  };
+
+  it('should hand subscribers the session, and keep it out of chat', () => {
+    const { result } = renderHook(() => useCommunicationActions(), {
+      wrapper: ({ children }: { children: ReactNode }) => <CommunicationProvider>{children}</CommunicationProvider>,
+    });
+    const seen: unknown[] = [];
+    const chat: IncomingChatMessage[] = [];
+    act(() => {
+      result.current.subscribeSessions((changed) => { seen.push(changed); });
+      result.current.subscribe((message) => { chat.push(message); });
+    });
+
+    act(() => {
+      socket?.push({ type: 'claude_session', claudeSession: session });
+      socket?.push({ type: 'claude_session' });
+    });
+
+    expect(seen).toEqual([session]);
+    expect(chat).toEqual([]);
+  });
+
+  it('should stop handing them over when unsubscribed', () => {
+    const { result } = renderHook(() => useCommunicationActions(), {
+      wrapper: ({ children }: { children: ReactNode }) => <CommunicationProvider>{children}</CommunicationProvider>,
+    });
+    const seen: unknown[] = [];
+    let stop = () => {};
+    act(() => { stop = result.current.subscribeSessions((changed) => { seen.push(changed); }); });
+
+    act(() => { stop(); });
+    act(() => { socket?.push({ type: 'claude_session', claudeSession: session }); });
+
+    expect(seen).toEqual([]);
+  });
+});

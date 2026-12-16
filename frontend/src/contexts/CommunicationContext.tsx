@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef, type ReactNode } from 'react';
-import type { CommunicationPriority, ConnectionStatus, MessageAttachment } from '../types';
+import type { ClaudeSession, CommunicationPriority, ConnectionStatus, MessageAttachment } from '../types';
 import type { Task, TaskEvent } from '../types/tasks';
 import { getApiKey, api } from '../services/api';
 
@@ -66,6 +66,7 @@ type TimelineEventHandler = (event: IncomingTimelineEvent) => void;
 type AgentStatusHandler = (event: IncomingAgentStatus) => void;
 type TaskEventHandler = (event: TaskEvent) => void;
 type QuestionsChangedHandler = () => void;
+type SessionHandler = (session: ClaudeSession) => void;
 
 /** Shape of a parsed WebSocket server message. */
 interface WsServerMsg {
@@ -98,6 +99,8 @@ interface WsServerMsg {
   projectId?: string;
   task?: Task;
   taskIds?: string[];
+  // A Claude Code session that started, changed or ended
+  claudeSession?: ClaudeSession;
 }
 
 /**
@@ -126,6 +129,8 @@ export interface CommunicationActionsContextValue {
    * Returns an unsubscribe function.
    */
   subscribeQuestions: (callback: QuestionsChangedHandler) => () => void;
+  /** Subscribe to Claude Code sessions that start, change or end. Returns an unsubscribe function. */
+  subscribeSessions: (callback: SessionHandler) => () => void;
   /**
    * Join a conversation's room-scoped fan-out on the SHARED connection
    * (adj-83hau). Sends `{type:'subscribe',conversationId}` and remembers the
@@ -226,6 +231,7 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
   const agentStatusSubscribersRef = useRef<Set<AgentStatusHandler>>(new Set());
   const taskSubscribersRef = useRef<Set<TaskEventHandler>>(new Set());
   const questionSubscribersRef = useRef<Set<QuestionsChangedHandler>>(new Set());
+  const sessionSubscribersRef = useRef<Set<SessionHandler>>(new Set());
   /**
    * Conversations this client wants room-scoped fan-out for (channels). Held in
    * a ref so it survives reconnects: on every `connected` frame we re-send a
@@ -285,6 +291,17 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
   const subscribeQuestions = useCallback((callback: QuestionsChangedHandler) => {
     questionSubscribersRef.current.add(callback);
     return () => { questionSubscribersRef.current.delete(callback); };
+  }, []);
+
+  const notifySession = useCallback((session: ClaudeSession) => {
+    for (const cb of sessionSubscribersRef.current) {
+      try { cb(session); } catch { /* ignore subscriber errors */ }
+    }
+  }, []);
+
+  const subscribeSessions = useCallback((callback: SessionHandler) => {
+    sessionSubscribersRef.current.add(callback);
+    return () => { sessionSubscribersRef.current.delete(callback); };
   }, []);
 
   const subscribeAgentStatus = useCallback((callback: AgentStatusHandler) => {
@@ -578,6 +595,9 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
           case 'question:dismissed':
             notifyQuestionsChanged();
             break;
+          case 'claude_session':
+            if (msg.claudeSession) notifySession(msg.claudeSession);
+            break;
           case 'error':
             if (msg.code === 'auth_failed' || msg.code === 'auth_timeout') {
               // Auth failure — fall back to SSE rather than retrying
@@ -635,7 +655,7 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
     }
 
     return teardown;
-  }, [priority, notify, notifyTimeline, notifyAgentStatus, notifyTask, notifyQuestionsChanged]);
+  }, [priority, notify, notifyTimeline, notifyAgentStatus, notifyTask, notifyQuestionsChanged, notifySession]);
 
   // ---------------------------------------------------------------------------
   // Send message — WebSocket if open, otherwise HTTP fallback
@@ -686,8 +706,8 @@ export function CommunicationProvider({ children }: { children: ReactNode }) {
   // Context values — actions are stable; status is volatile
   // ---------------------------------------------------------------------------
   const actionsValue = useMemo<CommunicationActionsContextValue>(
-    () => ({ sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeTasks, subscribeQuestions, subscribeConversation, unsubscribeConversation }),
-    [sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeTasks, subscribeQuestions, subscribeConversation, unsubscribeConversation],
+    () => ({ sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeTasks, subscribeQuestions, subscribeSessions, subscribeConversation, unsubscribeConversation }),
+    [sendMessage, subscribe, subscribeTimeline, subscribeAgentStatus, subscribeTasks, subscribeQuestions, subscribeSessions, subscribeConversation, unsubscribeConversation],
   );
 
   const statusValue = useMemo<CommunicationStatusContextValue>(

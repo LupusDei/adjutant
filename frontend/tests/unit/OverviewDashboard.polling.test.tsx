@@ -28,11 +28,6 @@ vi.mock('../../src/contexts/ProjectContext', () => ({
 type TimelineResolver = (value: { events: unknown[]; hasMore: boolean }) => void;
 let pendingResolvers: TimelineResolver[] = [];
 vi.mock('../../src/services/api', () => ({
-  api: {
-    projects: {
-      getAutoDevelopStatus: vi.fn().mockResolvedValue({ enabled: false, paused: false }),
-    },
-  },
   getTimelineEvents: vi.fn(() => {
     return new Promise<{ events: unknown[]; hasMore: boolean }>((resolve) => {
       pendingResolvers.push(resolve);

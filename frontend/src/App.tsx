@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { ChatView } from "./components/chat/ChatView";
-import { CrewStats } from "./components/crew/CrewStats";
+import { SessionsView } from "./components/sessions/SessionsView";
 import { OverseerNotificationStatus } from "./components/notifications";
 import { SettingsView } from "./components/settings/SettingsView";
 import { CRTScreen } from "./components/shared/CRTScreen";
@@ -51,7 +51,7 @@ function migrateTheme(stored: string | null): ThemeId {
   return legacyMap[stored] ?? 'starcraft';
 }
 
-type TabId = "dashboard" | "bridge" | "chat" | "tasks" | "crew" | "projects" | "timeline" | "proposals" | "artifacts" | "questions" | "settings";
+type TabId = "dashboard" | "bridge" | "chat" | "tasks" | "sessions" | "projects" | "timeline" | "proposals" | "artifacts" | "questions" | "settings";
 
 interface Tab {
   id: TabId;
@@ -64,7 +64,7 @@ const TABS: Tab[] = [
   { id: "bridge", label: "THE BRIDGE", icon: "🛰" },
   { id: "chat", label: "CHAT", icon: "💬" },
   { id: "tasks", label: "TASKS", icon: "📋" },
-  { id: "crew", label: "AGENTS", icon: "👥" },
+  { id: "sessions", label: "SESSIONS", icon: "👥" },
   { id: "projects", label: "PROJECTS", icon: "🗂" },
   { id: "timeline", label: "TIMELINE", icon: "⏱" },
   { id: "proposals", label: "PROPOSALS", icon: "💡" },
@@ -173,10 +173,10 @@ function AppContent() {
           </section>
           <section
             className="tab-view"
-            hidden={activeTab !== "crew"}
-            aria-hidden={activeTab !== "crew"}
+            hidden={activeTab !== "sessions"}
+            aria-hidden={activeTab !== "sessions"}
           >
-            <CrewStats isActive={activeTab === "crew"} onNavigateToChat={(agentName: string) => { setChatRecipient(agentName); setActiveTab('chat'); }} />
+            <SessionsView isActive={activeTab === "sessions"} onOpenChat={(agentId: string) => { setChatRecipient(agentId); setActiveTab('chat'); }} />
           </section>
           <section
             className="tab-view"

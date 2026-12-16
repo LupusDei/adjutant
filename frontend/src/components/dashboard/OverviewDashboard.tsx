@@ -1,17 +1,11 @@
-import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 
 import { useOverview } from '../../hooks/useProjectOverview';
 import { useProject } from '../../contexts/ProjectContext';
-import { api } from '../../services/api';
-import type { AutoDevelopStatus } from '../../types';
 import { getTimelineEvents, type TimelineEvent } from '../../services/api';
 import { timelineEventProject, timelineActionText } from './timelineRow';
 import { statusIndicatorClass, statusLabel } from './agentStatusDisplay';
 import type { AgentOverview, OverviewUnreadSummary } from '../../types/overview';
-import { AutoDevelopToggle } from './AutoDevelopToggle';
-import { AutoDevelopPanel } from './AutoDevelopPanel';
-import { EscalationBanner } from './EscalationBanner';
-import { CycleHistory } from './CycleHistory';
 import './DashboardView.css';
 
 /** Lazy-loaded CostPanel — loads independently from other overview widgets. */
@@ -117,48 +111,7 @@ interface DashboardViewProps {
 export function DashboardView({ onNavigateToChat }: DashboardViewProps) {
   const { data, loading } = useOverview();
 
-  // --- Auto-Develop status ---
-  const [autoDevelopStatus, setAutoDevelopStatus] = useState<AutoDevelopStatus | null>(null);
-
-  // Use the selected project from context as the auto-develop target
-  const { projects, selectedProject } = useProject();
-  const activeProjectId = selectedProject?.id ?? null;
-
-  const fetchAutoDevelopStatus = useCallback(async () => {
-    if (!activeProjectId) return;
-    try {
-      const status = await api.projects.getAutoDevelopStatus(activeProjectId);
-      setAutoDevelopStatus(status);
-    } catch {
-      // API may not exist yet - silently ignore
-      setAutoDevelopStatus(null);
-    }
-  }, [activeProjectId]);
-
-  // adj-139.3.6: Stabilize the 15s polling interval by reading the latest
-  // fetch callback from a ref inside the closure. Without this, every change
-  // to `activeProjectId` (and therefore `fetchAutoDevelopStatus`) tore down
-  // and re-created the interval, contributing to the unbounded growth that
-  // crashed the overview page.
-  const fetchAutoDevelopStatusRef = useRef(fetchAutoDevelopStatus);
-  useEffect(() => {
-    fetchAutoDevelopStatusRef.current = fetchAutoDevelopStatus;
-  }, [fetchAutoDevelopStatus]);
-
-  useEffect(() => {
-    void fetchAutoDevelopStatusRef.current();
-    const intervalId = setInterval(() => {
-      if (!document.hidden) { void fetchAutoDevelopStatusRef.current(); }
-    }, 15_000);
-    return () => { clearInterval(intervalId); };
-    // Intentionally empty deps: the interval lives for the lifetime of this
-    // component. The ref above keeps the callback fresh.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const handleAutoDevelopToggled = useCallback(() => {
-    void fetchAutoDevelopStatus();
-  }, [fetchAutoDevelopStatus]);
+  const { projects } = useProject();
 
   // --- Agents ---
   const agents: AgentOverview[] = data?.agents ?? [];
@@ -194,38 +147,9 @@ export function DashboardView({ onNavigateToChat }: DashboardViewProps) {
     };
   }, []);
 
-  const showEscalation = autoDevelopStatus?.paused && autoDevelopStatus?.enabled && activeProjectId;
-  const showAutoDevPanel = autoDevelopStatus?.enabled && activeProjectId;
-
   return (
     <div className="dashboard-view-container">
-      {/* Escalation Banner - above all widgets when escalation needed */}
-      {showEscalation && activeProjectId && (
-        <div style={{ marginBottom: '20px' }}>
-          <EscalationBanner
-            projectId={activeProjectId}
-            onSubmitted={handleAutoDevelopToggled}
-          />
-        </div>
-      )}
-
       <div className="dashboard-view-grid">
-
-        {/* Auto-Develop Toggle - rendered before agents when project exists */}
-        {activeProjectId && (
-          <div className="dashboard-widget-full-width" style={{ display: 'flex', justifyContent: 'flex-end', padding: '0 4px' }}>
-            <AutoDevelopToggle
-              projectId={activeProjectId}
-              status={autoDevelopStatus}
-              onToggled={handleAutoDevelopToggled}
-            />
-          </div>
-        )}
-
-        {/* Auto-Develop Panel - shown when enabled */}
-        {showAutoDevPanel && autoDevelopStatus && (
-          <AutoDevelopPanel status={autoDevelopStatus} />
-        )}
 
         {/* Agents Widget (top, full width) */}
         <DashboardWidget
@@ -393,11 +317,6 @@ export function DashboardView({ onNavigateToChat }: DashboardViewProps) {
         </DashboardWidget>
 
         {/* Tasks widget removed — adj-157 */}
-
-        {/* Cycle History Widget - shown when auto-develop has cycle data */}
-        {showAutoDevPanel && autoDevelopStatus && (
-          <CycleHistory status={autoDevelopStatus} />
-        )}
 
         {/* Cost Widget (full width, lazy-loaded) */}
         <DashboardWidget

@@ -1,14 +1,12 @@
 /**
- * SendToAgentModal - Modal for choosing how to send a proposal to an agent.
+ * SendToAgentModal - Modal for choosing which agent gets a proposal.
  *
- * Two paths:
- * 1. Pick an existing active agent -> sends proposal as MCP message
- * 2. Spawn a new agent -> creates session, sends proposal as initial prompt
+ * The agent is sent a message asking it to use the proposal skill. A Claude session gets it
+ * when it next stops, or is woken if it is idle. New sessions are started in the Claude app.
  */
 
 import { type CSSProperties, useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../../services/api';
-import { useProject } from '../../contexts/ProjectContext';
 import type { CrewMember, Proposal } from '../../types';
 
 export type SendToAgentMode = 'execute' | 'discuss';
@@ -20,7 +18,6 @@ export interface SendToAgentModalProps {
   onSent: (target: string) => void;
 }
 
-type ModalTab = 'existing' | 'spawn';
 type SendState = 'idle' | 'sending' | 'success' | 'error';
 
 
@@ -30,20 +27,11 @@ function skillTrigger(mode: SendToAgentMode, proposalId: string): string {
 }
 
 export function SendToAgentModal({ proposal, mode = 'execute', onClose, onSent }: SendToAgentModalProps) {
-  const [tab, setTab] = useState<ModalTab>('existing');
   const [agents, setAgents] = useState<CrewMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
-  const [callsign, setCallsign] = useState('');
   const [sendState, setSendState] = useState<SendState>('idle');
   const [error, setError] = useState<string | null>(null);
-  const { projects, selectedProject } = useProject();
-
-  // Resolve project path: proposal's project > selected project > fallback
-  const resolvedProject = proposal.project
-    ? projects.find((p) => p.name === proposal.project) ?? selectedProject
-    : selectedProject;
-
   useEffect(() => {
     api.agents.list()
       .then((data) => {
@@ -82,41 +70,7 @@ export function SendToAgentModal({ proposal, mode = 'execute', onClose, onSent }
     }
   }, [selectedAgent, proposal, mode, onSent]);
 
-  const handleSpawnAndSend = useCallback(async () => {
-    setSendState('sending');
-    setError(null);
-    try {
-      const trimmedName = callsign.trim();
-
-      // Use projectId if available (resolved via registry), otherwise fall back to path
-      const session = await api.sessions.create({
-        ...(resolvedProject
-          ? { projectId: resolvedProject.id }
-          : { projectPath: '/Users/Reason/code/ai/adjutant' }),
-        ...(trimmedName ? { name: trimmedName } : {}),
-        mode: 'swarm',
-        workspaceType: 'primary',
-      });
-
-      // Send a short skill invocation as the terminal trigger.
-      // The skill fetches the full proposal from the backend itself.
-      const trigger = skillTrigger(mode, proposal.id);
-
-      setTimeout(() => {
-        void api.sessions.sendInput(session.id, trigger);
-      }, 5000);
-
-      setSendState('success');
-      const agentName = session.name;
-      setTimeout(() => { onSent(agentName); }, 800);
-    } catch (err) {
-      setSendState('error');
-      setError(err instanceof ApiError ? err.message : 'Failed to spawn agent');
-    }
-  }, [callsign, proposal, mode, onSent, resolvedProject]);
-
-  const isExistingTab = tab === 'existing';
-  const canSend = isExistingTab ? !!selectedAgent : true;
+  const canSend = !!selectedAgent;
 
   return (
     <>
@@ -139,27 +93,11 @@ export function SendToAgentModal({ proposal, mode = 'execute', onClose, onSent }
           </span>
         </div>
 
-        <div style={styles.tabs}>
-          <button
-            style={{ ...styles.tab, ...(isExistingTab ? styles.tabActive : {}) }}
-            onClick={() => { setTab('existing'); }}
-          >
-            EXISTING AGENT
-          </button>
-          <button
-            style={{ ...styles.tab, ...(!isExistingTab ? styles.tabActive : {}) }}
-            onClick={() => { setTab('spawn'); }}
-          >
-            SPAWN NEW
-          </button>
-        </div>
-
         <div style={styles.content}>
-          {isExistingTab ? (
             <div style={styles.agentList}>
               {loading && <div style={styles.loadingText}>SCANNING AGENTS...</div>}
               {!loading && agents.length === 0 && (
-                <div style={styles.emptyText}>NO ACTIVE AGENTS FOUND</div>
+                <div style={styles.emptyText}>NO ACTIVE AGENTS FOUND. START A CLAUDE SESSION IN THIS PROJECT FIRST.</div>
               )}
               {agents.map((agent) => {
                 const isSelected = selectedAgent === agent.name;
@@ -197,24 +135,6 @@ export function SendToAgentModal({ proposal, mode = 'execute', onClose, onSent }
                 );
               })}
             </div>
-          ) : (
-            <div style={styles.spawnForm}>
-              <label style={styles.fieldLabel}>CALLSIGN (OPTIONAL)</label>
-              <input
-                style={styles.input}
-                type="text"
-                value={callsign}
-                onChange={(e) => { setCallsign(e.target.value); }}
-                placeholder="Auto-assigned if empty..."
-                autoFocus
-              />
-              <div style={styles.spawnHint}>
-                {mode === 'discuss'
-                  ? 'A new agent will be spawned and asked to review this proposal for discussion.'
-                  : 'A new agent will be spawned and given this proposal as its initial task.'}
-              </div>
-            </div>
-          )}
         </div>
 
         {error && <div style={styles.errorRow}>ERROR: {error}</div>}
@@ -229,12 +149,12 @@ export function SendToAgentModal({ proposal, mode = 'execute', onClose, onSent }
             }}
             disabled={!canSend || sendState === 'sending'}
             onClick={() => {
-              void (isExistingTab ? handleSendToExisting() : handleSpawnAndSend());
+              void handleSendToExisting();
             }}
           >
             {sendState === 'sending' ? 'SENDING...'
               : sendState === 'success' ? 'SENT'
-              : isExistingTab ? 'SEND MESSAGE' : 'SPAWN & SEND'}
+              : 'SEND MESSAGE'}
           </button>
         </div>
       </div>
@@ -327,29 +247,6 @@ const styles = {
     color: '#ffaa00',
     borderColor: '#ffaa00',
   },
-  tabs: {
-    display: 'flex',
-    borderBottom: '1px solid var(--crt-phosphor-dim)',
-  },
-  tab: {
-    flex: 1,
-    padding: '8px 16px',
-    background: 'transparent',
-    border: 'none',
-    borderBottom: '2px solid transparent',
-    color: 'var(--crt-phosphor-dim)',
-    fontSize: '0.75rem',
-    fontFamily: '"Share Tech Mono", monospace',
-    fontWeight: 'bold',
-    letterSpacing: '0.1em',
-    cursor: 'pointer',
-    textTransform: 'uppercase',
-    transition: 'all 0.2s ease',
-  },
-  tabActive: {
-    color: 'var(--crt-phosphor)',
-    borderBottomColor: 'var(--crt-phosphor)',
-  },
   content: {
     flex: 1,
     padding: '12px 16px',
@@ -419,34 +316,6 @@ const styles = {
     whiteSpace: 'nowrap',
     flex: 1,
     fontStyle: 'italic',
-  },
-  spawnForm: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '8px',
-    padding: '8px 0',
-  },
-  fieldLabel: {
-    fontSize: '0.65rem',
-    color: 'var(--crt-phosphor-dim)',
-    letterSpacing: '0.15em',
-  },
-  input: {
-    padding: '8px 10px',
-    border: '1px solid var(--crt-phosphor-dim)',
-    backgroundColor: 'transparent',
-    color: 'var(--crt-phosphor)',
-    fontSize: '0.8rem',
-    fontFamily: '"Share Tech Mono", monospace',
-    outline: 'none',
-    caretColor: 'var(--crt-phosphor)',
-    letterSpacing: '0.05em',
-  },
-  spawnHint: {
-    fontSize: '0.65rem',
-    color: 'var(--crt-phosphor-dim)',
-    lineHeight: 1.5,
-    marginTop: '4px',
   },
   errorRow: {
     padding: '6px 16px',
