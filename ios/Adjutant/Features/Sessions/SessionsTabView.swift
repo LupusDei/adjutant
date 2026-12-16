@@ -11,7 +11,10 @@ struct SessionsTabView: View {
     }
 
     @Environment(\.crtTheme) private var theme
+    @EnvironmentObject private var coordinator: AppCoordinator
     @State private var segment: Segment = .sessions
+    /// What the sessions wait on.
+    @ObservedObject var prompts: SessionPromptsViewModel
     let onSelectMember: (CrewMember) -> Void
 
     var body: some View {
@@ -26,11 +29,15 @@ struct SessionsTabView: View {
 
             switch segment {
             case .sessions:
-                SessionsView()
+                SessionsView(prompts: prompts)
             case .agents:
                 AgentListView(apiClient: AppState.shared.apiClient, onSelectMember: onSelectMember)
             }
         }
         .background(theme.background.screen)
+        // A push or a link to a prompt shows the sessions, where it waits.
+        .onChange(of: coordinator.pendingPromptId, initial: true) { _, id in
+            if id != nil { segment = .sessions }
+        }
     }
 }

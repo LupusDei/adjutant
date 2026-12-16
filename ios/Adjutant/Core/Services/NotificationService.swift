@@ -44,6 +44,9 @@ public final class NotificationService: NSObject, ObservableObject {
     /// Pending agent ID from a notification tap that hasn't been consumed yet (for cold start deep linking)
     public var pendingDeepLinkAgentId: String?
 
+    /// A session's prompt from a notification tap, for when the tap started the app.
+    public var pendingDeepLinkPromptId: String?
+
     // MARK: - Notification Categories
 
     /// Category identifiers for different notification types
@@ -54,6 +57,10 @@ public final class NotificationService: NSObject, ObservableObject {
         case taskUpdate = "TASK_UPDATE"
         case systemAlert = "SYSTEM_ALERT"
         case reminder = "REMINDER"
+        /// A session asks permission for a tool: Allow and Deny on the notification itself.
+        case sessionPrompt = "SESSION_PROMPT"
+        /// A session asks a question, which needs the app to answer.
+        case sessionQuestion = "SESSION_QUESTION"
     }
 
     /// Action identifiers for notification responses
@@ -63,6 +70,8 @@ public final class NotificationService: NSObject, ObservableObject {
         case reply = "REPLY_ACTION"
         case markRead = "MARK_READ_ACTION"
         case snooze = "SNOOZE_ACTION"
+        case allowPrompt = "ALLOW_PROMPT_ACTION"
+        case denyPrompt = "DENY_PROMPT_ACTION"
     }
 
     // MARK: - Private Properties
@@ -84,7 +93,7 @@ public final class NotificationService: NSObject, ObservableObject {
     /// Performs deferred setup: registers notification categories and refreshes
     /// authorization status. Called lazily before the first notification operation.
     /// Safe to call multiple times (only runs once).
-    func configure() {
+    public func configure() {
         guard !isConfigured else { return }
         isConfigured = true
         registerCategories()
@@ -192,13 +201,40 @@ public final class NotificationService: NSObject, ObservableObject {
             options: []
         )
 
+        // Allowing runs something on the Mac, so it needs the phone unlocked. So does Deny: nobody
+        // but the owner should be able to stop a session's work from the lock screen.
+        let allowPromptAction = UNNotificationAction(
+            identifier: Action.allowPrompt.rawValue,
+            title: "Allow",
+            options: [.authenticationRequired]
+        )
+        let denyPromptAction = UNNotificationAction(
+            identifier: Action.denyPrompt.rawValue,
+            title: "Deny",
+            options: [.authenticationRequired, .destructive]
+        )
+        let sessionPromptCategory = UNNotificationCategory(
+            identifier: Category.sessionPrompt.rawValue,
+            actions: [allowPromptAction, denyPromptAction],
+            intentIdentifiers: [],
+            options: []
+        )
+        let sessionQuestionCategory = UNNotificationCategory(
+            identifier: Category.sessionQuestion.rawValue,
+            actions: [],
+            intentIdentifiers: [],
+            options: []
+        )
+
         notificationCenter.setNotificationCategories([
             newMailCategory,
             chatMessageCategory,
             agentMessageCategory,
             taskUpdateCategory,
             systemAlertCategory,
-            reminderCategory
+            reminderCategory,
+            sessionPromptCategory,
+            sessionQuestionCategory
         ])
     }
 
@@ -520,6 +556,17 @@ extension NotificationService: UNUserNotificationCenterDelegate {
         let actionId = response.actionIdentifier
         let notification = response.notification
 
+        // Allow or Deny on a session's prompt: answered in the background, and the system waits for
+        // the answer to go out before it suspends the app again.
+        if actionId == Action.allowPrompt.rawValue || actionId == Action.denyPrompt.rawValue {
+            let answer: SessionPromptAnswer = actionId == Action.allowPrompt.rawValue ? .allow : .deny()
+            Task { @MainActor in
+                await self.answerPrompt(from: userInfo, with: answer, using: AppState.shared.apiClient)
+                completionHandler()
+            }
+            return
+        }
+
         print("[NotificationService] Received action: \(actionId) for notification: \(response.notification.request.identifier)")
 
         // Dispatch to actual main queue — GCD guarantees this is the real main thread
@@ -573,6 +620,16 @@ extension NotificationService: UNUserNotificationCenterDelegate {
                 )
             }
 
+        case "session_prompt":
+            if let promptId = userInfo["promptId"] as? String {
+                self.pendingDeepLinkPromptId = promptId
+                NotificationCenter.default.post(
+                    name: .navigateToSessionPrompt,
+                    object: nil,
+                    userInfo: ["promptId": promptId]
+                )
+            }
+
         case "task":
             if let taskId = userInfo["taskId"] as? String {
                 NotificationCenter.default.post(
@@ -585,6 +642,48 @@ extension NotificationService: UNUserNotificationCenterDelegate {
         default:
             break
         }
+    }
+
+    /// What came of Allow or Deny on a prompt's notification.
+    enum PromptActionOutcome: Equatable {
+        case answered
+        /// It was answered at the Mac or in the Claude app first; nothing to do.
+        case answeredElsewhere
+        /// It didn't go through. The user is told, so that nobody thinks it was allowed.
+        case failed(String)
+    }
+
+    /// Sends Allow or Deny from a prompt's notification. When it fails, a notification says so and
+    /// opens the prompt in the app.
+    @discardableResult
+    func answerPrompt(
+        from userInfo: [AnyHashable: Any],
+        with answer: SessionPromptAnswer,
+        using apiClient: APIClient
+    ) async -> PromptActionOutcome {
+        guard let promptId = userInfo["promptId"] as? String else {
+            return .failed("The notification doesn't say which prompt it is.")
+        }
+        let outcome: PromptActionOutcome
+        do {
+            try await apiClient.answerSessionPrompt(id: promptId, answer)
+            outcome = .answered
+        } catch where SessionProblem.isConflict(error) {
+            outcome = .answeredElsewhere
+        } catch {
+            outcome = .failed(SessionProblem.message(for: error))
+        }
+        if case .failed(let reason) = outcome {
+            let agent = userInfo["agentId"] as? String ?? "The session"
+            await scheduleNotification(
+                title: "Not answered",
+                body: "\(agent)'s prompt is still waiting: \(reason)",
+                category: .sessionQuestion,
+                userInfo: ["type": "session_prompt", "promptId": promptId, "agentId": agent],
+                identifier: "prompt-failed-\(promptId)"
+            )
+        }
+        return outcome
     }
 
     /// Handles mark-read action by posting notification.
@@ -628,6 +727,9 @@ extension Notification.Name {
 
     /// Posted when the user wants to navigate to a specific agent chat
     static let navigateToChat = Notification.Name("navigateToChat")
+
+    /// Posted when the user wants to see a session's permission prompt or question
+    static let navigateToSessionPrompt = Notification.Name("navigateToSessionPrompt")
 
     /// Posted when the user marks mail as read from a notification
     static let markMailAsRead = Notification.Name("markMailAsRead")

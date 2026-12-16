@@ -17,6 +17,8 @@ final class LiveConnection: ObservableObject {
     let questionChange = PassthroughSubject<Void, Never>()
     /// A Claude session that started, changed its status or ended.
     let sessionChange = PassthroughSubject<ClaudeSession, Never>()
+    /// A permission prompt or question of a session that came, was answered or was settled.
+    let promptChange = PassthroughSubject<SessionPrompt, Never>()
 
     private let makeClient: @MainActor (APIClientConfiguration) -> WebSocketClient
     /// Nil while no screen needs it.
@@ -113,6 +115,8 @@ final class LiveConnection: ObservableObject {
             questionChange.send()
         } else if event.type == "claude_session", let session = event.claudeSession {
             sessionChange.send(session)
+        } else if event.type == "session_prompt", let prompt = event.sessionPrompt {
+            promptChange.send(prompt)
         }
     }
 }

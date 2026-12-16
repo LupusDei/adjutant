@@ -76,6 +76,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
             if granted {
                 DispatchQueue.main.async {
+                    // A push's buttons, such as Allow and Deny on a session's prompt, show only
+                    // once their category is known.
+                    NotificationService.shared.configure()
                     application.registerForRemoteNotifications()
                 }
             }
@@ -157,6 +160,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
         case "chat_message":
             return await handleChatMessageNotification(userInfo: userInfo)
+
+        case "session_prompt":
+            // Shown by the system as it came; the Sessions tab loads the prompt when it opens.
+            return .noData
 
         case "announcement":
             return await handleAnnouncementNotification(userInfo: userInfo)

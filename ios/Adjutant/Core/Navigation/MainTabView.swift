@@ -12,6 +12,8 @@ struct MainTabView: View {
     /// half-typed task are still there when you come back.
     @State private var tasksViewModel = TasksViewModel(apiClient: { AppState.shared.apiClient })
     @State private var chatSession = ChatSession()
+    /// What the sessions wait on, kept for the whole app: the Sessions tab shows how many.
+    @StateObject private var sessionPrompts = SessionPromptsViewModel()
     @StateObject private var keyboard = KeyboardObserver()
     /// The app-root Bridge host (adj-207.1.2). The LIVE button opens the Bridge
     /// through it, so the avatar surface is mounted above the tab bar and
@@ -28,7 +30,8 @@ struct MainTabView: View {
                 selectedTab: coordinator.selectedTab,
                 coordinator: coordinator,
                 tasksViewModel: tasksViewModel,
-                chatSession: chatSession
+                chatSession: chatSession,
+                sessionPrompts: sessionPrompts
             )
             .environmentObject(coordinator)
 
@@ -38,6 +41,7 @@ struct MainTabView: View {
                 CRTTabBar(
                     selectedTab: $coordinator.selectedTab,
                     unreadCount: appState.unreadMailCount,
+                    waitingPrompts: sessionPrompts.count,
                     visibleTabs: AppTab.allCases.filter { $0 != .projects },
                     // The LIVE tab is the single way in and out of the Bridge
                     // (adj-207.2.12): open cold, reveal when hidden, or minimize when
@@ -56,6 +60,7 @@ struct MainTabView: View {
         .task {
             // Deferred setup: start Combine notification observers for deep linking
             coordinator.start()
+            sessionPrompts.connect()
             // Start network monitoring
             NetworkMonitor.shared.configure()
         }
@@ -67,6 +72,7 @@ struct MainTabView: View {
         coordinator.closePages(exceptIn: .settings)
         tasksViewModel = TasksViewModel(apiClient: { AppState.shared.apiClient })
         chatSession = ChatSession()
+        sessionPrompts.reconnect()
         DataSyncService.shared.forgetCrew()
         ResponseCache.shared.clear()
     }
@@ -83,6 +89,7 @@ private struct TabContent: View {
     @ObservedObject var coordinator: AppCoordinator
     let tasksViewModel: TasksViewModel
     let chatSession: ChatSession
+    let sessionPrompts: SessionPromptsViewModel
     @ObservedObject private var appState = AppState.shared
 
     /// Tracks which tabs have been visited so their NavigationStack is preserved.
@@ -133,7 +140,7 @@ private struct TabContent: View {
         case .chat:
             ChatShellView(session: chatSession)
         case .crew:
-            SessionsTabView { member in
+            SessionsTabView(prompts: sessionPrompts) { member in
                 coordinator.navigateReplacingPath(to: .agentDetail(member: member))
             }
         case .projects:
@@ -190,6 +197,8 @@ struct CRTTabBar: View {
     @ObservedObject private var appState = AppState.shared
     @Binding var selectedTab: AppTab
     let unreadCount: Int
+    /// The prompts and questions of sessions that wait for an answer, on the Sessions tab.
+    var waitingPrompts: Int = 0
     var visibleTabs: [AppTab] = AppTab.allCases
     /// Action for the central, prominent LIVE button (opens the Adjutant avatar). adj-202.
     var onLive: () -> Void = {}
@@ -217,7 +226,7 @@ struct CRTTabBar: View {
         CRTTabBarItem(
             tab: tab,
             isSelected: selectedTab == tab,
-            badgeCount: tab == .chat ? unreadCount : 0
+            badgeCount: tab == .chat ? unreadCount : (tab == .crew ? waitingPrompts : 0)
         ) {
             selectedTab = tab
         }
@@ -360,6 +369,7 @@ private struct CRTTabBarItem: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab.title)
+        .accessibilityValue(badgeCount > 0 ? "\(badgeCount)" : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityHint("Tab \(tab.rawValue + 1) of \(AppTab.allCases.count)")
     }

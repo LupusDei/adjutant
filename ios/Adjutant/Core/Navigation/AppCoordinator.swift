@@ -82,6 +82,11 @@ final class AppCoordinator: Coordinator, ObservableObject {
             pendingChatAgentId = agentId
             selectedTab = .chat
         }
+        if let promptId = NotificationService.shared.pendingDeepLinkPromptId {
+            NotificationService.shared.pendingDeepLinkPromptId = nil
+            pendingPromptId = promptId
+            selectedTab = .crew
+        }
     }
 
     /// Sets up Combine notification observers for deep linking (navigateToMail,
@@ -119,6 +124,22 @@ final class AppCoordinator: Coordinator, ObservableObject {
                 self?.handleChatNotificationTap(agentId: agentId)
             }
             .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .navigateToSessionPrompt)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard let promptId = notification.userInfo?["promptId"] as? String else { return }
+                self?.showSessionPrompt(promptId)
+            }
+            .store(in: &cancellables)
+    }
+
+    /// The prompt of a session that a push or a link asked to show, until the Sessions tab shows it.
+    @Published var pendingPromptId: String?
+
+    func showSessionPrompt(_ id: String) {
+        pendingPromptId = id
+        selectTab(.crew)
     }
 
     private func showTask(_ id: String) {
@@ -259,6 +280,15 @@ final class AppCoordinator: Coordinator, ObservableObject {
 
         case "settings":
             selectTab(.settings)
+            return true
+
+        // A session's permission prompt or question: adjutant://sessions?prompt=<id>
+        case "sessions":
+            if let id = components.queryItems?.first(where: { $0.name == "prompt" })?.value {
+                showSessionPrompt(id)
+            } else {
+                selectTab(.crew)
+            }
             return true
 
         // Open Questions triage screen — linked from question:new APNS push (adj-181.5)
