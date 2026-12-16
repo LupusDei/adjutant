@@ -135,6 +135,14 @@ describe("a permission prompt", () => {
     });
   });
 
+  it("marks the prompt of a session that Adjutant started", async () => {
+    const run = startHook("ask.sh", HOOKS["PermissionRequest:Bash"]!, { ADJUTANT_AGENT_ID: "nova" });
+
+    expect(await pendingPrompt()).toMatchObject({ agentId: "nova", startedByAdjutant: true });
+    run.hook.kill("SIGTERM");
+    await run.done;
+  });
+
   it("prints the suggestion picked in Adjutant as a permission update", async () => {
     const run = startHook("ask.sh", HOOKS["PermissionRequest:Bash"]!);
     const prompt = await pendingPrompt();

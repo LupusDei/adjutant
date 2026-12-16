@@ -2,6 +2,26 @@
 
 Notable, user-facing changes to Adjutant. Newer entries first.
 
+## Answer your sessions' permission prompts in Adjutant
+
+When a Claude session wants permission to use a tool, or asks you a question with options, it now
+shows up in Adjutant too, and your phone gets a push. Answer it there or at the Mac, whichever is
+closer: the first answer counts.
+
+**To get it,** run `adjutant upgrade` in your projects and restart your Claude sessions, as for the
+sessions list.
+
+### Added
+- **Waiting for your answer,** at the top of Sessions on the web: which session asks, in which
+  project, and what it wants to do, such as the command. Allow, Deny and Claude Code's own "always
+  allow" choices, or the options of a question and a field for an answer of your own. A count on the
+  SESSIONS tab says how many wait.
+- A push to the phone for each prompt: at once for a session that Adjutant started, after ten
+  seconds for the others, and not at all if you answered at the Mac by then.
+- A prompt you answered at the Mac or in the Claude app leaves Adjutant by itself.
+- Adjutant keeps no full commands of these prompts, only a short summary with what looks like a
+  password or a token blanked out.
+
 ## Your Claude sessions show up in Adjutant (2026-12-16, iOS 2.37)
 
 Adjutant no longer starts agents of its own. It shows the Claude Code sessions that you start
