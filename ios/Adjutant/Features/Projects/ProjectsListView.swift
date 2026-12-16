@@ -419,20 +419,8 @@ private struct SwarmProjectRow: View {
 
                 Spacer()
 
-                // Session count and selected badge
+                // Selected badge
                 VStack(alignment: .trailing, spacing: CRTTheme.Spacing.xxxs) {
-                    if !project.sessions.isEmpty {
-                        HStack(spacing: CRTTheme.Spacing.xxs) {
-                            StatusDot(.success, size: 8, pulse: true)
-                            CRTText(
-                                "\(project.sessions.count) SESSIONS",
-                                style: .caption,
-                                glowIntensity: .subtle,
-                                color: theme.primary
-                            )
-                        }
-                    }
-
                     if isSelected {
                         CRTText("SELECTED", style: .caption, color: CRTTheme.State.success)
                     }

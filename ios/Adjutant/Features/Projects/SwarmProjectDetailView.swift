@@ -296,10 +296,10 @@ struct SwarmProjectDetailView: View {
                     ) {
                         AppState.shared.selectedProject = viewModel.project
                     }
-                }
 
-                Divider()
-                    .background(theme.dim.opacity(0.3))
+                    Divider()
+                        .background(theme.dim.opacity(0.3))
+                }
 
                 // Delete button
                 Button {

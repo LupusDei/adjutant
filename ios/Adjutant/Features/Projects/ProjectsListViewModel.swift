@@ -199,14 +199,9 @@ final class ProjectsListViewModel: BaseViewModel {
         projects.count
     }
 
-    /// Total active sessions across all projects
-    var totalSessionCount: Int {
-        projects.reduce(0) { $0 + $1.sessions.count }
-    }
-
     /// Subtitle text for the header
     var headerSubtitle: String {
-        "\(filteredProjects.count) PROJECTS \u{2022} \(totalSessionCount) SESSIONS"
+        "\(filteredProjects.count) PROJECTS"
     }
 
     /// Whether any filters are active
