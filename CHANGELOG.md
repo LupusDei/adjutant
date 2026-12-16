@@ -2,6 +2,38 @@
 
 Notable, user-facing changes to Adjutant. Newer entries first.
 
+## Only you can reach Adjutant (2026-12-15)
+
+Adjutant has no login, so whoever can reach it can read everything and start agents. Without an API
+key, that was everybody who knew the ngrok address, everybody in the same Wi-Fi, and every website
+that was open in a browser on the same computer.
+
+**To use Adjutant on your phone,** set up Tailscale as the README describes, and enter the new
+address in the app. The ngrok address no longer works for that.
+
+### Added
+- The settings of the web app show the address for your own devices, or how to get one.
+
+### Changed
+- The public address has published proposals and artifacts and the webhook, and nothing else. Links
+  that you have already shared keep working.
+- Only programs on the same computer can connect, and Tailscale is one of them.
+  `ADJUTANT_BIND_HOST` changes that.
+- Other websites don't get an answer, unless there is an API key and they send it.
+- Links to published pages always have the public address. Before, agents were given links that only
+  worked on the same computer.
+- The check that keeps Adjutant running asks three times before it restarts something.
+
+### Fixed
+- `NGROK_AUTH` sets a password for visitors. It was passed on as the token of your ngrok account.
+- A server that finds its port taken ends. It used to go on, with all its schedules, on the same
+  data as the first one.
+- The settings no longer offer to close a public address that they can't close.
+- The iPhone app checks whether Adjutant is at an address before it keeps it, and says what is wrong
+  if not. On the first start, it used to report a connection even if nobody answered.
+- The widget learns the address when the app starts. Before, it was offline until somebody changed
+  the address in the app.
+
 ## Shorter instructions, and sessions that find their project (2026-12-15)
 
 Agents are told how to use Adjutant when they connect, in a few lines. Nothing has to be put into

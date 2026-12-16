@@ -4,7 +4,8 @@ Adjutant exposes a webhook receiver that turns Vercel deployment events into
 Timeline entries on the dashboard. This lets you watch deploys land — across
 projects — without leaving Adjutant.
 
-- **Endpoint:** `POST /api/webhooks/vercel` (mounted at your Adjutant base URL)
+- **Endpoint:** `POST /api/webhooks/vercel` at your public address, the one that
+  published pages have. [README.md](../README.md) explains how to get it.
 - **Auth:** HMAC-SHA1 signature in `x-vercel-signature` (no API key)
 - **Surfaced events:** `deployment.created`, `deployment.succeeded`,
   `deployment.error`, `deployment.canceled`
@@ -40,7 +41,7 @@ Vercel supports two kinds of webhooks. Either works.
 
 1. Vercel dashboard → your project → **Settings → Webhooks**.
 2. **Create Webhook**, paste the public URL:
-   `https://<your-adjutant-host>/api/webhooks/vercel`
+   `https://<your-public-address>/api/webhooks/vercel`
 3. Tick events: `deployment.created`, `deployment.succeeded`,
    `deployment.error`, `deployment.canceled`.
 4. Paste your secret as the **Signing Secret**.
@@ -77,7 +78,7 @@ SECRET="<your secret>"
 BODY='{"type":"deployment.succeeded","createdAt":1700000000000,"payload":{"deployment":{"id":"dpl_test","url":"test.vercel.app","target":"production","meta":{"githubCommitSha":"abc1234567890","githubCommitOrg":"myorg","githubCommitRepo":"myapp"}},"project":{"name":"myapp"}}}'
 SIG=$(printf '%s' "$BODY" | openssl dgst -sha1 -hmac "$SECRET" -hex | awk '{print $2}')
 
-curl -X POST https://<your-adjutant-host>/api/webhooks/vercel \
+curl -X POST https://<your-public-address>/api/webhooks/vercel \
   -H 'Content-Type: application/json' \
   -H "x-vercel-signature: $SIG" \
   --data "$BODY"

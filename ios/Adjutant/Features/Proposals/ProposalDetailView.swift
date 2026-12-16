@@ -582,8 +582,7 @@ private struct ProposalSharingCard: View {
         self.proposalId = proposal.id
         _sharing = StateObject(wrappedValue: ProposalSharingViewModel(
             proposal: proposal,
-            apiClient: AppState.shared.apiClient,
-            serverBaseURL: { ServerProfileStore.shared.active?.baseURL }
+            apiClient: AppState.shared.apiClient
         ))
     }
 

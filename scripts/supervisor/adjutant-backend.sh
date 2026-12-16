@@ -12,7 +12,7 @@
 set -uo pipefail
 export TZ=UTC
 
-APP_DIR="${ADJUTANT_APP_DIR:-/Users/Reason/code/ai/adjutant}"
+APP_DIR="${ADJUTANT_APP_DIR:?}"
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 
 # shellcheck disable=SC1091

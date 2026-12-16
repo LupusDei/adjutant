@@ -180,6 +180,8 @@ export const TunnelStatusSchema = z.object({
   state: z.string(),
   publicUrl: z.string().optional(),
   error: z.string().optional(),
+  startedHere: z.boolean(),
+  devicesUrl: z.string().optional(),
 });
 
 // ============================================================================

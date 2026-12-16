@@ -1,40 +1,26 @@
 #!/bin/bash
-# install-server-supervisors.sh — install + load the launchd supervisors for the
-# Adjutant dev stack: backend (:4201), frontend Vite (:4200), the ngrok tunnel, and
-# a 120s health watchdog (adj-yi6do).
+# install-server-supervisors.sh — has launchd keep Adjutant running: the backend (:4201), the web
+# app (:4200), the public address of published pages if there is one, and a check every two minutes
+# that all of them answer. scripts/supervisor/README.md explains it.
 #
-# WHY: before this, the backend (tsx watch) and frontend (vite) ran under a
-# `concurrently` dev stack with NO crash/session recovery — when Vite or the
-# terminal died the dashboard + ngrok tunnel went 502.
-# These LaunchAgents make the servers self-healing (KeepAlive auto-restart) under a
-# PINNED node (.nvmrc => v20.19.6, so native bins never ABI-mismatch).
+#   ./scripts/install-server-supervisors.sh                # install and start
+#   ./scripts/install-server-supervisors.sh --files-only   # write the files, start nothing
+#   ./scripts/install-server-supervisors.sh --uninstall    # stop and remove everything
 #
-# MODEL: launchd is now the CANONICAL runner for backend + frontend + ngrok on this
-# host. The `concurrently` dev stack (scripts/dev.sh) is RETIRED for these services
-# here — do not run `npm run dev` alongside the supervisors (double-bind; --strictPort
-# makes Vite crash-loop). See scripts/supervisor/README.md.
-#
-# Files (reproducible/tracked here; the live copies live OUTSIDE the repo):
-#   wrappers -> ~/.adjutant/adjutant-{backend,frontend,ngrok,server-heal}.sh
-#   plists   -> ~/Library/LaunchAgents/com.adjutant.{backend,frontend,ngrok,server-heal}.plist
-#   logs     -> /tmp/adjutant-{backend,frontend,ngrok,server-heal}.log
-#
-# Usage:
-#   ./scripts/install-server-supervisors.sh                # install + load (cutover)
-#   ./scripts/install-server-supervisors.sh --files-only   # write wrappers+plists, do NOT load
-#   ./scripts/install-server-supervisors.sh --uninstall    # bootout + remove all 4 jobs
-#
-# SAFETY: idempotent (bootout -> bootstrap). On a full install it frees :4200/:4201
-# by killing only the LISTENING server PIDs (adj-102 safe-kill semantics — connected
-# MCP agents are left intact), then bootstraps the supervisors so they bind cleanly.
+# It can be run again at any time. Whatever listens on the two ports is stopped; agents that are
+# connected to them are left alone (adj-102).
 set -euo pipefail
 
-APP_DIR="${ADJUTANT_APP_DIR:-/Users/Reason/code/ai/adjutant}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# The main checkout, also when this is run in a worktree.
+APP_DIR="${ADJUTANT_APP_DIR:-$(dirname "$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir)")}"
 FRONTEND_PORT="${ADJUTANT_FRONTEND_PORT:-4200}"
 BACKEND_PORT="${ADJUTANT_BACKEND_PORT:-4201}"
-NGROK_URL="${ADJUTANT_NGROK_URL:-https://cc.jmm.ngrok.io}"
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ENV_FILE="$APP_DIR/backend/.env"
+. "$SCRIPT_DIR/lib/settings.sh"
+NGROK_URL="$(ngrok_address)"
+
 SRC="$SCRIPT_DIR/supervisor"
 ADJ_DIR="$HOME/.adjutant"
 LA_DIR="$HOME/Library/LaunchAgents"
@@ -50,19 +36,21 @@ case "${1:-}" in
   *) echo "unknown arg: $1" >&2; exit 2 ;;
 esac
 
-WRAPPERS=(adjutant-backend.sh adjutant-frontend.sh adjutant-ngrok.sh adjutant-server-heal.sh)
+WRAPPERS=(adjutant-backend.sh adjutant-frontend.sh adjutant-server-heal.sh)
 LABELS=(backend frontend ngrok server-heal)
 
 boot_out() { # $1=label
   launchctl bootout "gui/$UID_/$DOMAIN_NAME.$1" 2>/dev/null || true
 }
 
+remove_job() { # $1=label
+  echo "[install] removing $DOMAIN_NAME.$1"
+  boot_out "$1"
+  rm -f "$LA_DIR/$DOMAIN_NAME.$1.plist"
+}
+
 if [ "$MODE" = "uninstall" ]; then
-  for l in "${LABELS[@]}"; do
-    echo "[install] bootout $DOMAIN_NAME.$l"
-    boot_out "$l"
-    rm -f "$LA_DIR/$DOMAIN_NAME.$l.plist"
-  done
+  for l in "${LABELS[@]}"; do remove_job "$l"; done
   echo "[install] uninstalled. (wrappers in $ADJ_DIR left in place)"
   exit 0
 fi
@@ -76,10 +64,10 @@ for w in "${WRAPPERS[@]}"; do
 done
 
 # 2. Render plists
-PATH_ENV="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+PATH_ENV="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-write_server_plist() { # $1=label $2=wrapper $3=extra-env-key $4=extra-env-val
-  local label="$DOMAIN_NAME.$1" wrapper="$2" ekey="${3:-}" eval_="${4:-}"
+write_server_plist() { # $1=label $2=script $3=extra-env-key $4=extra-env-val
+  local label="$DOMAIN_NAME.$1" script="$2" ekey="${3:-}" eval_="${4:-}"
   local plist="$LA_DIR/$label.plist"
   {
     cat <<XML
@@ -91,7 +79,7 @@ write_server_plist() { # $1=label $2=wrapper $3=extra-env-key $4=extra-env-val
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>$ADJ_DIR/$wrapper</string>
+    <string>$script</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -99,7 +87,6 @@ write_server_plist() { # $1=label $2=wrapper $3=extra-env-key $4=extra-env-val
     <key>ADJUTANT_APP_DIR</key><string>$APP_DIR</string>
     <key>NVM_DIR</key><string>$NVM_DIR</string>
     <key>ADJUTANT_FRONTEND_PORT</key><string>$FRONTEND_PORT</string>
-    <key>ADJUTANT_NGROK_URL</key><string>$NGROK_URL</string>
 XML
     if [ -n "$ekey" ]; then printf '    <key>%s</key><string>%s</string>\n' "$ekey" "$eval_"; fi
     cat <<XML
@@ -119,7 +106,9 @@ XML
 }
 
 write_heal_plist() {
-  local label="$DOMAIN_NAME.server-heal"
+  local label="$DOMAIN_NAME.server-heal" url="$NGROK_URL"
+  # A password keeps the check out as well, which would then restart the tunnel again and again.
+  [ -z "$(setting NGROK_AUTH)" ] || url=""
   local plist="$LA_DIR/$label.plist"
   cat > "$plist" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
@@ -135,7 +124,7 @@ write_heal_plist() {
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>$PATH_ENV</string>
-    <key>ADJUTANT_NGROK_URL</key><string>$NGROK_URL</string>
+    <key>ADJUTANT_NGROK_URL</key><string>$url</string>
   </dict>
   <key>StartInterval</key><integer>120</integer>
   <key>RunAtLoad</key><true/>
@@ -156,9 +145,10 @@ XML
 # for hours pre-supervision; no-watch also lets crashes propagate to KeepAlive (5s
 # recovery). Agents edit ISOLATED worktrees, so live-reload-on-merge is not
 # worth crash-looping the fleet backend. (adj-yi6do)
-write_server_plist backend  adjutant-backend.sh ADJUTANT_NO_WATCH 1
-write_server_plist frontend adjutant-frontend.sh
-write_server_plist ngrok    adjutant-ngrok.sh
+write_server_plist backend  "$ADJ_DIR/adjutant-backend.sh" ADJUTANT_NO_WATCH 1
+write_server_plist frontend "$ADJ_DIR/adjutant-frontend.sh"
+# Without an address of its own, the pages would move whenever the tunnel starts again.
+if [ -n "$NGROK_URL" ]; then write_server_plist ngrok "$APP_DIR/scripts/tunnel.sh"; fi
 write_heal_plist
 
 if [ "$MODE" = "files" ]; then
@@ -177,8 +167,9 @@ retire_legacy_dev_stack() {
     'scripts/dev-backend.sh'
     'scripts/dev.sh'
     'scripts/tunnel.sh'
-    "${NGROK_URL#https://}"   # the cc.jmm.ngrok.io tunnel (old ngrok must die so the new one binds)
   )
+  # ngrok opens each address only once. (Never an empty pattern: it would match everything.)
+  if [ -n "$NGROK_URL" ]; then patterns+=("${NGROK_URL#https://}"); fi
   local roots="" pat pids
   for pat in "${patterns[@]}"; do
     pids=$(pgrep -f "$pat" 2>/dev/null || true)
@@ -237,7 +228,7 @@ load_job() { # $1=label
 }
 load_job backend
 load_job frontend
-load_job ngrok
+if [ -n "$NGROK_URL" ]; then load_job ngrok; else remove_job ngrok; fi
 load_job server-heal
 
 echo ""

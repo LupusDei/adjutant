@@ -14,6 +14,20 @@ The backend is a single Node process and holds everything. The two apps show wha
 
 Tasks and questions each have one service, `task-service.ts` and `question-service.ts`. The REST routes, the MCP tools and the voice assistant all go through it, and it alone writes to the store and tells the apps. That is why it makes no difference whether a task was changed on the phone or by an agent. Build new features the same way. A route or a tool that writes to the store directly saves the change, but nobody sees it.
 
+## Who can reach it
+
+There is no login, and whoever gets an answer can read everything and have agents run commands on this computer. So it all depends on who can connect:
+
+| | Port | Who can connect |
+|---|---|---|
+| the backend | 4201 | programs on this computer |
+| the web app, which passes requests on to the backend | 4200 | this computer, and through Tailscale, which runs on it, your other devices |
+| published pages (`public-pages.ts`) | 4202 | everybody, through the public address |
+
+- **Only port 4202 may ever have a public address.** It belongs to a server of its own, so that a mistake in a route can't open the rest to everybody.
+- **Other websites are refused** (`own-pages.ts`). Any page that is open in a browser on this computer can send requests to it. The browser says which page a request comes from and which address it was sent to, and both have to be Adjutant's. The web app passes these two headers on unchanged. If it didn't, every website would look like the web app.
+- **An API key** is one more lock, for those who share their Tailscale network with others. With a key, other websites may ask too.
+
 ## Sessions
 
 A session connects to `/mcp`, which speaks Streamable HTTP. Each connection gets its own server object with all the tools (`mcp-server.ts`).
@@ -66,7 +80,7 @@ Messages that an app missed while it was offline are sent again when it reconnec
 
 Proposals and artifacts can contain HTML that an agent wrote, and published ones can be opened by anyone with the link (`/p/…`, `/a/…`). This is the most exposed part of Adjutant, so read this section before you touch it.
 
-**Why it is dangerous.** The API accepts requests from any website, and while no API key is set up it also answers them without one. A script in a page that could make a request could read every message and task.
+**Why it is dangerous.** You can open such a page at the address of the web app, and its scripts then count as part of the web app. One that could make a request could read every message and start agents.
 
 **What protects it:**
 

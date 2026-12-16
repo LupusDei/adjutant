@@ -496,6 +496,7 @@ struct SwarmOverviewView: View {
                 Task<Void, Never> { await viewModel.refresh() }
             }
         }
+        .padding(.horizontal, CRTTheme.Spacing.md)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

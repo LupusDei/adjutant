@@ -1,5 +1,5 @@
 #!/bin/bash
-# Start Adjutant dev servers + ngrok
+# Start the Adjutant servers, and the public address of published pages if ngrok is installed
 #
 # Usage:
 #   ./scripts/dev.sh
@@ -32,9 +32,7 @@ if [ -f "backend/.env" ]; then
 fi
 
 # Colors
-YELLOW='\033[1;33m'
 GREEN='\033[1;32m'
-BLUE='\033[1;34m'
 NC='\033[0m'
 
 # Consistent UTC timestamps across frontend + backend logs (adj-084 Bug 5)
@@ -53,20 +51,15 @@ if [ ! -d "node_modules" ] || [ ! -d "backend/node_modules" ] || [ ! -d "fronten
     echo ""
 fi
 
-# Check if ngrok is installed
+echo -e "${GREEN}Starting Adjutant${NC}"
+echo ""
+# Pages you publish can have a public address, if ngrok is there to provide one.
 if command -v ngrok &> /dev/null; then
-    echo -e "${GREEN}Starting Adjutant + ngrok tunnel${NC}"
-    echo ""
     npx concurrently -n backend,frontend,ngrok -c blue,green,magenta \
         "./scripts/dev-backend.sh" \
         "cd frontend && npm run dev" \
-        "./scripts/tunnel.sh --no-wait"
+        "./scripts/tunnel.sh"
 else
-    echo -e "${YELLOW}ngrok not installed - starting without remote access${NC}"
-    echo "To enable remote access: brew install ngrok && ngrok config add-authtoken <token>"
-    echo ""
-    echo -e "${GREEN}Starting Adjutant${NC}"
-    echo ""
     npx concurrently -n backend,frontend -c blue,green \
         "./scripts/dev-backend.sh" \
         "cd frontend && npm run dev"

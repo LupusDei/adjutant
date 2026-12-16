@@ -25,8 +25,8 @@ final class ArtifactsViewModelTests: XCTestCase {
         client = nil
     }
 
-    private func makeVM(base: String? = "https://host.example.com/api") -> ArtifactsViewModel {
-        ArtifactsViewModel(apiClient: client, serverBaseURL: { base })
+    private func makeVM() -> ArtifactsViewModel {
+        ArtifactsViewModel(apiClient: client)
     }
 
     // MARK: - Initial state
@@ -96,14 +96,14 @@ final class ArtifactsViewModelTests: XCTestCase {
             "success": true,
             "data": [
                 "artifact": ArtifactAPITests.artifactDict(id: "a-001", published: true),
-                "publicUrl": "https://host.example.com/a/abc123def456ghi7"
+                "publicUrl": "https://shop.ngrok.app/a/abc123def456ghi7"
             ],
             "timestamp": "2026-08-10T10:00:00.000Z"
         ])
         await vm.publish(vm.artifacts[0])
 
         XCTAssertTrue(vm.artifacts[0].isPublished, "published artifact should be updated in place")
-        XCTAssertEqual(vm.artifacts[0].shareToken, "abc123def456ghi7")
+        XCTAssertEqual(vm.artifacts[0].shareURL?.absoluteString, "https://shop.ngrok.app/a/abc123def456ghi7")
         XCTAssertFalse(vm.artifacts[1].isPublished, "other artifacts untouched")
         XCTAssertFalse(vm.isWorking)
     }
@@ -126,6 +126,7 @@ final class ArtifactsViewModelTests: XCTestCase {
         await vm.unpublish(vm.artifacts[0])
 
         XCTAssertFalse(vm.artifacts[0].isPublished)
+        XCTAssertNil(vm.artifacts[0].shareURL)
     }
 
     func testPublishErrorSetsMessageAndKeepsState() async {
@@ -234,44 +235,5 @@ final class ArtifactsViewModelTests: XCTestCase {
 
         vm.clearSelection()
         XCTAssertNil(vm.selectedArtifact)
-    }
-
-    // MARK: - shareURL
-
-    func testShareURLForPublishedArtifact() async {
-        MockURLProtocol.mockHandler = MockURLProtocol.mockResponse(json: [
-            "success": true,
-            "data": [ArtifactAPITests.artifactDict(id: "a-001", published: true)],
-            "timestamp": "2026-08-10T10:00:00.000Z"
-        ])
-        let vm = makeVM(base: "https://host.example.com/api")
-        await vm.load()
-
-        let url = vm.shareURL(for: vm.artifacts[0])
-        XCTAssertEqual(url?.absoluteString, "https://host.example.com/a/abc123def456ghi7")
-    }
-
-    func testShareURLNilForUnpublishedArtifact() async {
-        MockURLProtocol.mockHandler = MockURLProtocol.mockResponse(json: [
-            "success": true,
-            "data": [ArtifactAPITests.artifactDict(id: "a-001", published: false)],
-            "timestamp": "2026-08-10T10:00:00.000Z"
-        ])
-        let vm = makeVM()
-        await vm.load()
-
-        XCTAssertNil(vm.shareURL(for: vm.artifacts[0]), "unpublished artifact has no share URL")
-    }
-
-    func testShareURLNilWhenNoActiveServer() async {
-        MockURLProtocol.mockHandler = MockURLProtocol.mockResponse(json: [
-            "success": true,
-            "data": [ArtifactAPITests.artifactDict(id: "a-001", published: true)],
-            "timestamp": "2026-08-10T10:00:00.000Z"
-        ])
-        let vm = makeVM(base: nil)
-        await vm.load()
-
-        XCTAssertNil(vm.shareURL(for: vm.artifacts[0]), "no active server → no share URL")
     }
 }

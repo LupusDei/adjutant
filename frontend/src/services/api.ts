@@ -26,6 +26,7 @@ import type {
   CallsignListResponse,
   AutoDevelopStatus,
   UploadResult,
+  RemoteAddresses,
 } from '../types';
 import type {
   AgentQuestion,
@@ -58,7 +59,7 @@ import type {
 // Configuration
 // =============================================================================
 
-// Use relative URL by default - works with Vite proxy for local dev AND ngrok tunneling
+// Relative by default, so that it works at every address the web app is opened with
 // Set VITE_API_URL only when you need to hit a different backend (e.g., production)
 const API_BASE_URL = (import.meta.env['VITE_API_URL'] as string | undefined) ?? '/api';
 const DEFAULT_TIMEOUT = 30000;
@@ -79,38 +80,6 @@ export {
   clearApiKey,
   hasApiKey,
 } from './api-key';
-
-/**
- * Build the no-API-key public URL for a published proposal from its share token.
- *
- * The public page (`GET /p/:token`) is served by the backend at the API host
- * WITHOUT the `/api` prefix (the frozen Path A contract). When the API base is
- * relative (`/api`) the page is same-origin, so we use the current origin.
- * When it points at a different host we strip the trailing `/api`.
- */
-export function publicProposalUrl(shareToken: string): string {
-  const origin =
-    API_BASE_URL === '/api'
-      ? window.location.origin
-      : API_BASE_URL.replace(/\/api\/?$/, '');
-  return `${origin}/p/${shareToken}`;
-}
-
-/**
- * Build the no-API-key public URL for a published artifact from its share token.
- *
- * The public page (`GET /a/:token`) is served by the backend at the API host
- * WITHOUT the `/api` prefix (mirrors the proposal Path A contract). When the API
- * base is relative (`/api`) the page is same-origin; when it points at a
- * different host we strip the trailing `/api`.
- */
-export function buildPublicArtifactUrl(shareToken: string): string {
-  const origin =
-    API_BASE_URL === '/api'
-      ? window.location.origin
-      : API_BASE_URL.replace(/\/api\/?$/, '');
-  return `${origin}/a/${shareToken}`;
-}
 
 /**
  * Build the authenticated owner download URL for an artifact
@@ -323,6 +292,24 @@ export const api = {
         { method: 'DELETE' },
       );
       return deletedIds;
+    },
+  },
+
+  /**
+   * The addresses at which Adjutant can be reached from elsewhere.
+   */
+  tunnel: {
+    async status(): Promise<RemoteAddresses> {
+      return apiFetch('/tunnel/status');
+    },
+
+    /** Opens the public address, which only has published pages. */
+    async open(): Promise<void> {
+      await apiFetch('/tunnel/start', { method: 'POST' });
+    },
+
+    async close(): Promise<void> {
+      await apiFetch('/tunnel/stop', { method: 'POST' });
     },
   },
 

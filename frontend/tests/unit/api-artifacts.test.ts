@@ -2,8 +2,7 @@
  * Tests for the artifacts API client block (adj-j7az6.3.1 / T301a).
  *
  * Verifies api.artifacts.{list,get,create,update,delete,publish,unpublish,download}
- * hit the correct REST endpoints, plus buildPublicArtifactUrl(token) → <origin>/a/<token>
- * and buildArtifactDownloadUrl(id) → <base>/artifacts/<id>/download.
+ * hit the correct REST endpoints and buildArtifactDownloadUrl(id) → <base>/artifacts/<id>/download.
  *
  * @module tests/unit/api-artifacts
  */
@@ -28,7 +27,7 @@ Object.defineProperty(globalThis, "sessionStorage", {
 
 vi.stubEnv("VITE_API_URL", undefined);
 
-import { api, buildPublicArtifactUrl, buildArtifactDownloadUrl } from "../../src/services/api";
+import { api, buildArtifactDownloadUrl } from "../../src/services/api";
 import type { Artifact } from "../../src/types";
 
 const sampleArtifact: Artifact = {
@@ -68,12 +67,6 @@ describe("api.artifacts (adj-j7az6.3.1)", () => {
     mockSessionStorage.clear();
     // The api key lives in localStorage (jsdom provides it). Clear between tests.
     try { localStorage.clear(); } catch { /* ignore */ }
-    // Provide a stable origin for buildPublicArtifactUrl.
-    Object.defineProperty(globalThis, "window", {
-      value: { location: { origin: "https://dash.example" } },
-      writable: true,
-      configurable: true,
-    });
   });
 
   describe("list()", () => {
@@ -218,12 +211,6 @@ describe("api.artifacts (adj-j7az6.3.1)", () => {
       await expect(api.artifacts.download("missing")).rejects.toMatchObject({
         code: "DOWNLOAD_ERROR",
       });
-    });
-  });
-
-  describe("buildPublicArtifactUrl()", () => {
-    it("should build <origin>/a/<token> when the API base is relative", () => {
-      expect(buildPublicArtifactUrl("tok123")).toBe("https://dash.example/a/tok123");
     });
   });
 

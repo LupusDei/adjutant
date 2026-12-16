@@ -105,11 +105,8 @@ export function useSwarmAgents(): UseSwarmAgentsResult {
   }, []);
 
   // ---- Agent status via the SHARED stream (adj-bgpup) ----
-  // This hook used to open its own WebSocket to /api/agents/stream. Because
-  // the crew view is mounted on every tab (just hidden), that meant every tab
-  // held TWO long-lived connections — doubling the tunnel/socket pressure that
-  // this bug is about. Status now rides the one connection the communication
-  // context already owns; the endpoint stays available for other clients.
+  // Not a WebSocket of its own: the crew view is mounted on every tab (just
+  // hidden), so every tab would hold TWO long-lived connections.
   const { subscribeAgentStatus } = useCommunicationActions();
   const { connectionStatus } = useCommunicationStatus();
   const streaming = connectionStatus === 'websocket';

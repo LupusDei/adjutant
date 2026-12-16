@@ -5,7 +5,7 @@
 
 import { type CSSProperties, useCallback, useEffect, useState } from 'react';
 
-import { api, publicProposalUrl } from '../../services/api';
+import { api } from '../../services/api';
 import type { Proposal } from '../../types';
 import { MarkdownBody } from '../chat/MarkdownBody';
 import { getConfidenceColor, getConfidenceLabel } from './ProposalCard';
@@ -157,10 +157,7 @@ export function ProposalDetailView({
     }
   }, [proposal, sharing]);
 
-  // The public URL is derived from the share token (the GET payload carries the
-  // token, not a full URL) using the same origin rule as the backend.
-  const shareToken = proposal?.shareToken;
-  const publicUrl = shareToken ? publicProposalUrl(shareToken) : null;
+  const publicUrl = proposal?.publicUrl;
 
   const handleCopyLink = useCallback(async () => {
     if (!publicUrl) return;
@@ -289,7 +286,7 @@ export function ProposalDetailView({
                   </button>
                 )}
 
-                {proposal.isPublic && publicUrl && (
+                {publicUrl && (
                   <>
                     <button type="button" style={styles.shareBtn} onClick={() => { void handleCopyLink(); }}>
                       {copied ? 'LINK COPIED' : 'COPY LINK'}

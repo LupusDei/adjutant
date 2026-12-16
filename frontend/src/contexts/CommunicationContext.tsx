@@ -43,9 +43,8 @@ export interface IncomingTimelineEvent {
 /**
  * An agent status change delivered over the shared stream (adj-bgpup).
  *
- * Previously the crew view opened its own WebSocket to /api/agents/stream
- * purely for these events, so every tab held two long-lived connections. They
- * now ride the one connection this context already owns.
+ * They ride the one connection that this context owns, so a tab doesn't hold
+ * two of them.
  */
 export interface IncomingAgentStatus {
   /** Agent name (as reported by the status event). */

@@ -5,11 +5,7 @@ import Combine
 /// publish / unpublish / create / delete operations, and the selection that drives the
 /// list → viewer flow (adj-j7az6).
 ///
-/// Lives in AdjutantKit (not the app target) so all of this logic is unit-testable
-/// without an app host. The active server base URL is injected as a closure
-/// (`serverBaseURL`) — the app passes `{ ServerProfileStore.shared.active?.baseURL }` —
-/// so per-artifact share URLs are always built from the active server via
-/// ``publicArtifactURL(base:token:)``.
+/// Lives in AdjutantKit (not the app target) so that it can be tested without the app.
 @MainActor
 public final class ArtifactsViewModel: ObservableObject {
     /// The artifacts library, newest-first.
@@ -31,11 +27,9 @@ public final class ArtifactsViewModel: ObservableObject {
     @Published public private(set) var documentError: String?
 
     private let apiClient: APIClient
-    private let serverBaseURL: () -> String?
 
-    public init(apiClient: APIClient, serverBaseURL: @escaping () -> String?) {
+    public init(apiClient: APIClient) {
         self.apiClient = apiClient
-        self.serverBaseURL = serverBaseURL
     }
 
     /// True when the library is empty (drives the empty-state UI).
@@ -126,8 +120,7 @@ public final class ArtifactsViewModel: ObservableObject {
         errorMessage = nil
         defer { isWorking = false }
         do {
-            let result = try await apiClient.publishArtifact(id: artifact.id)
-            replace(result.artifact)
+            replace(try await apiClient.publishArtifact(id: artifact.id))
         } catch {
             errorMessage = Self.describe(error)
         }
@@ -173,20 +166,6 @@ public final class ArtifactsViewModel: ObservableObject {
         } catch {
             errorMessage = Self.describe(error)
         }
-    }
-
-    // MARK: - Share URL
-
-    /// The public share URL for an artifact, built from the active server base and the
-    /// artifact's share token. Returns nil when the artifact is not published, has no
-    /// token, or there is no active server — i.e. there is nothing valid to share.
-    public func shareURL(for artifact: Artifact) -> URL? {
-        guard artifact.isPublished,
-              let token = artifact.shareToken,
-              let base = serverBaseURL() else {
-            return nil
-        }
-        return publicArtifactURL(base: base, token: token)
     }
 
     // MARK: - Private

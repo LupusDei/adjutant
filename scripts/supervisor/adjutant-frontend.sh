@@ -12,7 +12,7 @@
 set -uo pipefail
 export TZ=UTC
 
-APP_DIR="${ADJUTANT_APP_DIR:-/Users/Reason/code/ai/adjutant}"
+APP_DIR="${ADJUTANT_APP_DIR:?}"
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 PORT="${ADJUTANT_FRONTEND_PORT:-4200}"
 
@@ -26,5 +26,5 @@ echo "[$(date -u +%FT%TZ)] adjutant-frontend starting under node $(node -v) on :
 
 # --strictPort: fail fast (rather than silently picking 4201) if 4200 is taken, so
 #   KeepAlive surfaces the conflict in the log instead of binding the wrong port.
-# --host: bind 0.0.0.0 so the ngrok tunnel (and LAN) can reach it.
-exec npx vite --port "$PORT" --strictPort --host
+# The LOCAL vite, never `npx vite`, for the same reason as tsx in adjutant-backend.sh.
+exec ./node_modules/.bin/vite --port "$PORT" --strictPort

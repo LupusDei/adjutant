@@ -1,15 +1,15 @@
 import "dotenv/config";
-import cors from "cors";
 import express from "express";
 import { agentsRouter, costsRouter, createArtifactsRouter, createAvatarRouter, createCallsignsRouter, createEventsRouter, createMessagesRouter, createOverviewRouter, createPersonasRouter, createProjectsRouter, createProposalsRouter, createPublicArtifactsRouter, createPublicProposalsRouter, createQuestionsRouter, createSchedulesRouter, createTasksRouter, createWebhooksRouter, devicesRouter, mcpRouter, permissionsRouter, sessionsRouter, statusRouter, swarmsRouter, tunnelRouter, voiceRouter } from "./routes/index.js";
-import { apiKeyAuth } from "./middleware/index.js";
-import { logInfo } from "./utils/index.js";
+import { createPublicPagesApp } from "./routes/public-pages.js";
+import { apiKeyAuth, mayAnswer, ownPagesOnly } from "./middleware/index.js";
+import { logInfo, logWarn } from "./utils/index.js";
 import { startCacheCleanupScheduler } from "./services/audio-cache.js";
 import { createCoordinationOverviewService } from "./services/coordination-overview-service.js";
 import { startUploadRetentionScheduler } from "./services/upload-retention.js";
 import { initWebSocketServer, setConversationStore, wsBroadcast } from "./services/ws-server.js";
-import { initAgentStatusStream } from "./services/agent-status-stream.js";
 import { initTerminalStream } from "./services/terminal-stream.js";
+import { publicPagesPort } from "./services/tunnel-service.js";
 import { getSessionBridge } from "./services/session-bridge.js";
 import { initMcpServer, setToolRegistrar, getAgentBySession, startMcpSessionReaper } from "./services/mcp-server.js";
 import { initDatabase } from "./services/database.js";
@@ -92,11 +92,9 @@ import { CronScheduleStore } from "./services/adjutant/cron-schedule-store.js";
 const app = express();
 const PORT = process.env["PORT"] ?? 4201;
 
-// Adjutant is served through a reverse proxy / tunnel (ngrok, tunnelRouter), so trust
-// the proxy's X-Forwarded-* headers. This makes req.protocol / req.hostname / req.ip
-// reflect the EXTERNAL origin — required so public proposal share links (`/p/:token`)
-// are built against the tunnel host rather than http://localhost (adj-200.2.6.1).
-app.set("trust proxy", true);
+// Tailscale passes requests on from this computer. Its X-Forwarded-* headers say which address
+// the user has really opened.
+app.set("trust proxy", "loopback");
 
 // Stores must be initialized BEFORE the webhook router below — webhook routes
 // are mounted ahead of the global JSON body parser so HMAC verification can
@@ -141,8 +139,7 @@ const memoryStore = createMemoryStore(messageDb);
 const cronScheduleStore = new CronScheduleStore(messageDb);
 const autoDevelopStore = createAutoDevelopStore(messageDb);
 
-// Middleware
-app.use(cors());
+app.use(ownPagesOnly);
 
 // External webhook receivers authenticate via cryptographic signature over
 // the raw body, NOT the dashboard API key. They MUST be mounted before
@@ -522,14 +519,14 @@ app.get("/health", (_req, res) => {
 // entries from a previous start in a different folder.
 discoverLocalProjects();
 
-// Bind IPv4 explicitly (adj-plck0). Without a host Node binds the dual-stack
-// wildcard, so the backend also answers on ::1 — and connections arriving over
-// ::1 stall ~30% of the time (interleaved same-instant probes: 14/14 fast on
-// 127.0.0.1, 4/14 hung on [::1]; a bare node server is clean on both). Every
-// caller reaches us over loopback (Vite's proxy, MCP agents, the tunnel), so
-// dropping the IPv6 listener costs nothing and converts a 30s hang into an
-// instant ECONNREFUSED that clients retry on IPv4 immediately.
-const BIND_HOST = process.env["ADJUTANT_BIND_HOST"] ?? "0.0.0.0";
+// Only this computer can connect: there is no login, so anybody who can connect can read
+// everything and have agents run commands. Your other devices come in through Tailscale, which
+// runs here as well.
+//
+// And only over IPv4 (adj-plck0). Connections to ::1 stalled ~30% of the time (interleaved
+// same-instant probes: 14/14 fast on 127.0.0.1, 4/14 hung on [::1]; a bare node server is clean
+// on both). Without a listener there, clients get an instant ECONNREFUSED and retry on IPv4.
+const BIND_HOST = process.env["ADJUTANT_BIND_HOST"] ?? "127.0.0.1";
 // listen(port, host, cb) requires a numeric port (the port-only overload
 // accepted the raw string), so normalize what PORT may hold from the env.
 const PORT_NUMBER = typeof PORT === "number" ? PORT : Number.parseInt(PORT, 10);
@@ -537,8 +534,18 @@ const PORT_NUMBER = typeof PORT === "number" ? PORT : Number.parseInt(PORT, 10);
 // The coordinator is an agent that the server starts and keeps running by itself.
 const COORDINATOR_ENABLED = process.env["ADJUTANT_COORDINATOR"] !== "off";
 
-const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
+const server = app.listen(PORT_NUMBER, BIND_HOST, (error) => {
+  // Express also calls this when the port is taken, usually by another Adjutant. Going on would
+  // have two of them work on the same data.
+  if (error) throw error;
   logInfo("backend server listening", { port: PORT_NUMBER, host: BIND_HOST });
+
+  // The public address leads to these pages, and not to the server above.
+  const pagesPort = publicPagesPort();
+  createPublicPagesApp({ proposalStore, artifactStore, eventStore }).listen(pagesPort, "127.0.0.1", (pagesError) => {
+    if (pagesError) logWarn("published pages are not available", { port: pagesPort, error: pagesError.message });
+    else logInfo("published pages listening", { port: pagesPort });
+  });
 
   // Start audio cache cleanup scheduler (T056)
   startCacheCleanupScheduler();
@@ -552,19 +559,15 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, () => {
   // Wire the conversation store so room-scoped channel fan-out can resolve
   // membership (adj-164.4.3).
   setConversationStore(conversationStore);
-  const agentWss = initAgentStatusStream(server);
   const terminalWss = initTerminalStream(server);
 
   // Centralized WebSocket upgrade routing — prevents multi-WSS conflicts
   // where competing WSS instances call abortHandshake() on each other's sockets
   server.on("upgrade", (req, socket, head) => {
-    const pathname = req.url?.split("?")[0];
-    if (pathname === "/ws/chat") {
-      chatWss.handleUpgrade(req, socket, head, (ws) => chatWss.emit("connection", ws, req));
-    } else if (pathname === "/api/agents/stream") {
-      agentWss.handleUpgrade(req, socket, head, (ws) => agentWss.emit("connection", ws, req));
-    } else if (pathname === "/api/terminal/stream") {
-      terminalWss.handleUpgrade(req, socket, head, (ws) => terminalWss.emit("connection", ws, req));
+    const path = req.url?.split("?")[0] ?? "";
+    const wss = { "/ws/chat": chatWss, "/api/terminal/stream": terminalWss }[path];
+    if (wss && mayAnswer(path, req.headers)) {
+      wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
     } else {
       socket.destroy();
     }

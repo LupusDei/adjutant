@@ -14,7 +14,7 @@
  *
  * strictPort turns that silent, fleet-wide failure into a loud local one. It
  * lives in the CONFIG (not only in the launchd wrapper's --strictPort flag) so
- * it holds for every launch path: npm run dev, dev:local, scripts/dev.sh, and a
+ * it holds for every launch path: npm run dev, scripts/dev.sh, and a
  * bare `vite` typed by an agent.
  */
 import { describe, expect, it } from "vitest";

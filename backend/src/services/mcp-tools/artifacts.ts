@@ -20,6 +20,7 @@ import { z } from "zod";
 
 import { getAgentBySession } from "../mcp-server.js";
 import type { ArtifactStore } from "../artifact-store.js";
+import { withPublicUrl } from "../public-address.js";
 import { MAX_HTML_CHARS } from "../../types/artifacts.js";
 import { logInfo } from "../../utils/index.js";
 
@@ -59,29 +60,6 @@ const HTML_AUTHORING_CONTRACT = [
   "focus styles; set lang on <html>.",
   `All html is sanitized server-side before rendering. Max ${MAX_HTML_CHARS} characters (256 KiB).`,
 ].join(" ");
-
-/**
- * Build the public, no-API-key URL for a published artifact: `<origin>/a/<token>`.
- *
- * MCP tool handlers have no incoming HTTP request to derive the host from (unlike the REST
- * publish route, which uses `resolvePublicBaseUrl(req)`), so the origin is resolved from
- * configuration, in order:
- *   1. `PROPOSAL_PUBLIC_BASE_URL` — the same deployment-pinned external origin the REST
- *      `resolvePublicBaseUrl` prefers (shared so REST and MCP links match).
- *   2. `ADJUTANT_PUBLIC_URL` — canonical externally-reachable origin (e.g. a tunnel URL).
- *   3. Fallback: `http://localhost:<PORT>` (PORT mirrors the server's listen port, default 4201).
- * Any trailing slash on the configured origin is stripped so the result is never `//a/`.
- * Read at call-time (not module load) so deployment/test env changes take effect.
- */
-export function buildPublicArtifactUrl(token: string): string {
-  const port = process.env["PORT"] ?? "4201";
-  const origin = (
-    process.env["PROPOSAL_PUBLIC_BASE_URL"] ??
-    process.env["ADJUTANT_PUBLIC_URL"] ??
-    `http://localhost:${port}`
-  ).replace(/\/+$/, "");
-  return `${origin}/a/${token}`;
-}
 
 export function registerArtifactTools(server: McpServer, store: ArtifactStore): void {
   // ---------------------------------------------------------------------------
@@ -129,7 +107,7 @@ export function registerArtifactTools(server: McpServer, store: ArtifactStore): 
         const published = store.publishArtifact(current.id);
         if (published) {
           current = published;
-          if (published.shareToken) publicUrl = buildPublicArtifactUrl(published.shareToken);
+          ({ publicUrl } = await withPublicUrl(published, "a"));
         }
       }
 
@@ -176,7 +154,7 @@ export function registerArtifactTools(server: McpServer, store: ArtifactStore): 
         };
       }
 
-      const publicUrl = published.shareToken ? buildPublicArtifactUrl(published.shareToken) : undefined;
+      const { publicUrl } = await withPublicUrl(published, "a");
       logInfo("publish_artifact", { artifactId: id, shareToken: published.shareToken });
 
       return {

@@ -28,7 +28,6 @@ vi.mock("../../src/services/api", () => ({
       create: vi.fn(),
     },
   },
-  buildPublicArtifactUrl: (t: string) => `https://dash.example/a/${t}`,
 }));
 
 vi.mock("../../src/components/artifacts/artifact-download", () => ({
@@ -51,6 +50,7 @@ const publishedArtifact: Artifact = {
   html: "<h1>Q</h1>",
   isPublic: true,
   shareToken: "tok123456789abcd",
+  publicUrl: "https://shop.ngrok.app/a/tok123456789abcd",
   publishedAt: "2026-08-02T00:00:00Z",
   createdAt: "2026-08-02T00:00:00Z",
   updatedAt: "2026-08-02T00:00:00Z",
@@ -143,7 +143,7 @@ describe("ArtifactsView (adj-j7az6.3.2)", () => {
     const card = cardFor(/Public Page/i);
     fireEvent.click(within(card).getByRole("button", { name: /share/i }));
     await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith("https://dash.example/a/tok123456789abcd");
+      expect(writeText).toHaveBeenCalledWith("https://shop.ngrok.app/a/tok123456789abcd");
     });
   });
 

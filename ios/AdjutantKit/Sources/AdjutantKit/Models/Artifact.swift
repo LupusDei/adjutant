@@ -24,6 +24,9 @@ public struct Artifact: Codable, Identifiable, Equatable, Sendable {
     /// Unguessable base62 handle for the public route; nil until the first publish.
     /// Retained across unpublish so a re-publish revives the same link.
     public let shareToken: String?
+    /// The link for other people, as long as the artifact is published. Only the server knows it,
+    /// because the address that the app uses works for your own devices alone.
+    public let publicUrl: String?
     /// ISO 8601 timestamp of first publish (nil while private / never published).
     public let publishedAt: String?
     /// Agent id or user who authored the artifact; nil if unknown.
@@ -41,6 +44,7 @@ public struct Artifact: Codable, Identifiable, Equatable, Sendable {
         html: String,
         isPublic: Bool? = nil,
         shareToken: String? = nil,
+        publicUrl: String? = nil,
         publishedAt: String? = nil,
         createdBy: String? = nil,
         createdAt: String,
@@ -53,6 +57,7 @@ public struct Artifact: Codable, Identifiable, Equatable, Sendable {
         self.html = html
         self.isPublic = isPublic
         self.shareToken = shareToken
+        self.publicUrl = publicUrl
         self.publishedAt = publishedAt
         self.createdBy = createdBy
         self.createdAt = createdAt
@@ -62,6 +67,9 @@ public struct Artifact: Codable, Identifiable, Equatable, Sendable {
     /// Convenience: true only when the artifact is currently published.
     /// Normalizes the decode-safe optional `isPublic` (nil → false).
     public var isPublished: Bool { isPublic ?? false }
+
+    /// The link for other people, or nil while there is nothing to share.
+    public var shareURL: URL? { publicUrl.flatMap(URL.init(string:)) }
 
     // Shared date formatters (avoid per-call allocation — adj-6yp4.1)
     private static let isoFormatterFractional: ISO8601DateFormatter = {
@@ -106,26 +114,7 @@ public struct CreateArtifactRequest: Encodable, Sendable {
     }
 }
 
-/// Decoded `data` envelope for `POST /api/artifacts/:id/publish` → `{ artifact, publicUrl }`.
-struct PublishArtifactResponse: Decodable {
+/// What the server answers to publishing and unpublishing.
+struct ArtifactResponse: Decodable {
     let artifact: Artifact
-    let publicUrl: String
-}
-
-/// Decoded `data` envelope for `POST /api/artifacts/:id/unpublish` → `{ artifact }`.
-struct UnpublishArtifactResponse: Decodable {
-    let artifact: Artifact
-}
-
-/// Public result of publishing an artifact: the updated artifact plus its public URL.
-public struct PublishArtifactResult: Equatable, Sendable {
-    /// The updated artifact (now `isPublic == true`).
-    public let artifact: Artifact
-    /// The full, no-API-key public URL (`<origin>/a/<shareToken>`).
-    public let publicUrl: String
-
-    public init(artifact: Artifact, publicUrl: String) {
-        self.artifact = artifact
-        self.publicUrl = publicUrl
-    }
 }

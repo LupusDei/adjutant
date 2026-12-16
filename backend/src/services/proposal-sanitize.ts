@@ -78,8 +78,8 @@ const GLOBAL_ATTRS = [
  * Artifacts are interactive pages — charts, toggles, simulations — so scripts are a feature there,
  * while proposals remain static documents. The difference in blast radius is carried by the
  * artifact document's CSP (`connect-src 'none'`, `default-src 'none'`), which lets a script RUN
- * but not TALK. That matters because origin isolation alone would NOT contain a script here: the
- * API runs wildcard CORS in open mode, so anything able to call fetch() could read the fleet.
+ * but not TALK. That matters because a published artifact also opens at the web app's own address,
+ * where anything able to call fetch() would be answered like the web app itself.
  *
  * What stays stripped even in this mode:
  *   - `<script src>` — every attribute is dropped from script tags, so an external script cannot

@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import AdjutantKit
 
 struct ServerProfilesView: View {
     @ObservedObject private var store = ServerProfileStore.shared
@@ -105,9 +106,13 @@ private struct ServerProfileEditorView: View {
     @State private var name = ""
     @State private var urlText = ""
     @State private var apiKey = ""
-    @State private var errorMessage: String?
+    @State private var problem: String?
+    @State private var isChecking = false
 
     private var isEditing: Bool { existing != nil }
+
+    /// The server may just be off, so an address that doesn't answer can still be saved.
+    private var canSaveAnyway: Bool { problem != nil && URL(serverAddress: urlText) != nil }
 
     var body: some View {
         ScrollView {
@@ -115,16 +120,24 @@ private struct ServerProfileEditorView: View {
                 CRTText(isEditing ? "EDIT SERVER" : "ADD SERVER", style: .header, color: theme.primary)
 
                 field(label: "NAME", placeholder: "Production / Staging / …", text: $name, secure: false, url: false)
-                field(label: "SERVER URL", placeholder: "https://your-tunnel.ngrok.io", text: $urlText, secure: false, url: true)
-                field(label: "API KEY", placeholder: "adj_…", text: $apiKey, secure: true, url: false)
+                field(label: "ADDRESS", placeholder: "my-mac.tail1234.ts.net:8443", text: $urlText, secure: false, url: true)
+                CRTText(
+                    "The web app shows it in its settings, under Remote Access.",
+                    style: .caption,
+                    color: theme.dim
+                )
+                field(label: "API KEY, IF THE SERVER WANTS ONE", placeholder: "adj_…", text: $apiKey, secure: true, url: false)
 
-                if let errorMessage {
-                    CRTText(errorMessage, style: .caption, color: CRTTheme.State.error)
+                if let problem {
+                    CRTText(problem, style: .caption, color: CRTTheme.State.error)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 HStack(spacing: CRTTheme.Spacing.md) {
-                    CRTButton("SAVE", variant: .primary, size: .medium) { save() }
-                        .disabled(urlText.trimmingCharacters(in: .whitespaces).isEmpty)
+                    CRTButton(canSaveAnyway ? "SAVE ANYWAY" : "SAVE", variant: .primary, size: .medium, isLoading: isChecking) {
+                        Task<Void, Never> { await save() }
+                    }
+                    .disabled(isChecking || urlText.trimmingCharacters(in: .whitespaces).isEmpty)
                     CRTButton("CANCEL", variant: .secondary, size: .medium) { dismiss() }
                 }
                 .padding(.top, CRTTheme.Spacing.sm)
@@ -133,6 +146,8 @@ private struct ServerProfileEditorView: View {
         }
         .background(theme.background.screen)
         .onAppear(perform: prefill)
+        .onChange(of: urlText) { problem = nil }
+        .onChange(of: apiKey) { problem = nil }
     }
 
     @ViewBuilder
@@ -169,11 +184,22 @@ private struct ServerProfileEditorView: View {
         apiKey = ServerProfileStore.shared.apiKey(for: existing.id)
     }
 
-    private func save() {
-        guard ServerProfileStore.normalize(urlText) != nil else {
-            errorMessage = "Enter a valid server URL."
+    private func save() async {
+        guard let url = URL(serverAddress: urlText) else {
+            problem = "Enter an address like my-mac.tail1234.ts.net:8443"
             return
         }
+
+        if !canSaveAnyway {
+            isChecking = true
+            let configuration = APIClientConfiguration(
+                baseURL: url, apiKey: apiKey, defaultTimeout: 10, retryPolicy: .none
+            )
+            problem = await APIClient(configuration: configuration).connectionProblem()?.message
+            isChecking = false
+            if problem != nil { return }
+        }
+
         ServerProfileStore.shared.upsert(
             id: existing?.id,
             name: name,

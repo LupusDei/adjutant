@@ -13,11 +13,11 @@
  * So the probe must go through `localhost` (the name every client actually
  * resolves) AND assert the body is the backend's own payload.
  *
- * curl and launchctl are stubbed by prepending a temp dir to PATH, so the test
- * touches neither the network nor the real launchd jobs.
+ * curl, sleep and launchctl are stubbed by prepending a temp dir to PATH, so the
+ * test touches neither the network nor the real launchd jobs.
  */
 import { execFile } from "node:child_process";
-import { mkdtempSync, writeFileSync, chmodSync, readFileSync, existsSync, rmSync, mkdirSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,8 +40,11 @@ afterEach(() => {
   });
 });
 
-/** URL -> canned response body. A URL with no entry makes the stubbed curl fail. */
-function makeStubs(responses: Record<string, string>): { binDir: string; kickstartLog: string } {
+/**
+ * URL -> canned response body. A URL with no entry makes the stubbed curl fail.
+ * @param late URLs that only answer when they are asked a second time
+ */
+function makeStubs(responses: Record<string, string>, late: string[] = []): { binDir: string; kickstartLog: string } {
   const root = mkdtempSync(join(tmpdir(), "server-heal-"));
   tempDirs.push(root);
   const binDir = join(root, "bin");
@@ -52,6 +55,7 @@ function makeStubs(responses: Record<string, string>): { binDir: string; kicksta
   for (const [url, body] of Object.entries(responses)) {
     writeFileSync(join(bodyDir, slug(url)), body);
   }
+  for (const url of late) writeFileSync(join(bodyDir, `${slug(url)}.late`), "");
 
   const kickstartLog = join(root, "kickstart.log");
 
@@ -64,18 +68,20 @@ function makeStubs(responses: Record<string, string>): { binDir: string; kicksta
       'for arg in "$@"; do url="$arg"; done',
       `slug=$(printf '%s' "$url" | tr -c 'a-zA-Z0-9' '_')`,
       `body="${bodyDir}/$slug"`,
+      '[ -f "$body.late" ] && rm "$body.late" && exit 28',
       '[ -f "$body" ] || exit 22',
       'cat "$body"',
       "",
     ].join("\n"),
+    { mode: 0o755 },
   );
-  chmodSync(join(binDir, "curl"), 0o755);
 
+  writeFileSync(join(binDir, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
   writeFileSync(
     join(binDir, "launchctl"),
     ["#!/bin/sh", `echo "$*" >> "${kickstartLog}"`, "exit 0", ""].join("\n"),
+    { mode: 0o755 },
   );
-  chmodSync(join(binDir, "launchctl"), 0o755);
 
   return { binDir, kickstartLog };
 }
@@ -87,13 +93,15 @@ function slug(url: string): string {
 const BACKEND_URL = "http://localhost:4201/health";
 const FRONTEND_URL = "http://localhost:4200/";
 const NGROK_URL = "https://ngrok.test";
+const PAGES_URL = `${NGROK_URL}/health`;
 
 const HEALTHY_BACKEND = '{"status":"ok"}';
+const HEALTHY_PAGES = '{"status":"ok","serves":"published pages"}';
 const VITE_INDEX_HTML = '<!doctype html><html><body><div id="root"></div></body></html>';
 
-async function runHeal(binDir: string): Promise<string> {
+async function runHeal(binDir: string, ngrokUrl = NGROK_URL): Promise<string> {
   const { stdout } = await execFileAsync("bash", [SCRIPT], {
-    env: { ...process.env, PATH: `${binDir}:${process.env["PATH"] ?? ""}`, ADJUTANT_NGROK_URL: NGROK_URL },
+    env: { ...process.env, PATH: `${binDir}:${process.env["PATH"] ?? ""}`, ADJUTANT_NGROK_URL: ngrokUrl },
   });
   return stdout;
 }
@@ -115,10 +123,41 @@ describe("adjutant-server-heal.sh", () => {
     const { binDir, kickstartLog } = makeStubs({
       [BACKEND_URL]: HEALTHY_BACKEND,
       [FRONTEND_URL]: VITE_INDEX_HTML,
-      [NGROK_URL]: VITE_INDEX_HTML,
+      [PAGES_URL]: HEALTHY_PAGES,
     });
 
     await runHeal(binDir);
+
+    expect(kickstarted(kickstartLog)).toBe("");
+  });
+
+  it("should ask again before it restarts something, because that disconnects every agent", async () => {
+    const { binDir, kickstartLog } = makeStubs(
+      { [BACKEND_URL]: HEALTHY_BACKEND, [FRONTEND_URL]: VITE_INDEX_HTML, [PAGES_URL]: HEALTHY_PAGES },
+      [BACKEND_URL, FRONTEND_URL, PAGES_URL], // a busy computer, or one that just woke up
+    );
+
+    await runHeal(binDir);
+
+    expect(kickstarted(kickstartLog)).toBe("");
+  });
+
+  it("should kickstart the tunnel when its address doesn't lead to the published pages", async () => {
+    const { binDir, kickstartLog } = makeStubs({
+      [BACKEND_URL]: HEALTHY_BACKEND,
+      [FRONTEND_URL]: VITE_INDEX_HTML,
+      [PAGES_URL]: "<html>ERR_NGROK_8012</html>",
+    });
+
+    await runHeal(binDir);
+
+    expect(kickstarted(kickstartLog).trim()).toMatch(/^kickstart -k gui\/\d+\/com\.adjutant\.ngrok$/);
+  });
+
+  it("should leave the tunnel alone when there is none", async () => {
+    const { binDir, kickstartLog } = makeStubs({ [BACKEND_URL]: HEALTHY_BACKEND, [FRONTEND_URL]: VITE_INDEX_HTML });
+
+    await runHeal(binDir, "");
 
     expect(kickstarted(kickstartLog)).toBe("");
   });
@@ -127,7 +166,7 @@ describe("adjutant-server-heal.sh", () => {
     const { binDir, kickstartLog } = makeStubs({
       [BACKEND_URL]: VITE_INDEX_HTML, // 200 OK — but not the backend
       [FRONTEND_URL]: VITE_INDEX_HTML,
-      [NGROK_URL]: VITE_INDEX_HTML,
+      [PAGES_URL]: HEALTHY_PAGES,
     });
 
     const stdout = await runHeal(binDir);
@@ -139,7 +178,7 @@ describe("adjutant-server-heal.sh", () => {
   it("should kickstart a service whose probe fails outright", async () => {
     const { binDir, kickstartLog } = makeStubs({
       [FRONTEND_URL]: VITE_INDEX_HTML,
-      [NGROK_URL]: VITE_INDEX_HTML,
+      [PAGES_URL]: HEALTHY_PAGES,
       // backend entry omitted -> stubbed curl exits non-zero
     });
 

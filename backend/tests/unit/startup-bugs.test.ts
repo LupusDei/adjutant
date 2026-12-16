@@ -2,7 +2,6 @@
  * Tests for adj-083: P0 startup bugs.
  *
  * Bug 1: MCP tool registration race condition
- * Bug 2: ngrok tunnel ignores NGROK_DOMAIN env var
  * Bug 3: Coordinator agent connects as 'unknown'
  * Bug 4: Stale pane auto-heal on every startup (naming drift)
  */
@@ -79,70 +78,6 @@ describe("Bug 1: MCP tool registration race condition", () => {
     const server = createMcpServer({ agentId: "raynor", attended: false });
     expect(server).toBeDefined();
     expect(mockRegistrar).toHaveBeenCalledOnce();
-  });
-});
-
-// ============================================================================
-// Bug 2: ngrok tunnel should use NGROK_DOMAIN env var
-// ============================================================================
-
-// Mock child_process at module level
-const mockSpawn = vi.fn();
-vi.mock("child_process", () => ({
-  spawn: (...args: unknown[]) => mockSpawn(...args),
-}));
-
-describe("Bug 2: ngrok tunnel uses NGROK_DOMAIN", () => {
-  it("startTunnel should pass --url flag when NGROK_DOMAIN is set", async () => {
-    // tunnel-service reads NGROK_DOMAIN at module top-level, so we need
-    // fresh imports with the env set. resetModules clears cached modules.
-    vi.resetModules();
-    process.env["NGROK_DOMAIN"] = "cc.jmm.ngrok.io";
-
-    // Re-register all mocks for fresh module resolution
-    vi.doMock("../../src/utils/index.js", () => ({
-      logInfo: vi.fn(),
-      logWarn: vi.fn(),
-      logError: vi.fn(),
-      logDebug: vi.fn(),
-    }));
-
-    const localMockSpawn = vi.fn().mockReturnValue({
-      on: vi.fn(),
-      stderr: { on: vi.fn() },
-      kill: vi.fn(),
-    });
-
-    vi.doMock("child_process", () => ({
-      spawn: (...args: unknown[]) => localMockSpawn(...args),
-    }));
-
-    // Mock global fetch to avoid real network calls in checkNgrokApi()
-    const origFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn().mockRejectedValue(new Error("ECONNREFUSED"));
-
-    const tunnelService = await import("../../src/services/tunnel-service.js");
-
-    // Start tunnel — don't await fully (it will hang polling ngrok API),
-    // but give it enough ticks for the async getStatus() check to resolve
-    // and reach the spawn() call.
-    const promise = tunnelService.startTunnel();
-
-    // Allow async ticks for getStatus() → checkNgrokApi() → fetch to resolve
-    await new Promise((r) => setTimeout(r, 50));
-
-    // Restore fetch
-    globalThis.fetch = origFetch;
-
-    // Verify spawn was called with --url flag
-    expect(localMockSpawn).toHaveBeenCalledWith(
-      "ngrok",
-      ["http", "4200", "--url", "cc.jmm.ngrok.io"],
-      expect.objectContaining({ detached: false }),
-    );
-
-    // Clean up
-    delete process.env["NGROK_DOMAIN"];
   });
 });
 

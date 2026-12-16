@@ -4,12 +4,14 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { request } from "node:http";
 import { connect } from "node:net";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../scripts/sandbox.mjs");
 const START_TIMEOUT_MS = 120_000;
@@ -27,11 +29,12 @@ function isTaken(port: number): Promise<boolean> {
   });
 }
 
-/** A port that is free together with the one after it, which the API uses. */
+/** A port that is free together with the next two, for the API and for published pages. */
 async function freePorts(): Promise<number> {
   for (;;) {
     const port = 20_000 + Math.floor(Math.random() * 20_000);
-    if (!(await isTaken(port)) && !(await isTaken(port + 1))) return port;
+    const taken = await Promise.all([port, port + 1, port + 2].map(isTaken));
+    if (!taken.includes(true)) return port;
   }
 }
 
@@ -39,6 +42,39 @@ async function freePorts(): Promise<number> {
 async function api<T>(path: string): Promise<T> {
   const response = await fetch(`http://127.0.0.1:${web}/api${path}`);
   return ((await response.json()) as { data: T }).data;
+}
+
+/** Sends something, as a browser does for the website `origin` when that is at the address `host`. */
+function post(port: number, { host = `localhost:${port}`, origin = `http://${host}` }): Promise<number | undefined> {
+  return new Promise((done, fail) => {
+    const headers = { host, origin, "content-type": "application/json" };
+    const req = request({ host: "127.0.0.1", port, path: "/api/tasks", method: "POST", headers }, (res) => {
+      res.resume();
+      done(res.statusCode);
+    });
+    req.once("error", fail);
+    req.end("{}");
+  });
+}
+
+function canOpenSocket(port: number, origin: string): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = new WebSocket(`ws://localhost:${port}/ws/chat`, { origin });
+    socket.once("open", () => { socket.close(); done(true); });
+    socket.once("error", () => { done(false); });
+  });
+}
+
+/** Asks over the network, with a sender's address that isn't the one it asks, as from another computer. */
+function answersOthers(port: number, address: string): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = connect({ port, host: address, localAddress: "127.0.0.1" }, () => {
+      socket.write("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    });
+    socket.once("data", () => { socket.destroy(); done(true); });
+    socket.once("error", () => { done(false); });
+    socket.once("close", () => { done(false); });
+  });
 }
 
 beforeAll(async () => {
@@ -101,6 +137,34 @@ describe("the sandbox", () => {
     expect(output).not.toContain("does nothing in the sandbox");
   });
 
+  it("should answer its own web app, and no other website", async () => {
+    for (const port of [web, web + 1]) {
+      // The task has no title. Only somebody who may talk to the API gets to hear that.
+      expect(await post(port, {})).toBe(400);
+      expect(await post(port, { origin: "https://example.org" })).toBe(403);
+      // A website can also have its own name lead to this computer.
+      expect(await post(port, { host: `example.org:${port}` })).toBe(403);
+
+      expect(await canOpenSocket(port, `http://localhost:${port}`)).toBe(true);
+      expect(await canOpenSocket(port, "https://example.org")).toBe(false);
+    }
+  });
+
+  it("should answer no other computer", async () => {
+    const addresses = Object.values(networkInterfaces()).flat();
+    const address = addresses.find((each) => each?.family === "IPv4" && !each.internal)?.address;
+    if (!address) return; // Not connected to anything
+
+    for (const port of [web, web + 1, web + 2]) expect(await answersOthers(port, address)).toBe(false);
+  });
+
+  it("should have published pages on a port of their own, with nothing else", async () => {
+    const at = (path: string) => fetch(`http://127.0.0.1:${web + 2}${path}`);
+
+    expect(await (await at("/health")).json()).toEqual({ status: "ok", serves: "published pages" });
+    expect((await at("/api/tasks")).status).toBe(404);
+  });
+
   it("should refuse to start on ports that are in use", async () => {
     const second = spawn(process.execPath, [SCRIPT, folder], { env: { ...process.env, PORT: String(web) } });
     let message = "";
@@ -111,12 +175,11 @@ describe("the sandbox", () => {
     expect(message).toContain(`Port ${web} is in use`);
   });
 
-  it("should stop both servers when it is stopped", async () => {
+  it("should stop all servers when it is stopped", async () => {
     const stopped = new Promise((done) => sandbox.once("exit", done));
     sandbox.kill("SIGTERM");
     await stopped;
 
-    expect(await isTaken(web)).toBe(false);
-    expect(await isTaken(web + 1)).toBe(false);
+    for (const port of [web, web + 1, web + 2]) expect(await isTaken(port)).toBe(false);
   });
 });

@@ -9,9 +9,13 @@
  * GET    /api/proposals/:id/comments   - Get comments for a proposal
  * POST   /api/proposals/:id/revisions  - Create a new revision of a proposal
  * GET    /api/proposals/:id/revisions  - Get revision history for a proposal
+ * POST   /api/proposals/:id/publish    - Give it a public link
+ * POST   /api/proposals/:id/unpublish  - Turn the link off
+ *
+ * A published proposal has its link for others in each answer, as publicUrl.
  */
 
-import { Router } from "express";
+import { Router, type Request } from "express";
 import {
   CreateProposalSchema,
   UpdateProposalStatusSchema,
@@ -19,15 +23,20 @@ import {
   CreateCommentSchema,
   ReviseProposalSchema,
 } from "../types/proposals.js";
+import type { Proposal } from "../types/proposals.js";
 import type { ProposalStore } from "../services/proposal-store.js";
+import { ownAddress, withPublicUrl, withPublicUrls } from "../services/public-address.js";
 import { success, badRequest, notFound, validationError } from "../utils/responses.js";
-import { resolvePublicBaseUrl } from "../utils/public-url.js";
+
+function withLink(req: Request, proposal: Proposal) {
+  return withPublicUrl(proposal, "p", ownAddress(req));
+}
 
 export function createProposalsRouter(store: ProposalStore): Router {
   const router = Router();
 
   // GET /api/proposals
-  router.get("/", (req, res) => {
+  router.get("/", async (req, res) => {
     const filterResult = ProposalFilterSchema.safeParse(req.query);
     if (!filterResult.success) {
       res.status(400).json(validationError("Invalid filter", filterResult.error.message));
@@ -35,7 +44,7 @@ export function createProposalsRouter(store: ProposalStore): Router {
     }
 
     const proposals = store.getProposals(filterResult.data);
-    res.json(success(proposals));
+    res.json(success(await withPublicUrls(proposals, "p", ownAddress(req))));
   });
 
   // POST /api/proposals
@@ -64,17 +73,17 @@ export function createProposalsRouter(store: ProposalStore): Router {
   });
 
   // GET /api/proposals/:id
-  router.get("/:id", (req, res) => {
+  router.get("/:id", async (req, res) => {
     const proposal = store.getProposal(req.params.id);
     if (!proposal) {
       res.status(404).json(notFound("Proposal", req.params.id));
       return;
     }
-    res.json(success(proposal));
+    res.json(success(await withLink(req, proposal)));
   });
 
   // PATCH /api/proposals/:id
-  router.patch("/:id", (req, res) => {
+  router.patch("/:id", async (req, res) => {
     const bodyResult = UpdateProposalStatusSchema.safeParse(req.body);
     if (!bodyResult.success) {
       res.status(400).json(validationError("Invalid status update", bodyResult.error.message));
@@ -87,7 +96,7 @@ export function createProposalsRouter(store: ProposalStore): Router {
       return;
     }
 
-    res.json(success(proposal));
+    res.json(success(await withLink(req, proposal)));
   });
 
   // POST /api/proposals/:id/comments
@@ -126,7 +135,7 @@ export function createProposalsRouter(store: ProposalStore): Router {
   });
 
   // POST /api/proposals/:id/revisions
-  router.post("/:id/revisions", (req, res) => {
+  router.post("/:id/revisions", async (req, res) => {
     const proposal = store.getProposal(req.params.id);
     if (!proposal) {
       res.status(404).json(notFound("Proposal", req.params.id));
@@ -152,7 +161,7 @@ export function createProposalsRouter(store: ProposalStore): Router {
       return;
     }
 
-    res.status(201).json(success(revised));
+    res.status(201).json(success(await withLink(req, revised)));
   });
 
   // GET /api/proposals/:id/revisions
@@ -168,19 +177,15 @@ export function createProposalsRouter(store: ProposalStore): Router {
   });
 
   // POST /api/proposals/:id/publish (adj-200)
-  // Publishes the proposal and returns the full, no-API-key public URL. The base origin
-  // is resolved from the EXTERNAL request context (X-Forwarded-Proto/Host, or a pinned
-  // PROPOSAL_PUBLIC_BASE_URL) so the link is correct behind a reverse proxy / tunnel —
-  // not the internal http://localhost (adj-200.2.6.1).
-  router.post("/:id/publish", (req, res) => {
-    const proposal = store.publishProposal(req.params.id);
-    if (!proposal) {
+  router.post("/:id/publish", async (req, res) => {
+    const published = store.publishProposal(req.params.id);
+    if (!published) {
       res.status(404).json(notFound("Proposal", req.params.id));
       return;
     }
 
-    const publicUrl = `${resolvePublicBaseUrl(req)}/p/${proposal.shareToken}`;
-    res.json(success({ proposal, publicUrl }));
+    const proposal = await withLink(req, published);
+    res.json(success({ proposal, publicUrl: proposal.publicUrl }));
   });
 
   // POST /api/proposals/:id/unpublish (adj-200)

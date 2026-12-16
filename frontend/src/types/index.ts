@@ -237,8 +237,22 @@ export interface Proposal {
   isPublic?: boolean;
   /** Unguessable public handle; present once the proposal has been published. */
   shareToken?: string;
+  /** The link for others, as long as the proposal is published. */
+  publicUrl?: string;
   /** ISO timestamp of the most recent publish. */
   publishedAt?: string;
+}
+
+/** Where Adjutant can be reached from elsewhere. */
+export interface RemoteAddresses {
+  /** The public address, which only has published pages. */
+  state: 'stopped' | 'starting' | 'running' | 'error';
+  publicUrl?: string;
+  error?: string;
+  /** Only then can the public address be closed from the web app. */
+  startedHere: boolean;
+  /** For your own devices. Missing as long as Tailscale isn't set up. */
+  devicesUrl?: string;
 }
 
 /**
@@ -259,6 +273,8 @@ export interface Artifact {
   isPublic: boolean;
   /** Unguessable public handle; present once the artifact has been published. */
   shareToken?: string;
+  /** The link for others, as long as the artifact is published. */
+  publicUrl?: string;
   /** ISO timestamp of the most recent publish. */
   publishedAt?: string;
   /** Agent id or user who authored the artifact; absent if unknown. */

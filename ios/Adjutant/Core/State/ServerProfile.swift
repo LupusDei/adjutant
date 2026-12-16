@@ -11,13 +11,14 @@
 
 import Foundation
 import Combine
+import AdjutantKit
 
 /// A saved Adjutant server connection. The API key is NOT stored here — it lives
 /// in the Keychain keyed by `id` (see `ServerProfileStore.apiKey(for:)`).
 struct ServerProfile: Codable, Identifiable, Equatable, Hashable {
     let id: UUID
     var name: String
-    /// Normalized API base URL string, e.g. "https://tunnel.ngrok.io/api".
+    /// The address of the API, e.g. "https://my-mac.tail1234.ts.net:8443/api".
     var baseURL: String
 
     init(id: UUID = UUID(), name: String, baseURL: String) {
@@ -59,17 +60,17 @@ final class ServerProfileStore: ObservableObject {
 
     // MARK: - Mutations
 
-    /// Create or update a profile from raw user input (URL is normalized, key
-    /// stored in the Keychain). When `id` matches an existing profile it is
-    /// updated in place. Returns the saved profile (nil if the URL is invalid).
+    /// Create or update a profile from raw user input (the key is stored in the
+    /// Keychain). When `id` matches an existing profile it is updated in place.
+    /// Returns the saved profile (nil if there is no address in `rawURL`).
     @discardableResult
     func upsert(id: UUID? = nil, name: String, rawURL: String, apiKey: String) -> ServerProfile? {
-        guard let normalized = Self.normalize(rawURL) else { return nil }
+        guard let url = URL(serverAddress: rawURL) else { return nil }
         let resolvedID = id ?? UUID()
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let finalName = trimmedName.isEmpty ? (normalized.host ?? "Server") : trimmedName
+        let finalName = trimmedName.isEmpty ? (url.host ?? "Server") : trimmedName
 
-        let profile = ServerProfile(id: resolvedID, name: finalName, baseURL: normalized.absoluteString)
+        let profile = ServerProfile(id: resolvedID, name: finalName, baseURL: url.absoluteString)
 
         if let idx = profiles.firstIndex(where: { $0.id == resolvedID }) {
             profiles[idx] = profile
@@ -149,24 +150,5 @@ final class ServerProfileStore: ObservableObject {
         activeID = profile.id
         KeychainStore.set(app.apiKey ?? "", for: profile.id.uuidString)
         persist()
-    }
-
-    // MARK: - URL normalization (mirrors OnboardingView/SettingsViewModel)
-
-    /// Normalize a raw server URL: add https:// if missing, strip a trailing
-    /// slash, and ensure it ends with `/api`.
-    static func normalize(_ raw: String) -> URL? {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty else { return nil }
-        if !s.hasPrefix("http://") && !s.hasPrefix("https://") {
-            s = "https://" + s
-        }
-        if s.hasSuffix("/") {
-            s = String(s.dropLast())
-        }
-        if !s.hasSuffix("/api") {
-            s += "/api"
-        }
-        return URL(string: s)
     }
 }

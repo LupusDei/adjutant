@@ -88,23 +88,13 @@ extension APIClient {
 
     // MARK: - Sharing (adj-200, Path D / US4)
 
-    /// Publishes a proposal to its public `/p/:token` page and returns the updated
-    /// proposal plus the full, no-API-key public URL (derived server-side from the
-    /// request host).
+    /// Publishes a proposal and returns it with its link for other people, ``Proposal/publicUrl``.
     ///
-    /// Maps to `POST /api/proposals/:id/publish` → `{ proposal, publicUrl }`.
-    ///
-    /// - Parameter id: The proposal UUID.
-    /// - Returns: A ``PublishProposalResult`` carrying the updated ``Proposal`` and the
-    ///   public URL string.
-    /// - Throws: ``APIClientError`` if the request fails or the proposal is not found.
-    public func publishProposal(id: String) async throws -> PublishProposalResult {
+    /// Maps to `POST /api/proposals/:id/publish`.
+    public func publishProposal(id: String) async throws -> Proposal {
         let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let envelope: PublishProposalResponse = try await requestWithEnvelope(
-            .post,
-            path: "/proposals/\(encodedId)/publish"
-        )
-        return PublishProposalResult(proposal: envelope.proposal, publicUrl: envelope.publicUrl)
+        let envelope: ProposalResponse = try await requestWithEnvelope(.post, path: "/proposals/\(encodedId)/publish")
+        return envelope.proposal
     }
 
     /// Revokes public access to a proposal. The share token is retained (so a later
@@ -117,7 +107,7 @@ extension APIClient {
     /// - Throws: ``APIClientError`` if the request fails or the proposal is not found.
     public func unpublishProposal(id: String) async throws -> Proposal {
         let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let envelope: UnpublishProposalResponse = try await requestWithEnvelope(
+        let envelope: ProposalResponse = try await requestWithEnvelope(
             .post,
             path: "/proposals/\(encodedId)/unpublish"
         )

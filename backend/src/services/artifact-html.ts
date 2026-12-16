@@ -48,9 +48,8 @@ export const ARTIFACT_DOCUMENT_CSP = [
   "font-src data:",
   "media-src data: blob:",
   // THE containment. A script may run but may NOT talk: no fetch, XHR, WebSocket, EventSource or
-  // sendBeacon. This is load-bearing rather than belt-and-braces, because origin isolation does
-  // not hold on this deployment — the API runs wildcard CORS in open mode, so any script able to
-  // call fetch() could read the fleet's messages, agents and tasks.
+  // sendBeacon. Nothing else would stop it: a published artifact also opens at the web app's own
+  // address, where a script that can call fetch() is answered like the web app itself.
   "connect-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",

@@ -10,6 +10,7 @@ import { z } from "zod";
 import { getAgentBySession, getProjectContextBySession, resolveToolProjectContext } from "../mcp-server.js";
 import type { ProposalStore } from "../proposal-store.js";
 import { getProject, getProjectStyleGuide } from "../projects-service.js";
+import { withPublicUrl } from "../public-address.js";
 import { logInfo } from "../../utils/index.js";
 import { noProject } from "./no-project.js";
 
@@ -56,22 +57,6 @@ const HTML_AUTHORING_CONTRACT = [
   "the html is additive, never a replacement for it.",
   `All html is sanitized server-side before rendering. Max ${MAX_HTML_CHARS} characters (256 KiB).`,
 ].join(" ");
-
-/**
- * Build the public, no-API-key URL for a published proposal: `<origin>/p/<token>`.
- *
- * MCP tool handlers have no incoming HTTP request to derive the host from (unlike the REST
- * publish route, which uses `req`), so the origin is resolved from configuration:
- *   1. `ADJUTANT_PUBLIC_URL` — the canonical externally-reachable origin (e.g. a tunnel URL).
- *   2. Fallback: `http://localhost:<PORT>` (PORT mirrors the server's listen port, default 4201).
- * Any trailing slash on the configured origin is stripped so the result is never `//p/`.
- * Read at call-time (not module load) so deployment/test env changes take effect.
- */
-export function buildPublicProposalUrl(token: string): string {
-  const port = process.env["PORT"] ?? "4201";
-  const origin = (process.env["ADJUTANT_PUBLIC_URL"] ?? `http://localhost:${port}`).replace(/\/+$/, "");
-  return `${origin}/p/${token}`;
-}
 
 /**
  * Cross-project validation helper. Returns an error response if the proposal
@@ -173,7 +158,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
         const published = store.publishProposal(proposal.id);
         if (published) {
           current = published;
-          if (published.shareToken) publicUrl = buildPublicProposalUrl(published.shareToken);
+          ({ publicUrl } = await withPublicUrl(published, "p"));
         }
       }
 
@@ -479,7 +464,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
         const published = store.publishProposal(id);
         if (published) {
           current = published;
-          if (published.shareToken) publicUrl = buildPublicProposalUrl(published.shareToken);
+          ({ publicUrl } = await withPublicUrl(published, "p"));
         }
       }
 
@@ -581,7 +566,7 @@ export function registerProposalTools(server: McpServer, store: ProposalStore): 
         };
       }
 
-      const publicUrl = published.shareToken ? buildPublicProposalUrl(published.shareToken) : undefined;
+      const { publicUrl } = await withPublicUrl(published, "p");
       logInfo("publish_proposal", { proposalId: id, shareToken: published.shareToken });
 
       return {

@@ -122,9 +122,7 @@ final class AppState: ObservableObject {
         let config = APIClientConfiguration(baseURL: persistedURL, apiKey: persistedAPIKey)
         self.apiClient = APIClient(configuration: config)
 
-        if let key = persistedAPIKey {
-            Self.sharedDefaults?.set(key, forKey: "apiKey")
-        }
+        Self.shareConnection(with: Self.sharedDefaults)
     }
 
     /// Phase B: Deferred initialization (called from `.task{}` after first render).
@@ -281,6 +279,13 @@ final class AppState: ObservableObject {
         UserDefaults(suiteName: appGroupIdentifier)
     }
 
+    /// Leaves the server's address and key where the widget can read them. It also runs without the app.
+    static func shareConnection(from app: UserDefaults = .standard, with widget: UserDefaults?) {
+        for key in ["apiBaseURL", "apiKey"] {
+            widget?.set(app.string(forKey: key), forKey: key)
+        }
+    }
+
     private static func migrateThemeIdentifier(_ rawValue: String) -> ThemeIdentifier {
         if let theme = ThemeIdentifier(rawValue: rawValue) {
             return theme
@@ -350,7 +355,7 @@ final class AppState: ObservableObject {
             .dropFirst()
             .sink { [weak self] url in
                 UserDefaults.standard.set(url.absoluteString, forKey: "apiBaseURL")
-                Self.sharedDefaults?.set(url.absoluteString, forKey: "apiBaseURL")
+                Self.shareConnection(with: Self.sharedDefaults)
                 guard let self else { return }
                 self.recreateAPIClient(baseURL: url, apiKey: self.apiKey)
             }
@@ -359,13 +364,8 @@ final class AppState: ObservableObject {
         $apiKey
             .dropFirst()
             .sink { [weak self] key in
-                if let key = key {
-                    UserDefaults.standard.set(key, forKey: "apiKey")
-                    Self.sharedDefaults?.set(key, forKey: "apiKey")
-                } else {
-                    UserDefaults.standard.removeObject(forKey: "apiKey")
-                    Self.sharedDefaults?.removeObject(forKey: "apiKey")
-                }
+                UserDefaults.standard.set(key, forKey: "apiKey")
+                Self.shareConnection(with: Self.sharedDefaults)
                 guard let self else { return }
                 self.recreateAPIClient(baseURL: self.apiBaseURL, apiKey: key)
             }

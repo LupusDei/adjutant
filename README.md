@@ -77,7 +77,7 @@ Every Claude Code session you start in that folder from now on shows up in Adjut
 | `adjutant doctor` | checks that everything is in place |
 | `adjutant upgrade` | updates a project that was connected with an older version |
 | `adjutant unhook` | removes the plugin from Claude Code |
-| `adjutant` | starts Adjutant, like `npm run dev`; `--port` and `--api-port` change the ports, `--no-tunnel` leaves out ngrok |
+| `adjutant` | starts Adjutant, like `npm run dev`; `--port` and `--api-port` change the ports, `--no-tunnel` opens no public address |
 
 Other programs that speak MCP can connect to `http://localhost:4201/mcp`. They say who they are with the header `X-Agent-Id` and where they work with `X-Project-Root`.
 
@@ -89,19 +89,27 @@ The app needs iOS 26, and Xcode 26 to build it. Open `ios/Adjutant.xcodeproj`, c
 
 ## When you are away from your desk
 
-If [ngrok](https://ngrok.com) is installed and set up, `npm run dev` also opens a tunnel. The address is in the settings, along with a QR code for your phone.
+[Tailscale](https://tailscale.com) connects your devices with each other, wherever they are. Install it on this computer and on your phone, then give Adjutant an address:
 
-**Create an API key before you do that.** Without one, everybody who has the address can read and change everything:
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:4200
+```
+
+The address, such as `https://my-mac.tail1234.ts.net:8443`, then shows in the settings of the web app, with a QR code for your phone. Open it there, or enter it in the iPhone app.
+
+Adjutant has no login. Only your own devices can open this address, and each of them can do everything. So don't use `tailscale funnel`, which opens an address to the whole internet. If you share your Tailscale network with other people, create an API key, and enter it in the settings of the web app and of the iPhone app:
 
 ```bash
 cd backend && npm run api-key:generate
 ```
 
-Enter the key in the settings of the dashboard and of the app. Pages you have published stay readable without it.
+### Pages for other people
+
+You can publish proposals and artifacts, so that anybody who has the link can open them. That takes a public address. If [ngrok](https://ngrok.com) is installed and set up, `npm run dev` opens one, which leads to the published pages and to nothing else.
 
 ## Settings
 
-Adjutant works without any. What can be set is described in [backend/.env.example](backend/.env.example) and [frontend/.env.example](frontend/.env.example): ports, the tunnel, push notifications, the voice. Copy a file to `.env` next to it and change what you need.
+Adjutant works without any. What can be set is described in [backend/.env.example](backend/.env.example) and [frontend/.env.example](frontend/.env.example): the public address, push notifications, the voice. Copy a file to `.env` next to it and change what you need.
 
 ## Working on Adjutant
 

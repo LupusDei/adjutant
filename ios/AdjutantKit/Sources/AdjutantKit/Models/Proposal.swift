@@ -52,6 +52,9 @@ public struct Proposal: Codable, Identifiable, Equatable, Sendable {
     /// Stable share token. Retained across unpublish so a re-publish revives the same
     /// link (Path A contract). nil until the proposal has been published at least once.
     public let shareToken: String?
+    /// The link for other people, as long as the proposal is published. Only the server knows it,
+    /// because the address that the app uses works for your own devices alone.
+    public let publicUrl: String?
     /// ISO 8601 timestamp of first publish (nil if never published).
     public let publishedAt: String?
 
@@ -71,6 +74,7 @@ public struct Proposal: Codable, Identifiable, Equatable, Sendable {
         html: String? = nil,
         isPublic: Bool? = nil,
         shareToken: String? = nil,
+        publicUrl: String? = nil,
         publishedAt: String? = nil
     ) {
         self.id = id
@@ -88,12 +92,16 @@ public struct Proposal: Codable, Identifiable, Equatable, Sendable {
         self.html = html
         self.isPublic = isPublic
         self.shareToken = shareToken
+        self.publicUrl = publicUrl
         self.publishedAt = publishedAt
     }
 
     /// Convenience: true only when the proposal is currently published.
     /// Normalizes the decode-safe optional `isPublic` (nil → false).
     public var isPublished: Bool { isPublic ?? false }
+
+    /// The link for other people, or nil while there is nothing to share.
+    public var shareURL: URL? { publicUrl.flatMap(URL.init(string:)) }
 
     /// Classification based on confidence thresholds (matches backend confidence-engine)
     public var classification: String? {
@@ -265,30 +273,9 @@ public struct CreateProposalCommentRequest: Encodable, Sendable {
     }
 }
 
-// MARK: - Sharing responses (adj-200, Path A contract)
-
-/// Decoded `data` envelope for `POST /api/proposals/:id/publish` → `{ proposal, publicUrl }`.
-struct PublishProposalResponse: Decodable {
+/// What the server answers to publishing and unpublishing.
+struct ProposalResponse: Decodable {
     let proposal: Proposal
-    let publicUrl: String
-}
-
-/// Decoded `data` envelope for `POST /api/proposals/:id/unpublish` → `{ proposal }`.
-struct UnpublishProposalResponse: Decodable {
-    let proposal: Proposal
-}
-
-/// Public result of publishing a proposal: the updated proposal plus its public URL.
-public struct PublishProposalResult: Equatable, Sendable {
-    /// The updated proposal (now `isPublic == true`).
-    public let proposal: Proposal
-    /// The full, no-API-key public URL (`<origin>/p/<shareToken>`).
-    public let publicUrl: String
-
-    public init(proposal: Proposal, publicUrl: String) {
-        self.proposal = proposal
-        self.publicUrl = publicUrl
-    }
 }
 
 /// Request body for updating a proposal's status.

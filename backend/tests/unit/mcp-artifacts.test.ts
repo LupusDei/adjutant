@@ -52,6 +52,9 @@ vi.mock("@modelcontextprotocol/sdk/server/mcp.js", () => ({
   McpServer: MockMcpServer,
 }));
 
+// No tunnel, whatever else runs on this computer.
+vi.mock("../../src/services/tunnel-service.js", () => ({ tunnelAddress: () => Promise.resolve(null) }));
+
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Artifact } from "../../src/types/artifacts.js";
 import type { ArtifactStore } from "../../src/services/artifact-store.js";
@@ -149,7 +152,7 @@ describe("MCP artifact authoring tools (adj-j7az6.2.1)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     delete process.env["ADJUTANT_PUBLIC_URL"];
-    delete process.env["PROPOSAL_PUBLIC_BASE_URL"];
+    delete process.env["NGROK_DOMAIN"];
     delete process.env["PORT"];
   });
 

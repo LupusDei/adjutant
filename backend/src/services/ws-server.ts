@@ -67,7 +67,7 @@ export interface WsServerMessage {
     | "session_connected" | "session_disconnected" | "session_output" | "session_raw" | "session_status"
     | "timeline_event"
     // adj-bgpup — agent status changes, so the dashboard needs only ONE
-    // long-lived stream per tab instead of also holding /api/agents/stream.
+    // long-lived stream per tab.
     | "agent_status"
     // adj-181.3.5 — agent question triage real-time events
     | "question:new" | "question:answered" | "question:dismissed"
@@ -876,8 +876,7 @@ export function initWebSocketServer(_server: HttpServer, store?: MessageStore): 
       from: data.agent,
       state: data.status === "working" ? "thinking" : "stopped",
     });
-    // adj-bgpup: the same event, in the shape the crew view needs, so a tab
-    // no longer opens a second WebSocket to /api/agents/stream just for this.
+    // adj-bgpup: the same event, in the shape the crew view needs.
     broadcast({
       type: "agent_status",
       from: data.agent,

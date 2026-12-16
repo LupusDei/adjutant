@@ -34,7 +34,6 @@
     "start:frontend": "cd frontend && npm run preview",
     "install:all": "npm install && cd backend && npm install && cd ../frontend && npm install",
     "tunnel": "./scripts/tunnel.sh",
-    "tunnel:auto": "./scripts/tunnel.sh --no-wait",
     "setup": "npm run build:cli && node bin/cli.js init",
     "doctor": "npm run build:cli && node bin/cli.js doctor",
     "upgrade": "npm run build:cli && node bin/cli.js upgrade",

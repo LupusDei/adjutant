@@ -58,6 +58,9 @@ vi.mock("@modelcontextprotocol/sdk/server/mcp.js", () => ({
   McpServer: MockMcpServer,
 }));
 
+// No tunnel, whatever else runs on this computer.
+vi.mock("../../src/services/tunnel-service.js", () => ({ tunnelAddress: () => Promise.resolve(null) }));
+
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Proposal, ProposalStore } from "../../src/services/proposal-store.js";
 import { registerProposalTools } from "../../src/services/mcp-tools/proposals.js";
@@ -170,6 +173,7 @@ describe("MCP proposal authoring contract (adj-200 Path B)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     delete process.env["ADJUTANT_PUBLIC_URL"];
+    delete process.env["NGROK_DOMAIN"];
     mockGetProject.mockReturnValue({ success: false, error: { code: "NOT_FOUND", message: "Not found" } });
     mockResolveToolProjectContext.mockImplementation((_explicit: string | undefined, sessionId: string | undefined) => {
       if (sessionId) return mockGetProjectContextBySession(sessionId);

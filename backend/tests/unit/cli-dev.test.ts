@@ -1,7 +1,8 @@
-/** `adjutant` without a subcommand starts the servers. Here, stand-ins for `npm` and `launchctl`
- *  show what it would do, so that nothing really starts. */
+/** `adjutant` without a subcommand starts the servers. Here, stand-ins for `npm`, `launchctl` and
+ *  `ngrok` show what it would do, so that nothing really starts. */
 import { execFile } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createWebServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -29,8 +30,8 @@ async function freePort(): Promise<number> {
 
 async function start(...args: string[]): Promise<{ code: number; output: string }> {
   return new Promise((done) => {
-    const env = { ...process.env, PATH: `${bin}:${process.env["PATH"] ?? ""}` };
-    execFile(process.execPath, [CLI, "--no-tunnel", ...args], { env, timeout: 20_000 }, (error, stdout, stderr) => {
+    const env = { ...process.env, PATH: `${bin}:${process.env["PATH"] ?? ""}`, DOTENV_CONFIG_PATH: "/dev/null" };
+    execFile(process.execPath, [CLI, ...args], { env, timeout: 20_000 }, (error, stdout, stderr) => {
       done({ code: typeof error?.code === "number" ? error.code : 0, output: stdout + stderr });
     });
   });
@@ -52,16 +53,29 @@ describe("adjutant (start)", () => {
     const web = await freePort();
     const api = await freePort();
 
-    const { output } = await start("--port", String(web), "--api-port", String(api));
+    const { output } = await start("--no-tunnel", "--port", String(web), "--api-port", String(api));
 
     expect(output).toContain(`backend ${api} ${web} ${api}`);
     expect(output).toContain(`frontend ${api} ${web} ${api}`);
   });
 
+  it("should open a public address for the published pages, and not for the web app", async () => {
+    standIn("ngrok", `[ "$1" = http ] && echo "public: $*" && exec sleep 60`);
+    const pages = createWebServer((_req, res) => { res.end('{"status":"ok","serves":"published pages"}'); });
+    const api = await freePort();
+    await new Promise<void>((ready) => pages.listen(api + 1, "127.0.0.1", ready));
+
+    const { output } = await start("--port", String(await freePort()), "--api-port", String(api));
+    pages.close();
+
+    expect(output).toContain(`public: http 127.0.0.1:${api + 1}`);
+  });
+
   it("should start nothing when Adjutant is already running", async () => {
     standIn("launchctl", `echo '{ "PID" = 4242; };'`);
 
-    const { code, output } = await start("--port", String(await freePort()), "--api-port", String(await freePort()));
+    const ports = ["--port", String(await freePort()), "--api-port", String(await freePort())];
+    const { code, output } = await start("--no-tunnel", ...ports);
 
     expect(code).toBe(1);
     expect(output).toContain("already running");

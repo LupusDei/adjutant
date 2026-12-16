@@ -87,14 +87,14 @@ class MockEventSource {
 let originalWebSocket: typeof WebSocket;
 let originalEventSource: typeof EventSource;
 
-function renderSettings(props?: { theme?: 'green'; isActive?: boolean }) {
+function renderSettings() {
   const setTheme = vi.fn();
   return render(
     <CommunicationProvider>
       <SettingsView
-        theme={props?.theme ?? "green"}
+        theme="pipboy"
         setTheme={setTheme}
-        isActive={props?.isActive ?? true}
+        isActive
       />
     </CommunicationProvider>
   );
@@ -118,7 +118,7 @@ describe("Communication Settings", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
       if (typeof url === "string" && url.includes("/api/tunnel/status")) {
         return new Response(
-          JSON.stringify({ success: true, data: { state: "stopped" } }),
+          JSON.stringify({ success: true, data: { state: "stopped", startedHere: false } }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
       }

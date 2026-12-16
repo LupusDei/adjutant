@@ -2,7 +2,7 @@
 /**
  * Starts a second Adjutant to try changes on, next to the one that is running:
  *
- *   npm run sandbox              web app on port 4310, API on the port after it
+ *   npm run sandbox              web app on port 4310; the next two are for the API and published pages
  *   PORT=4320 npm run sandbox    the same somewhere else, for a second checkout
  *
  * It comes with a sample project and two pretend agents, and can't reach the real Adjutant:
@@ -26,6 +26,7 @@ const PROJECT = join(FOLDER, "corner-shop");
 const WEB_PORT = Number(process.env.PORT ?? 4310);
 const API_PORT = WEB_PORT + 1;
 const API = `http://127.0.0.1:${API_PORT}`;
+const WEB = `http://localhost:${WEB_PORT}`;
 
 const require = createRequire(join(REPO, "backend", "package.json"));
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
@@ -39,8 +40,10 @@ const ENVIRONMENT = {
   // Keeps the API from reading backend/.env, where the real keys are.
   DOTENV_CONFIG_PATH: "/dev/null",
   ADJUTANT_PROJECT_ROOT: PROJECT,
-  ADJUTANT_BIND_HOST: "127.0.0.1",
   ADJUTANT_COORDINATOR: "off",
+  PORT: String(API_PORT),
+  VITE_PORT: String(WEB_PORT),
+  VITE_API_PORT: String(API_PORT),
   AUDIO_CACHE_DIR: join(FOLDER, "audio"),
   ...(process.env.TMPDIR && { TMPDIR: process.env.TMPDIR }),
 };
@@ -84,7 +87,7 @@ function answers(host, port) {
 }
 
 async function requireFreePorts() {
-  for (const port of [WEB_PORT, API_PORT]) {
+  for (const port of [WEB_PORT, API_PORT, API_PORT + 1]) {
     if ((await answers("127.0.0.1", port)) || (await answers("::1", port))) {
       console.error(`Port ${port} is in use. Choose another one: PORT=${WEB_PORT + 10} npm run sandbox`);
       process.exit(1);
@@ -101,10 +104,10 @@ function stop(code) {
   for (const server of running) server.kill();
 }
 
-function start(folder, command, env) {
+function start(folder, command) {
   const server = spawn(process.execPath, command, {
     cwd: join(REPO, folder),
-    env: { ...ENVIRONMENT, ...env },
+    env: ENVIRONMENT,
     stdio: ["ignore", "inherit", "inherit"],
   });
   running.add(server);
@@ -144,10 +147,11 @@ async function connectAgent(name) {
   };
 }
 
+/** As the browser does it: through the web app, and saying which page it comes from. */
 async function writeAsUser(to, body) {
-  const response = await fetch(`${API}/api/messages`, {
+  const response = await fetch(`${WEB}/api/messages`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: `http://localhost:${WEB_PORT}` },
+    headers: { "Content-Type": "application/json", Origin: WEB },
     body: JSON.stringify({ to, body }),
   });
   if (!response.ok) throw new Error(`Writing to ${to}: ${await response.text()}`);
@@ -216,15 +220,10 @@ process.on("exit", () => running.forEach((server) => server.kill()));
 
 await requireFreePorts();
 prepareFolder();
-start("backend", ["node_modules/tsx/dist/cli.mjs", "watch", "--clear-screen=false", "src/index.ts"], {
-  PORT: String(API_PORT),
-});
-start("frontend", ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--clearScreen", "false"], {
-  VITE_PORT: String(WEB_PORT),
-  VITE_API_PORT: String(API_PORT),
-});
+start("backend", ["node_modules/tsx/dist/cli.mjs", "watch", "--clear-screen=false", "src/index.ts"]);
+start("frontend", ["node_modules/vite/bin/vite.js", "--clearScreen", "false"]);
 await untilReady(`${API}/health`);
-await untilReady(`http://127.0.0.1:${WEB_PORT}/`);
+await untilReady(WEB);
 
 const raynor = await connectAgent("raynor");
 const nova = await connectAgent("nova");
@@ -239,6 +238,6 @@ setInterval(() => {
 
 // The iOS app takes "localhost" for "no server chosen yet", and 0.0.0.0 leads to the same place.
 console.log(`
-The sandbox is ready: http://localhost:${WEB_PORT}
+The sandbox is ready: ${WEB}
 iOS app in the simulator: xcrun simctl launch --terminate-running-process booted com.jmm.adjutant -apiBaseURL http://0.0.0.0:${WEB_PORT}/api
 `);

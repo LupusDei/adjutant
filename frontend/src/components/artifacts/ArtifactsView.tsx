@@ -11,7 +11,7 @@
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
 
 import type { Artifact } from "../../types";
-import { api, buildPublicArtifactUrl } from "../../services/api";
+import { api } from "../../services/api";
 import { ArtifactCard } from "./ArtifactCard";
 import { ArtifactViewer } from "./ArtifactViewer";
 import { CreateArtifactForm } from "./CreateArtifactForm";
@@ -79,9 +79,9 @@ export function ArtifactsView(_props: ArtifactsViewProps) {
   }, []);
 
   const handleShare = useCallback(async (artifact: Artifact) => {
-    if (!artifact.shareToken) return;
+    const url = artifact.publicUrl;
+    if (!url) return;
     setActionError(null);
-    const url = buildPublicArtifactUrl(artifact.shareToken);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(artifact.id);

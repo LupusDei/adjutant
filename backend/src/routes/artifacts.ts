@@ -7,21 +7,23 @@
  * GET    /api/artifacts/:id           - Get a single artifact
  * PATCH  /api/artifacts/:id           - Update an artifact
  * DELETE /api/artifacts/:id           - Delete an artifact
- * POST   /api/artifacts/:id/publish   - Publish; returns { artifact, publicUrl } (<base>/a/<token>)
+ * POST   /api/artifacts/:id/publish   - Publish; returns { artifact, publicUrl }
  * POST   /api/artifacts/:id/unpublish - Unpublish (retains the token)
  * GET    /api/artifacts/:id/download  - Download the composed doc as an attachment (<slug>.html)
+ *
+ * A published artifact has its link for others in each answer, as publicUrl.
  *
  * Layered: route → store → compose. No business logic lives here.
  */
 
-import { Router } from "express";
+import { Router, type Request } from "express";
 
 import { CreateArtifactSchema, UpdateArtifactSchema } from "../types/artifacts.js";
 import type { Artifact } from "../types/artifacts.js";
 import type { ArtifactStore } from "../services/artifact-store.js";
 import { composeArtifactDocument } from "../services/artifact-html.js";
+import { ownAddress, withPublicUrl, withPublicUrls } from "../services/public-address.js";
 import { success, notFound, validationError } from "../utils/responses.js";
-import { resolvePublicBaseUrl } from "../utils/public-url.js";
 
 /**
  * Derive a filesystem-safe download filename base from an artifact. Prefers the explicit
@@ -42,6 +44,10 @@ export function artifactFilename(artifact: Artifact): string {
     if (slug) return `${slug}.html`;
   }
   return `artifact-${artifact.id}.html`;
+}
+
+function withLink(req: Request, artifact: Artifact) {
+  return withPublicUrl(artifact, "a", ownAddress(req));
 }
 
 export function createArtifactsRouter(
@@ -71,22 +77,22 @@ export function createArtifactsRouter(
   });
 
   // GET /api/artifacts
-  router.get("/", (_req, res) => {
-    res.json(success(store.listArtifacts()));
+  router.get("/", async (req, res) => {
+    res.json(success(await withPublicUrls(store.listArtifacts(), "a", ownAddress(req))));
   });
 
   // GET /api/artifacts/:id
-  router.get("/:id", (req, res) => {
+  router.get("/:id", async (req, res) => {
     const artifact = store.getArtifact(req.params.id);
     if (!artifact) {
       res.status(404).json(notFound("Artifact", req.params.id));
       return;
     }
-    res.json(success(artifact));
+    res.json(success(await withLink(req, artifact)));
   });
 
   // PATCH /api/artifacts/:id
-  router.patch("/:id", (req, res) => {
+  router.patch("/:id", async (req, res) => {
     const parsed = UpdateArtifactSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json(validationError("Invalid artifact update", parsed.error.message));
@@ -103,7 +109,7 @@ export function createArtifactsRouter(
       res.status(404).json(notFound("Artifact", req.params.id));
       return;
     }
-    res.json(success(artifact));
+    res.json(success(await withLink(req, artifact)));
   });
 
   // DELETE /api/artifacts/:id
@@ -116,17 +122,15 @@ export function createArtifactsRouter(
     res.json(success({ id: req.params.id, deleted: true }));
   });
 
-  // POST /api/artifacts/:id/publish — returns the full no-API-key public URL. The base
-  // origin is resolved from the EXTERNAL request context (X-Forwarded-*) so the link is
-  // correct behind a reverse proxy / tunnel.
-  router.post("/:id/publish", (req, res) => {
-    const artifact = store.publishArtifact(req.params.id);
-    if (!artifact) {
+  // POST /api/artifacts/:id/publish
+  router.post("/:id/publish", async (req, res) => {
+    const published = store.publishArtifact(req.params.id);
+    if (!published) {
       res.status(404).json(notFound("Artifact", req.params.id));
       return;
     }
-    const publicUrl = `${resolvePublicBaseUrl(req)}/a/${artifact.shareToken}`;
-    res.json(success({ artifact, publicUrl }));
+    const artifact = await withLink(req, published);
+    res.json(success({ artifact, publicUrl: artifact.publicUrl }));
   });
 
   // POST /api/artifacts/:id/unpublish — revokes public access; the token is retained so a

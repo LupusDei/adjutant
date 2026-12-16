@@ -30,6 +30,7 @@ interface ProxyEntry {
   target?: unknown;
   ws?: boolean;
   agent?: unknown;
+  changeOrigin?: boolean;
 }
 
 /** The resolved config object (defineConfig returns what it was given here). */
@@ -63,7 +64,7 @@ describe("vite proxy targets (adj-plck0)", () => {
 
   it("should define proxies for the backend-served paths", () => {
     expect(entries.length).toBeGreaterThan(0);
-    for (const path of ["/api", "/ws", "/p", "/avatar"]) {
+    for (const path of ["/api", "/ws", "/p/", "/a/", "/avatar"]) {
       expect(Object.keys(proxy)).toContain(path);
     }
   });
@@ -81,6 +82,10 @@ describe("vite proxy targets (adj-plck0)", () => {
     },
   );
 
+  it("should pass requests on as they are, so that the backend can tell other websites apart", () => {
+    for (const [, entry] of entries) expect(entry.changeOrigin).toBeFalsy();
+  });
+
   it("should proxy the websocket path with ws enabled over IPv4", () => {
     // The /ws upgrade is what CommunicationContext + useChatWebSocket ride; if
     // it lands on the hanging path the browser reports "closed before the
@@ -96,7 +101,7 @@ describe("proxy connection reuse (adj-xbu7s)", () => {
     server?: { proxy?: Record<string, ProxyEntry> };
   }).server?.proxy ?? {};
 
-  it.each(["/api", "/p", "/avatar"])(
+  it.each(["/api", "/p/", "/a/", "/avatar"])(
     "should give %s a keep-alive agent so proxied requests reuse sockets",
     (path) => {
       // Without an agent, http-proxy opens a NEW TCP connection per request and
@@ -109,7 +114,7 @@ describe("proxy connection reuse (adj-xbu7s)", () => {
   );
 
   it("should share ONE agent across routes, not one pool per route", () => {
-    expect(proxy["/api"]?.agent).toBe(proxy["/p"]?.agent);
+    expect(proxy["/api"]?.agent).toBe(proxy["/p/"]?.agent);
     expect(proxy["/api"]?.agent).toBe(proxy["/avatar"]?.agent);
   });
 });

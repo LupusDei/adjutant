@@ -5,12 +5,13 @@
  *  - POST /api/proposals/:id/publish    → 200, returns the full public URL, sets public
  *  - POST /api/proposals/:id/unpublish  → 200, revokes → public GET /p/:token 404s
  *  - GET  /api/proposals/:id            → payload includes html, isPublic, shareToken, publishedAt
+ *  - every answer with a published proposal has the link for others (publicUrl)
  *
  * Mounts BOTH the authed proposals router and the public /p router so the end-to-end
  * revoke (publish → unpublish → 404) is proven across the trust boundary.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import http from "node:http";
 
 import express, { type Express } from "express";
@@ -22,18 +23,27 @@ import { createProposalStore, type ProposalStore } from "../../src/services/prop
 import { createProposalsRouter } from "../../src/routes/proposals.js";
 import { createPublicProposalsRouter } from "../../src/routes/public-proposals.js";
 
+// No tunnel, whatever else runs on this computer.
+vi.mock("../../src/services/tunnel-service.js", () => ({ tunnelAddress: () => Promise.resolve(null) }));
+
+/** What a request from the phone has with it. */
+const throughTailscale = { "X-Forwarded-Proto": "https", "X-Forwarded-Host": "my-mac.tail1234.ts.net:8443" };
+
 let app: Express;
 let server: http.Server;
 let db: Database.Database;
 let store: ProposalStore;
 
 beforeEach(async () => {
+  vi.stubEnv("ADJUTANT_PUBLIC_URL", undefined);
+  vi.stubEnv("NGROK_DOMAIN", undefined);
   db = new Database(":memory:");
   db.pragma("foreign_keys = ON");
   runMigrations(db);
   store = createProposalStore(db);
 
   app = express();
+  app.set("trust proxy", "loopback");
   app.use(express.json());
   app.use("/api/proposals", createProposalsRouter(store));
   app.use("/p", createPublicProposalsRouter(store));
@@ -46,6 +56,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await new Promise<void>((resolve) => {
     server.close(() => {
       resolve();
@@ -94,18 +105,37 @@ describe("POST /api/proposals/:id/publish", () => {
     expect(res.body.success).toBe(false);
   });
 
-  it("should build the public URL from X-Forwarded-Proto/Host behind a tunnel (adj-200.2.6.1)", async () => {
+  it("should link to the public address, not to the one that only the user's devices reach", async () => {
+    vi.stubEnv("ADJUTANT_PUBLIC_URL", "https://pages.example.org");
     const id = seed();
 
-    const res = await supertest(app)
-      .post(`/api/proposals/${id}/publish`)
-      .set("X-Forwarded-Proto", "https")
-      .set("X-Forwarded-Host", "happy-otter.ngrok.app");
+    const published = await supertest(app).post(`/api/proposals/${id}/publish`).set(throughTailscale);
+    const link = `https://pages.example.org/p/${published.body.data.proposal.shareToken}`;
+    const single = await supertest(app).get(`/api/proposals/${id}`).set(throughTailscale);
+    const list = await supertest(app).get("/api/proposals").set(throughTailscale);
+    const accepted = await supertest(app).patch(`/api/proposals/${id}`).send({ status: "accepted" });
 
-    expect(res.status).toBe(200);
-    const token = res.body.data.proposal.shareToken;
-    // The link reflects the EXTERNAL tunnel origin, not the internal http://127.0.0.1.
-    expect(res.body.data.publicUrl).toBe(`https://happy-otter.ngrok.app/p/${token}`);
+    expect(published.body.data.publicUrl).toBe(link);
+    expect(published.body.data.proposal.publicUrl).toBe(link);
+    expect(single.body.data.publicUrl).toBe(link);
+    expect(list.body.data[0].publicUrl).toBe(link);
+    expect(accepted.body.data.publicUrl).toBe(link);
+  });
+
+  it("should link to where the user is if there is no public address", async () => {
+    const id = seed();
+
+    const res = await supertest(app).post(`/api/proposals/${id}/publish`).set(throughTailscale);
+
+    expect(res.body.data.publicUrl).toBe(`https://my-mac.tail1234.ts.net:8443/p/${res.body.data.proposal.shareToken}`);
+  });
+
+  it("should not give a link to a proposal that isn't published", async () => {
+    const id = seed();
+    await supertest(app).post(`/api/proposals/${id}/publish`);
+    await supertest(app).post(`/api/proposals/${id}/unpublish`);
+
+    expect((await supertest(app).get(`/api/proposals/${id}`)).body.data.publicUrl).toBeUndefined();
   });
 });
 

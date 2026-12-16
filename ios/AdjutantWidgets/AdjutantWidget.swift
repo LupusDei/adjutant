@@ -99,23 +99,19 @@ struct AdjutantWidgetProvider: TimelineProvider {
         }
     }
 
-    /// Read API configuration from shared App Groups UserDefaults
-    private func getSharedAPIConfig() -> APIClientConfiguration {
-        let sharedDefaults = UserDefaults(suiteName: Self.appGroupIdentifier)
-        let baseURL: URL
-        if let urlString = sharedDefaults?.string(forKey: "apiBaseURL"),
-           let url = URL(string: urlString) {
-            baseURL = url
-        } else {
-            baseURL = URL(string: "http://localhost:4201/api")!
-        }
-        let apiKey = sharedDefaults?.string(forKey: "apiKey")
-        return APIClientConfiguration(baseURL: baseURL, apiKey: apiKey)
+    /// The server that the app uses. Nil until somebody has entered one there.
+    private func sharedConfiguration() -> APIClientConfiguration? {
+        let shared = UserDefaults(suiteName: Self.appGroupIdentifier)
+        guard let url = shared?.string(forKey: "apiBaseURL").flatMap(URL.init(string:)) else { return nil }
+        return APIClientConfiguration(baseURL: url, apiKey: shared?.string(forKey: "apiKey"))
     }
 
     /// Fetch agents and tasks directly from the backend.
     private func fetchWidgetData() async -> AdjutantWidgetEntry {
-        let client = APIClient(configuration: getSharedAPIConfig())
+        guard let configuration = sharedConfiguration() else {
+            return AdjutantWidgetEntry(date: Date(), unreadMessageCount: 0, glance: nil)
+        }
+        let client = APIClient(configuration: configuration)
         async let glance = try? client.getStatusGlance()
         async let unread = try? client.getUnreadCounts()
 

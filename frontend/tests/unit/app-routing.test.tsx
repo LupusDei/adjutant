@@ -17,7 +17,6 @@ const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }));
 
 vi.mock("../../src/services/api", () => ({
   api: { proposals: { get: mockGet } },
-  publicProposalUrl: (token: string) => `http://localhost/p/${token}`,
 }));
 
 function setHash(hash: string): void {

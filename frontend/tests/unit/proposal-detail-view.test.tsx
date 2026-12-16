@@ -35,6 +35,7 @@ const publicProposal: Proposal = {
   ...baseProposal,
   isPublic: true,
   shareToken: "abc123def456ghi7",
+  publicUrl: "https://shop.ngrok.app/p/abc123def456ghi7",
   publishedAt: "2026-06-17T01:00:00Z",
 };
 
@@ -52,8 +53,6 @@ vi.mock("../../src/services/api", () => ({
       unpublish: mockUnpublish,
     },
   },
-  // Pure helper used by the component to derive the public URL from a token.
-  publicProposalUrl: (token: string) => `http://localhost/p/${token}`,
 }));
 
 function renderView() {
@@ -98,7 +97,7 @@ describe("ProposalDetailView sharing controls (adj-200.4.3)", () => {
   it("publishes and flips the badge to PUBLIC", async () => {
     mockPublish.mockResolvedValue({
       proposal: publicProposal,
-      publicUrl: "http://localhost/p/abc123def456ghi7",
+      publicUrl: "https://shop.ngrok.app/p/abc123def456ghi7",
     });
     renderView();
     const publishBtn = await screen.findByRole("button", { name: /^publish$/i });
@@ -127,7 +126,7 @@ describe("ProposalDetailView sharing controls (adj-200.4.3)", () => {
     const copyBtn = await screen.findByRole("button", { name: /copy link/i });
     fireEvent.click(copyBtn);
     await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith("http://localhost/p/abc123def456ghi7");
+      expect(writeText).toHaveBeenCalledWith("https://shop.ngrok.app/p/abc123def456ghi7");
     });
   });
 
@@ -136,7 +135,7 @@ describe("ProposalDetailView sharing controls (adj-200.4.3)", () => {
     renderView();
     const openLink = await screen.findByRole("link", { name: /open in new tab/i });
     expect(openLink.getAttribute("href")).toBe(
-      "http://localhost/p/abc123def456ghi7",
+      "https://shop.ngrok.app/p/abc123def456ghi7",
     );
     expect(openLink.getAttribute("target")).toBe("_blank");
   });

@@ -1,68 +1,42 @@
 /**
- * Tunnel routes for the Adjutant API.
+ * How others and your own devices reach Adjutant.
  *
- * Endpoints:
- * - GET  /api/tunnel/status - Get current tunnel status
- * - POST /api/tunnel/start  - Start the ngrok tunnel
- * - POST /api/tunnel/stop   - Stop the ngrok tunnel
+ * GET  /api/tunnel/status - The public address of published pages, and the address for your devices
+ * POST /api/tunnel/start  - Open the public address
+ * POST /api/tunnel/stop   - Close it again
  */
 
-import { Router } from "express";
-import { getStatus, startTunnel, stopTunnel } from "../services/tunnel-service.js";
+import { Router, type Response } from "express";
+
+import { devicesAddress } from "../services/tailscale-service.js";
+import { getStatus, startTunnel, stopTunnel, type TunnelStatus } from "../services/tunnel-service.js";
+import type { ServiceResult } from "../types/service-result.js";
 import { success, conflict, internalError } from "../utils/responses.js";
 
 export const tunnelRouter = Router();
 
-/**
- * GET /api/tunnel/status
- * Get current tunnel status including state and public URL.
- */
+/** What can't be done because of how things are, and not because something failed. */
+const CONFLICTS = ["ALREADY_RUNNING", "ALREADY_STOPPED", "NOT_STARTED_HERE"];
+
+function answer(res: Response, result: ServiceResult<TunnelStatus>): void {
+  if (result.success) {
+    res.json(success(result.data));
+    return;
+  }
+  const { code = "", message = "The tunnel doesn't answer" } = result.error ?? {};
+  if (CONFLICTS.includes(code)) res.status(409).json(conflict(message));
+  else res.status(500).json(internalError(message));
+}
+
 tunnelRouter.get("/status", async (_req, res) => {
-  const result = await getStatus();
-
-  if (!result.success) {
-    return res.status(500).json(
-      internalError(result.error?.message ?? "Failed to get tunnel status")
-    );
-  }
-
-  return res.json(success(result.data));
+  const [tunnel, devicesUrl] = await Promise.all([getStatus(), devicesAddress()]);
+  res.json(success({ ...tunnel, ...(devicesUrl && { devicesUrl }) }));
 });
 
-/**
- * POST /api/tunnel/start
- * Start the ngrok tunnel. Returns 409 if already running.
- */
 tunnelRouter.post("/start", async (_req, res) => {
-  const result = await startTunnel();
-
-  if (!result.success) {
-    if (result.error?.code === "ALREADY_RUNNING") {
-      return res.status(409).json(conflict(result.error.message));
-    }
-    return res.status(500).json(
-      internalError(result.error?.message ?? "Failed to start tunnel")
-    );
-  }
-
-  return res.json(success(result.data));
+  answer(res, await startTunnel());
 });
 
-/**
- * POST /api/tunnel/stop
- * Stop the ngrok tunnel. Returns 409 if already stopped.
- */
 tunnelRouter.post("/stop", async (_req, res) => {
-  const result = await stopTunnel();
-
-  if (!result.success) {
-    if (result.error?.code === "ALREADY_STOPPED") {
-      return res.status(409).json(conflict(result.error.message));
-    }
-    return res.status(500).json(
-      internalError(result.error?.message ?? "Failed to stop tunnel")
-    );
-  }
-
-  return res.json(success(result.data));
+  answer(res, await stopTunnel());
 });

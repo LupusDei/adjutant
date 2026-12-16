@@ -123,7 +123,7 @@ final class ProposalSharingTests: XCTestCase {
                 "success": true,
                 "data": [
                     "proposal": Self.publishedProposalDict(id: "p-001", token: "abc123def456ghi7"),
-                    "publicUrl": "http://test.local/p/abc123def456ghi7"
+                    "publicUrl": "https://shop.ngrok.app/p/abc123def456ghi7"
                 ],
                 "timestamp": "2026-06-18T10:00:00.000Z"
             ])(request)
@@ -140,16 +140,16 @@ final class ProposalSharingTests: XCTestCase {
             "success": true,
             "data": [
                 "proposal": Self.publishedProposalDict(id: "p-001", token: "abc123def456ghi7"),
-                "publicUrl": "http://test.local/p/abc123def456ghi7"
+                "publicUrl": "https://shop.ngrok.app/p/abc123def456ghi7"
             ],
             "timestamp": "2026-06-18T10:00:00.000Z"
         ])
 
-        let result = try await client.publishProposal(id: "p-001")
-        XCTAssertEqual(result.proposal.id, "p-001")
-        XCTAssertEqual(result.proposal.isPublic, true)
-        XCTAssertEqual(result.proposal.shareToken, "abc123def456ghi7")
-        XCTAssertEqual(result.publicUrl, "http://test.local/p/abc123def456ghi7")
+        let proposal = try await client.publishProposal(id: "p-001")
+        XCTAssertEqual(proposal.id, "p-001")
+        XCTAssertEqual(proposal.isPublic, true)
+        XCTAssertEqual(proposal.shareToken, "abc123def456ghi7")
+        XCTAssertEqual(proposal.publicUrl, "https://shop.ngrok.app/p/abc123def456ghi7")
     }
 
     func testPublishProposalThrowsOnNotFound() async {
@@ -216,60 +216,13 @@ final class ProposalSharingTests: XCTestCase {
         }
     }
 
-    // MARK: - publicProposalURL helper (adj-200.5.2)
-
-    /// The active server base ends in `/api`; the public origin strips it and appends `/p/{token}`.
-    func testPublicProposalURLStripsApiSuffix() {
-        let url = publicProposalURL(base: "https://host.example.com/api", token: "tok123")
-        XCTAssertEqual(url?.absoluteString, "https://host.example.com/p/tok123")
-    }
-
-    /// A trailing slash after `/api` must be tolerated.
-    func testPublicProposalURLStripsApiWithTrailingSlash() {
-        let url = publicProposalURL(base: "https://host.example.com/api/", token: "tok123")
-        XCTAssertEqual(url?.absoluteString, "https://host.example.com/p/tok123")
-    }
-
-    /// A base WITHOUT a trailing `/api` still produces a valid public URL.
-    func testPublicProposalURLWithoutApiSuffix() {
-        let url = publicProposalURL(base: "https://host.example.com", token: "tok123")
-        XCTAssertEqual(url?.absoluteString, "https://host.example.com/p/tok123")
-    }
-
-    /// Bare trailing slash (no /api) is tolerated.
-    func testPublicProposalURLWithTrailingSlashNoApi() {
-        let url = publicProposalURL(base: "https://host.example.com/", token: "tok123")
-        XCTAssertEqual(url?.absoluteString, "https://host.example.com/p/tok123")
-    }
-
-    /// Port + path origins survive the transform.
-    func testPublicProposalURLWithPort() {
-        let url = publicProposalURL(base: "http://localhost:4201/api", token: "abc")
-        XCTAssertEqual(url?.absoluteString, "http://localhost:4201/p/abc")
-    }
-
-    /// An empty token yields nil (nothing to share).
-    func testPublicProposalURLEmptyTokenReturnsNil() {
-        XCTAssertNil(publicProposalURL(base: "https://host.example.com/api", token: ""))
-    }
-
-    /// An empty base yields nil.
-    func testPublicProposalURLEmptyBaseReturnsNil() {
-        XCTAssertNil(publicProposalURL(base: "", token: "tok"))
-    }
-
-    /// Must NOT strip an `api` that is only a substring of the host (not a trailing path segment).
-    func testPublicProposalURLDoesNotStripApiInsideHost() {
-        let url = publicProposalURL(base: "https://api.example.com/api", token: "tok")
-        XCTAssertEqual(url?.absoluteString, "https://api.example.com/p/tok")
-    }
-
     // MARK: - ProposalSharingViewModel (adj-200.5.3)
 
     private func makeProposal(
         id: String = "p-001",
         isPublic: Bool? = nil,
-        shareToken: String? = nil
+        shareToken: String? = nil,
+        publicUrl: String? = nil
     ) -> Proposal {
         Proposal(
             id: id,
@@ -283,6 +236,7 @@ final class ProposalSharingTests: XCTestCase {
             html: "<p>x</p>",
             isPublic: isPublic,
             shareToken: shareToken,
+            publicUrl: publicUrl,
             publishedAt: nil
         )
     }
@@ -291,8 +245,7 @@ final class ProposalSharingTests: XCTestCase {
     func testSharingViewModelInitialUnpublishedHasNoShareURL() {
         let vm = ProposalSharingViewModel(
             proposal: makeProposal(),
-            apiClient: client,
-            serverBaseURL: { "https://host.example.com/api" }
+            apiClient: client
         )
         XCTAssertFalse(vm.isPublished)
         XCTAssertNil(vm.shareURL, "Unpublished proposal must not expose a share URL")
@@ -304,15 +257,14 @@ final class ProposalSharingTests: XCTestCase {
             "success": true,
             "data": [
                 "proposal": Self.publishedProposalDict(id: "p-001", token: "tok0123456789abcd"),
-                "publicUrl": "https://host.example.com/p/tok0123456789abcd"
+                "publicUrl": "https://shop.ngrok.app/p/tok0123456789abcd"
             ],
             "timestamp": "2026-06-18T10:00:00.000Z"
         ])
 
         let vm = ProposalSharingViewModel(
             proposal: makeProposal(),
-            apiClient: client,
-            serverBaseURL: { "https://host.example.com/api" }
+            apiClient: client
         )
 
         await vm.publish()
@@ -320,8 +272,8 @@ final class ProposalSharingTests: XCTestCase {
         XCTAssertTrue(vm.isPublished, "publish() should flip isPublished to true")
         XCTAssertNil(vm.errorMessage)
         XCTAssertFalse(vm.isWorking)
-        // share URL is built from the ACTIVE server base (strip /api → /p/{token})
-        XCTAssertEqual(vm.shareURL?.absoluteString, "https://host.example.com/p/tok0123456789abcd")
+        // The address this app uses only works for your own devices, so the server says what others can open.
+        XCTAssertEqual(vm.shareURL?.absoluteString, "https://shop.ngrok.app/p/tok0123456789abcd")
     }
 
     @MainActor
@@ -335,12 +287,15 @@ final class ProposalSharingTests: XCTestCase {
         ])
 
         let vm = ProposalSharingViewModel(
-            proposal: makeProposal(isPublic: true, shareToken: "tok0123456789abcd"),
-            apiClient: client,
-            serverBaseURL: { "https://host.example.com/api" }
+            proposal: makeProposal(
+                isPublic: true,
+                shareToken: "tok0123456789abcd",
+                publicUrl: "https://shop.ngrok.app/p/tok0123456789abcd"
+            ),
+            apiClient: client
         )
         XCTAssertTrue(vm.isPublished)
-        XCTAssertEqual(vm.shareURL?.absoluteString, "https://host.example.com/p/tok0123456789abcd")
+        XCTAssertEqual(vm.shareURL?.absoluteString, "https://shop.ngrok.app/p/tok0123456789abcd")
 
         await vm.unpublish()
 
@@ -357,8 +312,7 @@ final class ProposalSharingTests: XCTestCase {
 
         let vm = ProposalSharingViewModel(
             proposal: makeProposal(),
-            apiClient: client,
-            serverBaseURL: { "https://host.example.com/api" }
+            apiClient: client
         )
 
         await vm.publish()
@@ -366,17 +320,6 @@ final class ProposalSharingTests: XCTestCase {
         XCTAssertFalse(vm.isPublished, "Failed publish must not flip published state")
         XCTAssertNotNil(vm.errorMessage)
         XCTAssertFalse(vm.isWorking)
-    }
-
-    @MainActor
-    func testSharingViewModelShareURLNilWhenNoActiveServer() {
-        let vm = ProposalSharingViewModel(
-            proposal: makeProposal(isPublic: true, shareToken: "tok0123456789abcd"),
-            apiClient: client,
-            serverBaseURL: { nil }
-        )
-        XCTAssertTrue(vm.isPublished)
-        XCTAssertNil(vm.shareURL, "No active server → no share URL")
     }
 
     // MARK: - Fixtures (camelCase, matching backend rowToProposal)
@@ -394,6 +337,7 @@ final class ProposalSharingTests: XCTestCase {
             "html": "<section class=\"proposal\"><h1>Hi</h1></section>",
             "isPublic": true,
             "shareToken": token,
+            "publicUrl": "https://shop.ngrok.app/p/\(token)",
             "publishedAt": "2026-06-18 10:05:00"
         ]
     }

@@ -1,7 +1,8 @@
 /// <reference types="vitest" />
 import { Agent } from "node:http";
+import type { Socket } from "node:net";
 
-import { defineConfig } from "vite";
+import { defineConfig, type PreviewServer, type ProxyOptions, type ViteDevServer } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -35,7 +36,7 @@ const keepAliveAgent = new Agent({ keepAlive: true, maxSockets: 64, keepAliveMse
 // The frontend starts before the backend is ready; these errors are transient
 // and the browser retries automatically.
 const suppressProxyError = (
-  err: Error,
+  _err: Error,
   _req: unknown,
   res: { writeHead?: (status: number, headers: Record<string, string>) => void; end?: (body: string) => void },
 ) => {
@@ -45,8 +46,38 @@ const suppressProxyError = (
   }
 };
 
+// Requests are passed on as they are, without Vite's `changeOrigin`. From the address they were
+// sent to and the page they come from, the backend sees whether it may answer
+// (backend/src/middleware/own-pages.ts).
+const toBackend: ProxyOptions = {
+  target: API_TARGET,
+  configure: (proxy) => { proxy.on("error", suppressProxyError); },
+};
+const requests: ProxyOptions = { ...toBackend, agent: keepAliveAgent };
+
+// The address to listen on, for both servers. Without one, only this computer can connect.
+const BIND_HOST = process.env["ADJUTANT_BIND_HOST"];
+
+// There is no login, so whoever reaches the web app can have agents run commands on this computer.
+// Your other devices come in through Tailscale, which runs here as well. A connection from a
+// computer to itself has the same address at both ends.
+const refuseOtherComputers = ({ httpServer }: ViteDevServer | PreviewServer): void => {
+  if (BIND_HOST) return;
+  httpServer?.on("connection", (socket: Socket) => {
+    if (socket.remoteAddress !== socket.localAddress) socket.destroy();
+  });
+};
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: "refuse-other-computers",
+      configureServer: refuseOtherComputers,
+      configurePreviewServer: refuseOtherComputers,
+    },
+  ],
   // Not in node_modules, where it is by default: worktrees share that folder with the main
   // checkout, so starting the web app in one would replace the cache of the one that is running.
   cacheDir: ".vite",
@@ -63,8 +94,8 @@ export default defineConfig({
     // silent and fleet-wide.
     //
     // The launchd wrapper already passes --strictPort; setting it in the config
-    // covers EVERY launch path (npm run dev, dev:local, scripts/dev.sh, an
-    // agent's bare `vite`), which is where the incident came from.
+    // covers EVERY launch path (npm run dev, scripts/dev.sh, an agent's
+    // bare `vite`), which is where the incident came from.
     strictPort: true,
     // Listen dual-stack so `localhost:4200` works in every browser (adj-e4rkt).
     //
@@ -81,68 +112,19 @@ export default defineConfig({
     //
     // The proxy targets below stay explicit 127.0.0.1 literals so the hop to
     // the backend never depends on name resolution.
-    host: true,
-    // Allow ngrok and other tunneling services
-    allowedHosts: true,
+    host: BIND_HOST ?? true,
+    // Names that lead to your own devices. Vite adds localhost and IP addresses by itself. A
+    // website could have any other name lead here, and then read what only you should see.
+    allowedHosts: [".ts.net", ".local"],
     proxy: {
-      "/api": {
-        target: API_TARGET,
-        changeOrigin: true,
-        agent: keepAliveAgent,
-        configure: (proxy) => {
-          proxy.on("error", suppressProxyError);
-        },
-      },
-      "/ws": {
-        target: API_TARGET,
-        changeOrigin: true,
-        ws: true,
-        configure: (proxy) => {
-          proxy.on("error", suppressProxyError);
-        },
-      },
-      // Public proposal share pages (adj-200) are served by the backend at /p/:token.
-      // Proxy them so no-API-key share links work through the dev tunnel, matching
-      // the single-origin production deploy where the backend serves both.
-      "/p": {
-        target: API_TARGET,
-        changeOrigin: true,
-        agent: keepAliveAgent,
-        configure: (proxy) => {
-          proxy.on("error", suppressProxyError);
-        },
-      },
-      // Public artifact share pages (adj-j7az6) are served by the backend at /a/:token
-      // (+ /a/:token/download). Same rationale as /p — proxy them so no-API-key share
-      // links work through the dev tunnel, matching the single-origin production deploy.
-      // The key MUST keep the trailing slash: a bare "/a" prefix would also swallow
-      // "/api", "/avatar", and "/assets" (all start with "/a"); "/a/" matches only
-      // "/a/<token>" paths (adj-j7az6.6).
-      "/a/": {
-        target: API_TARGET,
-        changeOrigin: true,
-        agent: keepAliveAgent,
-        configure: (proxy) => {
-          proxy.on("error", suppressProxyError);
-        },
-      },
-      // The Bridge avatar prototype (adj-202.2) is served by the backend at /avatar
-      // (page) + /avatar/connect (session). Proxy it so the iOS WKWebView overlay,
-      // which loads <tunnel>/avatar through the frontend origin, reaches the backend
-      // instead of falling through to the SPA (which served the dashboard — adj-202 bug).
-      "/avatar": {
-        target: API_TARGET,
-        changeOrigin: true,
-        agent: keepAliveAgent,
-        configure: (proxy) => {
-          proxy.on("error", suppressProxyError);
-        },
-      },
-      "/ngrok-api": {
-        target: "http://127.0.0.1:4040",
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/ngrok-api/, ""),
-      },
+      "/api": requests,
+      "/ws": { ...toBackend, ws: true },
+      // Published proposals and artifacts, for links from before there was a public address. The
+      // slash at the end matters: "/a" would also take "/api" and "/assets".
+      "/p/": requests,
+      "/a/": requests,
+      // The page that the iPhone app shows when you talk to Adjutant.
+      "/avatar": requests,
     },
   },
   // Same contract for `vite preview` (npm start / npm run start:frontend):

@@ -21,7 +21,7 @@ program
 program
   .command('dev', { isDefault: true })
   .description('Start development servers')
-  .option('--no-tunnel', 'Disable ngrok tunnel')
+  .option('--no-tunnel', 'Open no public address for published pages')
   .option('--port <port>', 'Frontend port', '4200')
   .option('--api-port <port>', 'Backend API port', '4201')
   .action(async (options) => {

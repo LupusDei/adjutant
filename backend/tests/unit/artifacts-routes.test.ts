@@ -1,10 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import express from "express";
 import request from "supertest";
 import type Database from "better-sqlite3";
+
+// No tunnel, whatever else runs on this computer.
+vi.mock("../../src/services/tunnel-service.js", () => ({ tunnelAddress: () => Promise.resolve(null) }));
 
 let testDir: string;
 let db: Database.Database;
@@ -30,6 +33,7 @@ async function createArtifactViaApi(body: Record<string, unknown>): Promise<stri
 
 describe("artifacts-routes", () => {
   beforeEach(async () => {
+    vi.stubEnv("ADJUTANT_PUBLIC_URL", "https://pages.example.org");
     testDir = freshTestDir();
     db = await setupDb();
 
@@ -45,6 +49,7 @@ describe("artifacts-routes", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     db.close();
     rmSync(testDir, { recursive: true, force: true });
   });
@@ -202,7 +207,21 @@ describe("artifacts-routes", () => {
       expect(res.body.data.artifact.isPublic).toBe(true);
       const token = res.body.data.artifact.shareToken as string;
       expect(token).toBeTruthy();
-      expect(res.body.data.publicUrl).toContain(`/a/${token}`);
+      expect(res.body.data.publicUrl).toBe(`https://pages.example.org/a/${token}`);
+    });
+
+    it("should have the link in every answer from then on", async () => {
+      const id = await createArtifactViaApi({ title: "Pub", html: "<p>p</p>" });
+      const link = (await request(app).post(`/api/artifacts/${id}/publish`)).body.data.publicUrl as string;
+
+      expect((await request(app).get(`/api/artifacts/${id}`)).body.data.publicUrl).toBe(link);
+      expect((await request(app).get("/api/artifacts")).body.data[0].publicUrl).toBe(link);
+      const changed = await request(app).patch(`/api/artifacts/${id}`).send({ title: "New" });
+      expect(changed.body.data.publicUrl).toBe(link);
+
+      const unpublished = await request(app).post(`/api/artifacts/${id}/unpublish`);
+      expect(unpublished.body.data.artifact.publicUrl).toBeUndefined();
+      expect((await request(app).get(`/api/artifacts/${id}`)).body.data.publicUrl).toBeUndefined();
     });
 
     it("should 404 when publishing an unknown id", async () => {

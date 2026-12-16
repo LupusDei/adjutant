@@ -18,13 +18,8 @@ struct ArtifactsView: View {
     @State private var showShareSheet = false
     @State private var shareItems: [Any] = []
 
-    init(
-        apiClient: APIClient? = nil,
-        serverBaseURL: (() -> String?)? = nil
-    ) {
-        let client = apiClient ?? AppState.shared.apiClient
-        let baseURL = serverBaseURL ?? { ServerProfileStore.shared.active?.baseURL }
-        _viewModel = StateObject(wrappedValue: ArtifactsViewModel(apiClient: client, serverBaseURL: baseURL))
+    init() {
+        _viewModel = StateObject(wrappedValue: ArtifactsViewModel(apiClient: AppState.shared.apiClient))
     }
 
     var body: some View {
@@ -42,14 +37,13 @@ struct ArtifactsView: View {
                     ForEach(viewModel.artifacts) { artifact in
                         ArtifactRow(
                             artifact: artifact,
-                            shareURL: viewModel.shareURL(for: artifact),
                             isWorking: viewModel.isWorking,
                             onView: { openViewer(artifact) },
                             onTogglePublish: {
                                 Task<Void, Never> { await viewModel.togglePublished(artifact) }
                             },
                             onShare: {
-                                if let url = viewModel.shareURL(for: artifact) {
+                                if let url = artifact.shareURL {
                                     shareItems = [url]
                                     showShareSheet = true
                                 }
@@ -174,7 +168,6 @@ private struct ArtifactRow: View {
     @Environment(\.crtTheme) private var theme
 
     let artifact: Artifact
-    let shareURL: URL?
     let isWorking: Bool
     let onView: () -> Void
     let onTogglePublish: () -> Void
@@ -213,7 +206,7 @@ private struct ArtifactRow: View {
                 HStack(spacing: CRTTheme.Spacing.sm) {
                     CRTButton("SAVE", variant: .secondary, size: .small, action: onSave)
 
-                    if shareURL != nil {
+                    if artifact.shareURL != nil {
                         CRTButton("SHARE", variant: .secondary, size: .small, action: onShare)
                     }
 
@@ -223,7 +216,7 @@ private struct ArtifactRow: View {
                         .disabled(isWorking)
                 }
 
-                if let url = shareURL {
+                if let url = artifact.shareURL {
                     CRTText(url.absoluteString, style: .caption, color: theme.dim)
                         .lineLimit(1)
                         .truncationMode(.middle)

@@ -1,7 +1,6 @@
 import { spawn, spawnSync } from 'child_process';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { checkNgrok } from './tunnel.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -36,13 +35,8 @@ export async function startDev(options) {
   process.env.ADJUTANT_PROJECT_ROOT = projectRoot;
   console.log(`${COLORS.green}Project root: ${projectRoot}${COLORS.reset}`);
 
-  // Check if ngrok is available
-  const ngrokAvailable = tunnel && (await checkNgrok());
-
-  if (tunnel && !ngrokAvailable) {
-    console.log(`${COLORS.yellow}ngrok not installed - starting without remote access${COLORS.reset}`);
-    console.log('To enable remote access: brew install ngrok && ngrok config add-authtoken <token>\n');
-  }
+  // Pages you publish can have a public address, if ngrok is there to provide one.
+  const hasTunnel = tunnel && spawnSync('ngrok', ['version'], { stdio: 'ignore' }).error === undefined;
 
   // Build concurrently command
   const commands = [
@@ -50,17 +44,11 @@ export async function startDev(options) {
     { name: 'frontend', command: 'npm', args: ['run', 'dev'], cwd: join(PROJECT_ROOT, 'frontend') },
   ];
 
-  if (tunnel && ngrokAvailable) {
-    commands.push({
-      name: 'ngrok',
-      command: 'ngrok',
-      args: ['http', String(port)],
-      cwd: PROJECT_ROOT,
-    });
+  if (hasTunnel) {
+    commands.push({ name: 'ngrok', command: './scripts/tunnel.sh', args: [], cwd: PROJECT_ROOT });
   }
 
-  const modeText = tunnel && ngrokAvailable ? ' + ngrok tunnel' : '';
-  console.log(`${COLORS.green}Starting Adjutant${modeText}${COLORS.reset}\n`);
+  console.log(`${COLORS.green}Starting Adjutant${COLORS.reset}\n`);
 
   // Start all processes
   const processes = commands.map(({ name, command, args, cwd }) => {
