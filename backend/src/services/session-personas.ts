@@ -173,7 +173,7 @@ export function createSessionPersonas(deps: SessionPersonasDeps): SessionPersona
       const current = personas.getPersonaByCallsign(session.agentId);
       const held = current ? store.holderOfPersona(current.id) : undefined;
       const ownName = held?.ownAgentId ?? session.agentId;
-      if (current && personaId === current.id) return { ok: true, session };
+      if (personaId !== null && personaId === current?.id) return { ok: true, session };
       if (current && !held) {
         return {
           ok: false,

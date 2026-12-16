@@ -409,7 +409,7 @@ describe("a persona for a session the user started", () => {
     const claude = spawn("sleep", ["30"]);
     const input = { ...HOOKS["SessionStart"]!, cwd: folder };
     await runHook("report.sh", input, claude.pid!, desktop);
-    return { claude, id: input["session_id"] as string, input };
+    return { claude, id: input.session_id as string, input };
   }
 
   it("renames the session to the persona, which then gets the persona's messages", async () => {
