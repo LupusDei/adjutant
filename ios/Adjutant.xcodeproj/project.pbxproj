@@ -37,6 +37,9 @@
 		A0123456000000000000C136 /* BridgeSessionLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C136 /* BridgeSessionLifecycleTests.swift */; };
 		A0123456000000000000C137 /* BridgeInterruptionMatrixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C137 /* BridgeInterruptionMatrixTests.swift */; };
 		A0123456000000000000C138 /* BridgePiPAcceptanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C138 /* BridgePiPAcceptanceTests.swift */; };
+		A0123456000000000000C1E0 /* SessionServerStub.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C1E0 /* SessionServerStub.swift */; };
+		A0123456000000000000C1A2 /* StartSessionViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C1A2 /* StartSessionViewModelTests.swift */; };
+		A0123456000000000000C1A1 /* SessionPromptsViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C1A1 /* SessionPromptsViewModelTests.swift */; };
 		A0123456000000000000C1D2 /* MessageListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C1D2 /* MessageListTests.swift */; };
 		A0123456000000000000C1C1 /* SwarmProjectDetailViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C1C1 /* SwarmProjectDetailViewModelTests.swift */; };
 		A0123456000000000000C114 /* AgentPageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0123457000000000000C114 /* AgentPageTests.swift */; };
@@ -154,6 +157,9 @@
 		A0123457000000000000C136 /* BridgeSessionLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeSessionLifecycleTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C137 /* BridgeInterruptionMatrixTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeInterruptionMatrixTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C138 /* BridgePiPAcceptanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgePiPAcceptanceTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C1E0 /* SessionServerStub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionServerStub.swift; sourceTree = "<group>"; };
+		A0123457000000000000C1A2 /* StartSessionViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartSessionViewModelTests.swift; sourceTree = "<group>"; };
+		A0123457000000000000C1A1 /* SessionPromptsViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPromptsViewModelTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C1D2 /* MessageListTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageListTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C1C1 /* SwarmProjectDetailViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwarmProjectDetailViewModelTests.swift; sourceTree = "<group>"; };
 		A0123457000000000000C114 /* AgentPageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentPageTests.swift; sourceTree = "<group>"; };
@@ -338,6 +344,7 @@
 				A0123457000000000000C111 /* ChatServerStub.swift */,
 				A0123457000000000000C112 /* MockSpeechRecognitionService.swift */,
 				A0123457000000000000C113 /* WaitUntil.swift */,
+				A0123457000000000000C1E0 /* SessionServerStub.swift */,
 			);
 			path = Helpers;
 			sourceTree = "<group>";
@@ -375,6 +382,7 @@
 				A012345D000000000000C190 /* Questions */,
 				A012345D000000000000C180 /* Proposals */,
 				A012345D000000000000C1B0 /* Settings */,
+				A012345D000000000000C1A0 /* Sessions */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -401,6 +409,15 @@
 				A0123457000000000000C1B1 /* SettingsViewModelTests.swift */,
 			);
 			path = Settings;
+			sourceTree = "<group>";
+		};
+		A012345D000000000000C1A0 /* Sessions */ = {
+			isa = PBXGroup;
+			children = (
+				A0123457000000000000C1A1 /* SessionPromptsViewModelTests.swift */,
+				A0123457000000000000C1A2 /* StartSessionViewModelTests.swift */,
+			);
+			path = Sessions;
 			sourceTree = "<group>";
 		};
 		A012345D000000000000C160 /* SwarmOverview */ = {
@@ -746,6 +763,9 @@
 				A0123456000000000000C136 /* BridgeSessionLifecycleTests.swift in Sources */,
 				A0123456000000000000C137 /* BridgeInterruptionMatrixTests.swift in Sources */,
 				A0123456000000000000C138 /* BridgePiPAcceptanceTests.swift in Sources */,
+				A0123456000000000000C1E0 /* SessionServerStub.swift in Sources */,
+				A0123456000000000000C1A2 /* StartSessionViewModelTests.swift in Sources */,
+				A0123456000000000000C1A1 /* SessionPromptsViewModelTests.swift in Sources */,
 				A0123456000000000000C1D2 /* MessageListTests.swift in Sources */,
 				A0123456000000000000C1C1 /* SwarmProjectDetailViewModelTests.swift in Sources */,
 				A0123456000000000000C114 /* AgentPageTests.swift in Sources */,
