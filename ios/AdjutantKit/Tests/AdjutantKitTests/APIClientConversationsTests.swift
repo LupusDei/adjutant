@@ -13,7 +13,7 @@ import XCTest
 ///     `message-store.ts` `rowToMessage`).
 ///
 /// These are NOT assumed TS-type shapes — they are the literal JSON the merged
-/// routes emit (Constitution Rule 1).
+/// routes emit.
 final class APIClientConversationsTests: XCTestCase {
     var client: APIClient!
 

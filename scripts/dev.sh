@@ -7,7 +7,7 @@
 #
 # Environment:
 #   ADJUTANT_NO_WATCH=1  Run the backend in STABLE mode (no `tsx watch` hot-reload).
-#                        Use this during multi-agent / squad sessions: with watch mode,
+#                        Use this while agents work in this checkout: with watch mode,
 #                        any agent saving a backend source file in this checkout restarts
 #                        the server and bounces EVERY MCP session (adj-8mmyd). Stable mode
 #                        keeps the backend up across edits. (Durable fix: agents work in
@@ -15,7 +15,7 @@
 #
 # Examples:
 #   npm run dev                        # Project in CWD (watch / hot-reload)
-#   ADJUTANT_NO_WATCH=1 npm run dev    # Stable backend (no reload) — for agent squads
+#   ADJUTANT_NO_WATCH=1 npm run dev    # Stable backend (no reload)
 
 set -e
 

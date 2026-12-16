@@ -1,0 +1,104 @@
+# How Adjutant works
+
+This page has what you can't see from a single file: how the parts fit together, the rules that hold across them, and the reasons for both. If you change one of them, change this page too.
+
+## The parts
+
+```
+Claude Code, Codex, …   MCP               ─┐
+web app                 REST, WebSocket   ─┼─ backend ─── SQLite, ~/.adjutant/adjutant.db
+iOS app                 REST, WebSocket   ─┘     └─────── push notifications
+```
+
+The backend is a single Node process and holds everything. The two apps show what it knows.
+
+Tasks and questions each have one service, `task-service.ts` and `question-service.ts`. The REST routes, the MCP tools and the voice assistant all go through it, and it alone writes to the store and tells the apps. That is why it makes no difference whether a task was changed on the phone or by an agent. Build new features the same way. A route or a tool that writes to the store directly saves the change, but nobody sees it.
+
+## Sessions
+
+A session connects to `/mcp`, which speaks Streamable HTTP. Each connection gets its own server object with all the tools (`mcp-server.ts`).
+
+**Who it is** comes from the headers in `.mcp.json` (`cli/lib/mcp-config.ts` writes them, `mcp-identity.ts` reads them), never from what the model passes to a tool. Otherwise any agent could write as another one.
+
+- A session that brings a name is an agent, and is listed with the agents.
+- A session without one was opened by the user. It gets a made-up name, such as `bloomfolio-7f3a`, and isn't listed.
+
+**Which project it works in** follows from its folder: the innermost known project that contains it, where a git worktree counts as its main checkout (`project-folders.ts`). If a client doesn't send the folder, the server asks for it. If no project matches, the session has none, and tools that need one say so. Guessing would put its tasks on somebody else's list.
+
+**What it is told** are the texts in `backend/src/data/instructions/` and the descriptions of the tools in `mcp-tools/`. Every session in every project pays for each word of them.
+
+**How a message reaches it** depends on who started it. Adjutant types messages into the sessions it started itself, in tmux. Any other session has to call `read_messages`. `agent-roster.ts` is the one place that knows which agents exist and which of them can be written to directly.
+
+## Projects
+
+A project is identified by its `projectId`, in the database, in events and in the API. Its name is only for display, and two projects can share one. Its path is only for starting an agent there and for finding the project of a session.
+
+## Tasks
+
+A task is `todo`, `in_progress` or `done`. Ids such as `T-12` count across all projects and are never used twice. There is one level of subtasks:
+
+- Completing a task completes its open subtasks. Completing the last subtask doesn't complete the task, because that is for a person or an agent to judge.
+- Starting or reopening a subtask does the same to its parent.
+- Deleting a task deletes its subtasks.
+
+Assigning a task to an agent sends the agent a message.
+
+## Conversations
+
+Direct messages and channels are the same thing, a conversation with members, and every message carries its `conversationId`. Read, search and filter live updates by that id. Filtering by sender or recipient looks right at first, then mixes up threads.
+
+The id of a direct conversation is calculated from its two members, so it can be used before the first message. The iOS app calculates it too. `contracts/dm-conversation-id.vectors.json` has the examples that the tests on both sides check, so a change has to be made on both.
+
+## Live updates
+
+The apps listen on the WebSocket `/ws/chat`. The web app falls back to server-sent events and then to polling.
+
+- `wsBroadcast` goes to every app: direct messages, tasks, questions. The app picks out what it is showing.
+- `wsBroadcastToConversation` is for channels. It reaches the members who are listening to that channel, and the user, who may listen to any of them. Agents open channels without adding the user, whose view would otherwise stand still without any error.
+
+Messages that an app missed while it was offline are sent again when it reconnects, under the same rules.
+
+## Questions
+
+`file_question` puts a question, or something only the user can do, on the user's list. The service also copies it into the direct conversation and, for `blocking` and `high`, sends a push notification. The answer goes back into that conversation, which is how the agent gets it.
+
+## Pages written by agents
+
+Proposals and artifacts can contain HTML that an agent wrote, and published ones can be opened by anyone with the link (`/p/…`, `/a/…`). This is the most exposed part of Adjutant, so read this section before you touch it.
+
+**Why it is dangerous.** The API accepts requests from any website, and while no API key is set up it also answers them without one. A script in a page that could make a request could read every message and task.
+
+**What protects it:**
+
+- `proposal-sanitize.ts` removes everything that loads from elsewhere. From proposals it removes scripts as well. It parses and writes its own output again until nothing changes, because some harmless-looking markup only turns into a script when a browser reads it a second time.
+- Artifacts may run scripts, but their content security policy (`ARTIFACT_DOCUMENT_CSP` in `artifact-html.ts`) blocks every connection: requests, forms, frames and images from elsewhere. `connect-src 'none'` is what keeps the API safe. Don't loosen it.
+- The web app shows artifacts in a frame with `sandbox="allow-scripts allow-popups"`. Never add `allow-same-origin`, which would undo the sandbox.
+
+A script can still send the reader to another address. That is accepted, and one more reason to let nothing from elsewhere through.
+
+A link that is unknown, private or no longer public always answers 404, so it doesn't give away that something exists. Publishing again brings the old link back.
+
+How to write such pages is described in [proposal-page-authoring.md](proposal-page-authoring.md) and [artifact-authoring.md](artifact-authoring.md).
+
+## Agents that Adjutant starts
+
+`lifecycle-manager.ts` starts Claude Code in tmux, at most ten sessions at a time. An agent that another agent starts gets a git worktree of its own (`worktree-service.ts`), because sessions that share a folder overwrite each other's edits without noticing.
+
+The server also keeps one agent running by itself, the coordinator, which is woken by events such as an agent that gets stuck. Its instructions are in `.claude/agents/adjutant.md`. `ADJUTANT_COORDINATOR=off` turns it off.
+
+## The database
+
+The server applies the files in `backend/src/services/migrations/` when it starts, in the order of their names and each only once. A file that has been on `main` may already have run, so add a new one instead of changing it.
+
+## The iOS app
+
+- `ios/Adjutant` has the screens. `Package.swift` picks up every file there by itself, so don't add them to the Xcode project. The exceptions are `AdjutantApp.swift` and `AppDelegate.swift`.
+- `ios/AdjutantKit` has the models, the API client and what else works without a screen. Its tests run with `swift test`, without a simulator.
+- `ios/AdjutantTests` has the tests for the app. These do have to be added to the Xcode project, or they never run.
+- iOS only allows unencrypted connections to the same machine. Any other server needs HTTPS.
+
+## The copy that runs on the Mac
+
+launchd keeps the backend (port 4201), the web app (port 4200) and the public link running, straight from the main checkout. [scripts/supervisor/README.md](../scripts/supervisor/README.md) explains the setup.
+
+Starting a second copy next to it has broken it before: the second web server found its port taken, moved to the backend's port, and every request to `localhost:4201` got a web page instead of an answer. `npm run sandbox` is safe because it has its own ports, its own data and no access to the rest.

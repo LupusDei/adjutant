@@ -5,7 +5,7 @@ import XCTest
 ///
 /// Response shapes are taken from the FROZEN Phase-1 backend contract
 /// (`backend/src/routes/artifacts.ts` + `backend/src/services/artifact-store.ts`
-/// `rowToArtifact`), NOT assumed TS-type shapes (Constitution Rule 1 / adj-067):
+/// `rowToArtifact`), NOT assumed TS-type shapes:
 ///
 ///   - `GET  /api/artifacts`               → `data` = [Artifact] (camelCase, newest-first)
 ///   - `GET  /api/artifacts/:id`           → `data` = Artifact

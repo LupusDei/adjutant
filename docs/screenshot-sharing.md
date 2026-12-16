@@ -1,7 +1,7 @@
 # Commander Screenshot Sharing (adj-203)
 
 Let the Commander attach one or more screenshots/images to an Adjutant message. When the
-message is a **DM addressed to an online squad-leader agent**, the screenshot is
+message is a **DM to an agent that Adjutant runs in tmux**, the screenshot is
 **auto-injected into that agent's Claude Code tmux pane** — the injected prompt references
 the image's **absolute file path**, so the agent's Claude can `Read` and "see" the
 screenshot for live issue-sharing and debugging. The image is also persisted as a
@@ -104,7 +104,7 @@ It injects only when **all** of:
 The injected prompt lists the **absolute path(s)** so the agent's Claude can read them:
 
 ```
-[Commander shared 1 screenshot — please review]
+[The user shared 1 screenshot — please review]
 /Users/.../.adjutant/uploads/1a2b3c…-….png
 why is this red?
 ```

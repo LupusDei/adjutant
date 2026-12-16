@@ -9,7 +9,7 @@ import AdjutantKit
 /// is selected, per-channel unread counts, and membership. These tests assert
 /// the three required transitions per the testing rule — initial state, a state
 /// change after an action, and an error state after a failed API call — using
-/// the merged channels REST contract (Constitution Rule 1).
+/// the merged channels REST contract.
 @MainActor
 final class ChannelViewModelTests: XCTestCase {
     private var viewModel: ChannelViewModel!

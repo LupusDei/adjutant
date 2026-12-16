@@ -6,7 +6,6 @@ import {
   writeFileSync,
   rmSync,
   lstatSync,
-  readFileSync,
   readdirSync,
   readlinkSync,
   realpathSync,
@@ -118,16 +117,6 @@ describe("provision-worktree.sh", () => {
     const r = run([join(tmp, "nonexistent"), mainRepo]);
     expect(r.status).not.toBe(0);
     expect(r.stderr + r.stdout).toMatch(/worktree/i);
-  });
-
-  it("should be referenced as a setup step in the squad-member context (adj-pd49t)", () => {
-    const member = readFileSync(
-      resolve(__dirname, "../../../skills/squad-execute/squad-member-context.md"),
-      "utf-8",
-    );
-    expect(member).toMatch(/provision-worktree\.sh/);
-    // Must steer agents away from the slow npm install that trips the watchdog.
-    expect(member).toMatch(/npm install/i);
   });
 
   it("should auto-detect the main repo from a real linked worktree (no main arg)", () => {

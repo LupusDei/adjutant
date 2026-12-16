@@ -42,7 +42,7 @@ fi
 
 # WATCH mode (default) preserves live reload-on-merge to main: when main advances,
 # tsx reloads and the new code is served without a manual restart. Agents edit
-# ISOLATED git worktrees (Constitution Rule 7), so the canonical tree only changes
+# ISOLATED git worktrees, so the canonical tree only changes
 # on an intentional merge — avoiding the adj-8mmyd "every edit bounces all MCP
 # sessions" hazard. Set ADJUTANT_NO_WATCH=1 for a stable, no-reload backend.
 # exec the LOCAL tsx, never `npx tsx`: npx may resolve a different tsx (or fetch

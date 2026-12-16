@@ -1,101 +1,66 @@
-# Agent Instructions
+# Adjutant
 
-## CRITICAL: Understand Your Scope
+Adjutant is a dashboard for working with coding agents: chat, tasks, questions, proposals and the pages they make, on the web and on the phone. Agents connect over MCP.
 
-**Adjutant is the DASHBOARD for ALL of Gas Town.**
+This file is for changing Adjutant itself. What an agent has to know to *use* Adjutant comes from the server when it connects. Those texts are in `backend/src/data/instructions/`.
 
-When building UI features, remember:
-- Beads tab shows `~/gt/.beads/` (town beads, hq-* prefix), NOT adjutant/.beads/
-- Agent lists show ALL rigs and agents across the entire town
-- This is the Mayor's command center for everything
+## Where things are
 
-See `.claude/rules/00-critical-scope.md` for the full explanation.
+| Folder | What it has |
+|---|---|
+| `backend/` | API, MCP server, WebSocket and SQLite, on Express |
+| `frontend/` | the web app, in React |
+| `ios/` | the iPhone app, in SwiftUI |
+| `cli/`, `bin/` | the `adjutant` command |
+| `skills/`, `.claude-plugin/`, `.mcp.json` | the Claude Code plugin |
+| `specs/` | how older features were planned; kept as history, and the acceptance tests read them |
 
----
+[docs/architecture.md](docs/architecture.md) explains how the parts work together and which rules hold across them. Read it before a change that goes beyond one file, and read "Pages written by agents" before you touch proposals or artifacts.
 
-This project uses **bd** (beads) for issue tracking. Run `bd onboard` to get started.
+Ids such as `adj-164` in comments and commits come from an old issue tracker that is gone. `git log --grep=adj-164` finds what was done.
 
-## Quick Reference
+## The real Adjutant runs on this Mac
 
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --status in_progress  # Claim work
-bd close <id>         # Complete work
-git add .beads/ && git commit -m "chore: beads update"  # Commit beads changes
-```
+It serves the user's own agents, straight from the main checkout, with their data in `~/.adjutant/`. So:
 
-## Landing the Plane (Session Completion)
+- **Never start the backend or the web app by hand.** A backend that you start opens the user's database and changes it. Use the sandbox.
+- **Work in a git worktree, not in the main checkout,** where every file you save in `frontend/` is live at once:
 
-**When ending a work session**, you MUST complete ALL steps below. Work is NOT complete until `git push` succeeds.
+  ```bash
+  git worktree add worktrees/my-change -b my-change origin/main
+  cd worktrees/my-change && scripts/provision-worktree.sh .
+  ```
 
-**MANDATORY WORKFLOW:**
+  The script links `node_modules` from the main checkout, so don't run `npm install` there. It would change the packages of the running copy.
 
-1. **File issues for remaining work** - Create issues for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH TO REMOTE** - This is MANDATORY:
-   ```bash
-   git pull --rebase
-   git add .beads/ && git commit -m "chore: beads update"
-   git push
-   git status  # MUST show "up to date with origin"
-   ```
-5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed
-7. **Hand off** - Provide context for next session
+## Trying out a change
 
-**CRITICAL RULES:**
-- Work is NOT complete until `git push` succeeds
-- NEVER stop before pushing - that leaves work stranded locally
-- NEVER say "ready to push when you are" - YOU must push
-- If push fails, resolve and retry until it succeeds
+`npm run sandbox` starts a second Adjutant on http://localhost:4310, with sample data and two pretend agents. It can't reach the real one, picks up your edits by itself, and prints the command that opens the iOS app on it. Delete `.sandbox/` to start over.
 
+If your change can be seen, look at it there, in the browser or the simulator, before you call it done.
 
-<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:7510c1e2 -->
-## Beads Issue Tracker
+## Conventions
 
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and commands.
+- Logic belongs in `backend/src/services/`, where the REST routes and the MCP tools share it. Routes check their input with Zod.
+- Identify a project by its `projectId` and an agent by its MCP session, never by a name or by what the model passes to a tool.
+- To change the database, add a file to `backend/src/services/migrations/`. Never edit one that is already on `main`.
+- For a new live update, extend the `WsServerMessage` type instead of casting.
+- Use `any` or `as` only with a comment that says why it is safe.
+- The web app looks like an old green terminal. Use the variables in `frontend/src/styles/globals.css` rather than fixed colors.
+- Write for someone who doesn't know the history: plain words, and the reason rather than the mechanics.
 
-### Quick Reference
+## Tests
 
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
-```
+- Start with the test that fails, and for a bug with the one that shows it.
+- They are in `backend/tests/unit/`, `backend/tests/integration/` and `frontend/tests/unit/`, named after the module. To run one: `cd backend && npx vitest run tests/unit/task-service.test.ts`
+- Use a real in-memory database, and real output of other programs as test data. Made-up data only proves that the code matches your guess.
+- For iOS, `cd ios/AdjutantKit && swift test` needs no simulator. A new file in `ios/AdjutantTests` has to be added to the Xcode project, or it never runs.
+- What the web app may cost in time and memory is in `frontend/perf-budgets.md`.
 
-### Rules
+## Finishing
 
-- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
-- Run `bd prime` for detailed command reference and session close protocol
-- Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
+1. Run `npm run build` and `npm test`. `./scripts/verify-before-push.sh` is the quicker check, with only the tests that your change affects.
+2. Commit and push. What is only on this Mac is easily lost.
+3. The running copy doesn't follow GitHub by itself. Once the change is on `main`, it needs `git pull --ff-only` in the main checkout and, if the backend changed, `launchctl kickstart -k gui/$(id -u)/com.adjutant.backend`. That runs new migrations on the user's data and disconnects every agent for a moment, so ask the user first.
 
-**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md for details and anti-patterns.
-
-## Session Completion
-
-**When ending a work session**, you MUST complete ALL steps below. Work is NOT complete until `git push` succeeds.
-
-**MANDATORY WORKFLOW:**
-
-1. **File issues for remaining work** - Create issues for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH TO REMOTE** - This is MANDATORY:
-   ```bash
-   git pull --rebase
-   git push
-   git status  # MUST show "up to date with origin"
-   ```
-5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed
-7. **Hand off** - Provide context for next session
-
-**CRITICAL RULES:**
-- Work is NOT complete until `git push` succeeds
-- NEVER stop before pushing - that leaves work stranded locally
-- NEVER say "ready to push when you are" - YOU must push
-- If push fails, resolve and retry until it succeeds
-<!-- END BEADS INTEGRATION -->
+For an iOS release, raise `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in the Xcode project, in the last commit you push to `main`. GitHub then builds the app and sends it to TestFlight.

@@ -1,103 +1,40 @@
-# Adjutant dev-server supervisors (launchd)
+# How Adjutant keeps running on the Mac
 
-Self-healing supervision for the local Adjutant stack. Before this, the backend
-(`tsx watch`) and frontend (`vite`) ran under a `concurrently` dev stack with no
-crash or session recovery. When Vite died (often: a node-ABI mismatch after
-`node_modules` was reinstalled under a different nvm node), the dashboard and the
-`cc.jmm.ngrok.io` tunnel went 502 until someone manually restarted it. (adj-yi6do)
+launchd, the part of macOS that looks after background services, starts Adjutant at login and starts it again after a crash. Four jobs do that:
 
-## Runner model — launchd is canonical
+| Job | What it runs |
+|---|---|
+| `com.adjutant.backend` | the API on port 4201 |
+| `com.adjutant.frontend` | the web app on port 4200 |
+| `com.adjutant.ngrok` | the tunnel from the public address to port 4200 |
+| `com.adjutant.server-heal` | a check every two minutes that restarts whichever of the three doesn't answer |
 
-On this host, **launchd owns the backend, frontend, and ngrok tunnel.** The
-`concurrently` dev stack (`scripts/dev.sh` / `npm run dev`) is **retired for these
-services here.**
+Each writes to `/tmp/<job>.log`.
 
-> Do **not** run `npm run dev` while the supervisors are loaded — both would bind
-> `:4200`/`:4201`. Vite runs with `--strictPort`, so the loser crash-loops.
+**Don't start a second copy next to it**, with `npm run dev` or otherwise. Both would work on the same database and want the same ports. To try something out, use `npm run sandbox`.
 
-For a one-off local hack on a *different* machine (no supervisors), `npm run dev`
-still works as before — this model is the deployment posture for the fleet host.
-
-## Components
-
-| LaunchAgent label          | Wrapper (`~/.adjutant/`)      | Purpose                                   | Restart |
-|----------------------------|------------------------------|-------------------------------------------|---------|
-| `com.adjutant.backend`     | `adjutant-backend.sh`        | Backend API `:4201` (`tsx watch`)         | KeepAlive |
-| `com.adjutant.frontend`    | `adjutant-frontend.sh`       | Vite `:4200` (`--strictPort --host`)      | KeepAlive |
-| `com.adjutant.ngrok`       | `adjutant-ngrok.sh`          | ngrok tunnel `cc.jmm.ngrok.io -> :4200`   | KeepAlive |
-| `com.adjutant.server-heal` | `adjutant-server-heal.sh`    | 120s health watchdog (kickstart on drift) | StartInterval 120 |
-
-- **Pinned node:** every wrapper sources nvm and `nvm use` (`.nvmrc` => `v20.19.6`)
-  before exec'ing, so the running node always matches the installed native bins
-  (esbuild / `@rollup/rollup-darwin-x64`). This is the root-cause fix for the Vite
-  ABI-mismatch crashes.
-- **Backend runs STABLE (no-watch) under supervision.** The installer sets
-  `ADJUTANT_NO_WATCH=1` in the backend plist. `tsx watch` was found to (1) re-evaluate
-  `src/index.ts` on reload, re-registering the http `upgrade` handler so one WS upgrade
-  calls `handleUpgrade()` twice on the same socket → the backend crashes
-  (`ws/lib/websocket-server.js:373`, thrown from `src/index.ts:493`); and (2) keep the
-  *watcher* process alive after the app crashes, so launchd KeepAlive never sees the
-  death — only the 120s heal watchdog recovers it (≈2-min outages). Plain
-  `tsx src/index.ts` ran stably for hours pre-supervision, and no-watch lets a real
-  crash propagate to KeepAlive for ~5s recovery. Agents edit ISOLATED worktrees
-  (Rule 7), so the canonical tree changes only on an intentional merge — live-reload
-  is not worth crash-looping the fleet backend (also the adj-8mmyd hazard). To opt
-  back into watch on a dev box, drop `ADJUTANT_NO_WATCH` from the plist. (adj-yi6do)
-- **Heal watchdog:** KeepAlive only restarts on process *death*. The watchdog
-  catches *hung-but-listening* / wedged-port / crash-loop-faster-than-health cases
-  by curling each endpoint and `launchctl kickstart -k`ing the drifted job.
-- **Logs:** `/tmp/com.adjutant.{backend,frontend,ngrok,server-heal}.log` (survive a
-  closed terminal).
-
-## Install / cutover
+## Everyday use
 
 ```bash
-# Full install + cutover (frees :4200/:4201 listeners, then loads the jobs):
-./scripts/install-server-supervisors.sh
-
-# Write wrappers + plists only, do NOT load (stage for a coordinated cutover):
-./scripts/install-server-supervisors.sh --files-only
-
-# Remove all four jobs (wrappers in ~/.adjutant are left in place):
-./scripts/install-server-supervisors.sh --uninstall
+launchctl list | grep com.adjutant                            # is it running?
+curl -s http://localhost:4201/health                          # does the API answer?
+launchctl kickstart -k gui/$(id -u)/com.adjutant.backend      # restart the API
 ```
 
-The installer frees the ports using **listener-only** kills (adj-102 safe-kill
-semantics) so connected MCP agents are never collaterally killed.
+A restart disconnects every agent for a moment. The web app doesn't need one: it picks up changed files in the main checkout by itself.
 
-### Cutover note (live host)
-
-The backend `:4201` serves the whole fleet. Loading `com.adjutant.backend` triggers
-a normal backend restart (a few-second blip — the same blip a merge-to-`main`
-reload causes). Do the cutover at a quiet moment and verify health immediately:
+## Setting it up
 
 ```bash
-launchctl list | grep com.adjutant
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:4201/health   # 200
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:4200          # 200
-curl -s -o /dev/null -w '%{http_code}\n' https://cc.jmm.ngrok.io        # 200
+./scripts/install-server-supervisors.sh               # install and start
+./scripts/install-server-supervisors.sh --files-only  # write the files, but change nothing that runs
+./scripts/install-server-supervisors.sh --uninstall   # stop and remove the jobs
 ```
 
-## Acceptance (verified)
+The scripts in this folder are copied to `~/.adjutant/`, and the jobs are written to `~/Library/LaunchAgents/`. Change the files here and install again, rather than editing the copies.
 
-```bash
-# Backend auto-restart:
-kill "$(lsof -ti:4201 -sTCP:LISTEN)"; sleep 6
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:4201/health   # -> 200
+## Why it is the way it is
 
-# Frontend auto-restart (ngrok stays green):
-kill "$(lsof -ti:4200 -sTCP:LISTEN)"; sleep 6
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:4200          # -> 200
-curl -s -o /dev/null -w '%{http_code}\n' https://cc.jmm.ngrok.io        # -> 200
-
-# Pinned node:
-ps -o command= -p "$(lsof -ti:4200 -sTCP:LISTEN)" | grep -q v20.19.6    # node v20.19.6
-```
-
-## Files live OUTSIDE the repo
-
-The wrappers (`~/.adjutant/*.sh`) and plists (`~/Library/LaunchAgents/com.adjutant.*.plist`)
-are **not** tracked by git. The repo holds the source of truth in
-`scripts/supervisor/` + `scripts/install-server-supervisors.sh`; re-run the
-installer to (re)materialize them. Edit the repo copies, never the `~/.adjutant`
-copies.
+- **The backend doesn't reload when a file changes.** Reloading made it crash, and launchd didn't notice, because the process that watches the files lived on. It was then down for up to two minutes each time. (adj-yi6do)
+- **Every job uses the Node version in `.nvmrc`.** Packages with compiled parts only work with the version they were installed with. If they don't fit any more, the backend rebuilds them when it starts. (adj-juy35)
+- **The check asks `localhost`, and reads the answer.** Another program once held port 4201, but only under the IPv6 address that `localhost` means first. The check asked `127.0.0.1` and saw nothing wrong, while no agent could connect. (adj-z9dqs)

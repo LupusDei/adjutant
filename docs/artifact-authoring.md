@@ -2,7 +2,7 @@
 
 How an agent authors the self-contained HTML of an **Artifact** (adj-j7az6) so the page
 renders and shares safely. Artifacts are a single fleet-wide library owned by the
-Commander — standalone HTML pages decoupled from proposals and beads, with **no project
+user: standalone HTML pages that belong to no proposal, with **no project
 scoping**.
 
 **Audience:** agents authoring artifacts via `create_artifact` / `publish_artifact`, and

@@ -2,6 +2,40 @@
 
 Notable, user-facing changes to Adjutant. Newer entries first.
 
+## Shorter instructions, and sessions that find their project (2026-12-15)
+
+Agents are told how to use Adjutant when they connect, in a few lines. Nothing has to be put into
+their projects for that any more. Run `adjutant upgrade` in a project that was set up before.
+
+### Added
+- **`npm run sandbox`** starts a second Adjutant with sample data, to try out a change in the
+  browser or the iOS app without touching the real one.
+- `ADJUTANT_COORDINATOR=off` turns off the coordinator, the agent the server keeps running by
+  itself.
+
+### Changed
+- **What a session is told depends on who started it.** In a session you opened yourself, the agent
+  talks to you there. One that Adjutant started reaches you through Adjutant.
+- **A session belongs to the project whose folder it runs in**, a subfolder or a git worktree
+  included. Before, sessions you opened yourself were filed under a project called "backend".
+- Sessions you open yourself aren't listed as agents, and closing one no longer wakes the
+  coordinator.
+- `adjutant upgrade` also updates the Claude Code plugin.
+- `adjutant` doesn't start a second copy next to one that is running.
+- The instructions for working on Adjutant are one page, `AGENTS.md`. How it works inside is in
+  `docs/architecture.md`.
+
+### Fixed
+- The unread counts only count messages to you, not those between agents or your own.
+- Opening a chat no longer marks that agent's messages to other agents as read. They were never
+  delivered.
+- `adjutant --port` and `--api-port` change the ports.
+
+### Removed
+- `adjutant prime` and the `PRIME.md` files, the constitution and the `.claude/rules`.
+- The skills `epic-planner`, `squad-execute`, `broadcast-prompt`, `direct-message` and `mcp-tools`,
+  and the `speckit` commands.
+
 ## Tasks replace beads (2026-12-15, iOS 2.35)
 
 Adjutant has its own small task tracker. Beads, epics and the Dolt servers behind them are

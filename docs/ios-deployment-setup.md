@@ -2,23 +2,7 @@
 
 This guide covers TestFlight CI/CD and Push Notifications setup for the Adjutant iOS app.
 
-## Current Status
-
-### What's Implemented
-- [x] Fastlane configuration (`ios/fastlane/`)
-- [x] GitHub Actions workflow (`testflight.yml`)
-- [x] Backend APNs service (`backend/src/services/apns-service.ts`)
-- [x] Device token registration endpoint
-- [x] iOS app push notification entitlements
-
-### What's NOT Set Up Yet
-- [ ] App Store Connect API Key (secrets not configured)
-- [ ] Match certificate repository (needs private repo)
-- [ ] GitHub Secrets for CI
-- [ ] APNs key file for push notifications
-- [ ] App registered in App Store Connect
-
----
+You need it once, to set this up for a copy of your own. How to release a new version is in [AGENTS.md](../AGENTS.md#finishing).
 
 ## Part 1: TestFlight Deployment
 
@@ -102,7 +86,7 @@ Go to your GitHub repo > Settings > Secrets > Actions and add:
 
 #### 6. Trigger Deployment
 
-**Automatic:** Push to `main` with changes in `ios/` directory
+**Automatic:** Push to `main` with a changed `MARKETING_VERSION` in the Xcode project
 
 **Manual:**
 1. Go to Actions > "Deploy to TestFlight"
@@ -174,7 +158,7 @@ For production:
 npm run dev
 
 # Check APNs status
-curl http://localhost:3001/api/push/status
+curl http://localhost:4201/api/devices/status
 
 # Response should show:
 # { "configured": true, "environment": "development", "bundleId": "com.jmm.Adjutant" }
@@ -225,7 +209,7 @@ bundle exec fastlane bump_build
 **Notifications not arriving**
 - Check `APNS_ENVIRONMENT` matches your build (development vs production)
 - TestFlight builds use production APNs environment
-- Verify device token is registered (check `/api/push/tokens` endpoint)
+- Verify device token is registered (check the `/api/devices` endpoint)
 
 **"BadDeviceToken" error**
 - Token was generated for different APNs environment
@@ -277,7 +261,7 @@ cd ios && bundle exec fastlane test
 cd ios && bundle exec fastlane match appstore --readonly
 
 # Verify APNs status
-curl http://localhost:3001/api/push/status
+curl http://localhost:4201/api/devices/status
 ```
 
 ---

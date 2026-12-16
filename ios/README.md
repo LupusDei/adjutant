@@ -1,260 +1,48 @@
-# Adjutant iOS App
+# The iPhone app
 
-Retro terminal UI for Adjutant multi-agent orchestration - iOS companion app.
+Adjutant on your phone: overview, chat, agents, projects, tasks, timeline, proposals and questions, with push notifications, home screen widgets and a Live Activity. It is written in SwiftUI and needs iOS 26, and Xcode 26 to build it.
 
-## Requirements
+## Run it
 
-- Xcode 15.2 or later
-- iOS 17.0+ deployment target
-- macOS Sonoma 14.0+ for development
-- [SwiftLint](https://github.com/realm/SwiftLint) for code quality
+Open `Adjutant.xcodeproj`, choose the **Adjutant** scheme and run it. The first time, the app asks for the address of your server.
 
-## Getting Started
+To try it out with sample data, start `npm run sandbox` in the main folder. It prints the command that opens the app in the simulator on the sandbox. Without that, an app in the simulator may talk to the Adjutant that really runs on your Mac.
 
-### 1. Clone the Repository
+## Where things are
 
-```bash
-git clone <repository-url>
-cd adjutant/ios
-```
+| Folder | What it has |
+|---|---|
+| `Adjutant/Features/`, `Adjutant/Sources/Features/` | the screens, each with its view model |
+| `Adjutant/Core/` | navigation, app state, and the services that load data and keep it up to date |
+| `Adjutant/Theme/`, `Adjutant/Sources/UI/` | colors, type and the shared controls that make it look like an old terminal |
+| `AdjutantKit/` | a package of its own with the API client and the data types |
+| `AdjutantWidgets/` | the widgets and the Live Activity |
+| `AdjutantTests/` | tests that need the app |
 
-### 2. Install SwiftLint
+## Adding files
 
-Using Homebrew:
+- **App code** in `Adjutant/` is found by itself, because it is a Swift package (`Package.swift`). Adding such a file to the Xcode project as well breaks the build. The only exceptions are `AdjutantApp.swift` and `AppDelegate.swift`.
+- **A test** in `AdjutantTests/` has to be added to the Xcode project, or it never runs. The same goes for files in `AdjutantWidgets/`.
 
-```bash
-brew install swiftlint
-```
+## Tests
 
-Or download from [SwiftLint releases](https://github.com/realm/SwiftLint/releases).
-
-### 3. Open the Project
+Most logic is in the package, where tests take seconds and need no simulator:
 
 ```bash
-open Adjutant.xcodeproj
+cd AdjutantKit && swift test
 ```
 
-### 4. Build and Run
-
-1. Select the **Adjutant** scheme in Xcode
-2. Choose a simulator or connected device (iOS 17.0+)
-3. Press **Cmd + R** to build and run
-
-## Project Structure
-
-```
-ios/
-├── Adjutant.xcodeproj/     # Xcode project file
-├── Adjutant/
-│   ├── App/                # App entry point and root views
-│   │   ├── AdjutantApp.swift
-│   │   └── ContentView.swift
-│   ├── Features/           # Feature modules (Dashboard, Mail, etc.)
-│   ├── Core/               # Core utilities, extensions, protocols
-│   ├── Services/           # API clients, networking, data services
-│   ├── Resources/          # Assets, colors, fonts
-│   │   └── Assets.xcassets
-│   └── Preview Content/    # SwiftUI preview assets
-├── AdjutantTests/          # Unit tests
-├── AdjutantUITests/        # UI tests
-├── scripts/                # Build and development scripts
-│   └── pre-commit-swiftlint.sh
-└── .swiftlint.yml          # SwiftLint configuration
-```
-
-## Build Configurations
-
-| Configuration | Description |
-|---------------|-------------|
-| **Debug**     | Development builds with debug symbols, assertions enabled |
-| **Release**   | Optimized production builds with symbols stripped |
-
-## Code Quality
-
-### SwiftLint
-
-SwiftLint runs automatically on each build. You can also run it manually:
+The tests of the app itself need one:
 
 ```bash
-cd ios
-swiftlint
+xcodebuild test -scheme Adjutant -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -parallel-testing-enabled NO -skip-testing:AdjutantUITests
 ```
 
-To auto-fix issues:
+`AdjutantUITests` has only the empty tests that Xcode creates.
 
-```bash
-swiftlint --fix
-```
+## Releasing
 
-### Git Hooks
+Raise `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in the Xcode project, in the last commit you push to `main`. GitHub then builds the app and sends it to TestFlight. How that was set up is in [docs/ios-deployment-setup.md](../docs/ios-deployment-setup.md).
 
-To enable the pre-commit hook for SwiftLint:
-
-```bash
-cp ios/scripts/pre-commit-swiftlint.sh .git/hooks/pre-commit
-chmod +x .git/hooks/pre-commit
-```
-
-## Testing
-
-### Unit Tests
-
-```bash
-xcodebuild test \
-  -project Adjutant.xcodeproj \
-  -scheme Adjutant \
-  -destination 'platform=iOS Simulator,name=iPhone 15'
-```
-
-### UI Tests
-
-```bash
-xcodebuild test \
-  -project Adjutant.xcodeproj \
-  -scheme Adjutant \
-  -destination 'platform=iOS Simulator,name=iPhone 15' \
-  -only-testing:AdjutantUITests
-```
-
-## Architecture
-
-The app follows **MVVM + Coordinator** architecture with a clean separation of concerns.
-
-### Architecture Overview
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                         SwiftUI Views                           │
-│  (Dashboard, Mail, Crew, Settings, Chat)                        │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                         ViewModels                               │
-│  (DashboardViewModel, MailListViewModel, CrewListViewModel)     │
-│  - State management via @Published                               │
-│  - Business logic and data transformation                        │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                       AdjutantKit                                │
-│  (APIClient, Models, Networking)                                 │
-│  - Type-safe API communication                                   │
-│  - Automatic retry with exponential backoff                      │
-│  - Error handling                                                │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                    Adjutant Backend Server                       │
-│  (Node.js server at localhost:4201)                              │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-### Components
-
-| Component | Description |
-|-----------|-------------|
-| **View** | SwiftUI views with CRT-themed styling. Purely presentational. |
-| **ViewModel** | Observable objects that manage view state and coordinate with services. |
-| **Coordinator** | Manages navigation flow between screens. |
-| **AdjutantKit** | Swift Package providing networking and data models. |
-| **Theme** | CRT-style visual components (phosphor glow, scan lines, retro typography). |
-
-### Key Design Patterns
-
-**Dependency Injection**
-ViewModels accept dependencies through initializers, enabling testability:
-```swift
-class MailListViewModel: BaseViewModel {
-    private let apiClient: APIClient?
-
-    init(apiClient: APIClient? = nil) {
-        self.apiClient = apiClient
-        super.init()
-    }
-}
-```
-
-**App State**
-Global state is managed through a shared `AppState` singleton:
-```swift
-@MainActor
-final class AppState: ObservableObject {
-    static let shared = AppState()
-
-    @Published var selectedRig: String?
-    @Published var availableRigs: [String] = []
-}
-```
-
-**Theme System**
-The CRT visual theme is propagated through SwiftUI's environment:
-```swift
-@Environment(\.crtTheme) private var theme
-
-// Apply theme
-Text("HELLO")
-    .foregroundColor(theme.primary)
-    .crtGlow(color: theme.primary, radius: 8)
-```
-
-### Feature Modules
-
-| Module | Description |
-|--------|-------------|
-| **Dashboard** | System overview with status widgets |
-| **Mail** | Message inbox, compose, and detail views |
-| **Crew** | Agent listing with status indicators |
-| **Settings** | Theme selection and app configuration |
-| **Chat** | Voice interaction interface |
-
-## AdjutantKit
-
-The networking layer is extracted into a separate Swift Package for reusability and testability.
-
-### Quick Start
-
-```swift
-import AdjutantKit
-
-// Create client
-let client = APIClient()
-
-// Fetch data
-let status = try await client.getStatus()
-let messages = try await client.getMail()
-let agents = try await client.getAgents()
-
-// Send message
-let request = SendMessageRequest(
-    to: "user",
-    subject: "Hello",
-    body: "Test message"
-)
-try await client.sendMail(request)
-```
-
-### Documentation
-
-AdjutantKit includes DocC documentation. Generate it with:
-
-```bash
-cd AdjutantKit
-swift package generate-documentation
-```
-
-Or browse inline in Xcode with Option+Click on any symbol.
-
-## Contributing
-
-1. Create a feature branch from `main`
-2. Make your changes following the existing code style
-3. Ensure SwiftLint passes with no warnings
-4. Write or update tests as needed
-5. Submit a pull request
-
-## License
-
-See the [LICENSE](../LICENSE) file in the root directory.
+How the talking avatar floats above the app and other apps is in [docs/bridge-pip-ios.md](../docs/bridge-pip-ios.md).

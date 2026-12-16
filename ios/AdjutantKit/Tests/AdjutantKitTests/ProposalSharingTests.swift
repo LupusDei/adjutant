@@ -5,7 +5,7 @@ import XCTest
 ///
 /// Response shapes are taken from the FROZEN Path A backend contract
 /// (`backend/src/routes/proposals.ts` + `backend/src/services/proposal-store.ts`
-/// `rowToProposal`), NOT assumed TS-type shapes (Constitution Rule 1 / adj-067):
+/// `rowToProposal`), NOT assumed TS-type shapes:
 ///
 ///   - `GET  /api/proposals/:id`            → `data` = Proposal (camelCase, now incl.
 ///                                            `html?`, `isPublic`, `shareToken?`, `publishedAt?`)

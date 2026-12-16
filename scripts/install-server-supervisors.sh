@@ -154,7 +154,7 @@ XML
 # after the app crashes, so launchd KeepAlive never sees the death and only the 120s
 # heal watchdog recovers it -> ~2-min outages. Plain `tsx src/index.ts` ran stably
 # for hours pre-supervision; no-watch also lets crashes propagate to KeepAlive (5s
-# recovery). Agents edit ISOLATED worktrees (Rule 7) so live-reload-on-merge is not
+# recovery). Agents edit ISOLATED worktrees, so live-reload-on-merge is not
 # worth crash-looping the fleet backend. (adj-yi6do)
 write_server_plist backend  adjutant-backend.sh ADJUTANT_NO_WATCH 1
 write_server_plist frontend adjutant-frontend.sh
