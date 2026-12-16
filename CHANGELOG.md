@@ -22,6 +22,27 @@ sessions list.
 - Adjutant keeps no full commands of these prompts, only a short summary with what looks like a
   password or a token blanked out.
 
+## Start Claude sessions from Adjutant, with a persona (unreleased)
+
+**To use it,** run `adjutant upgrade` in your projects, which updates the plugin with the hook that
+gives a session its persona, and restart your Claude sessions. Starting sessions needs `tmux` and a
+`claude` that is logged in with your Claude account (`claude auth login`, once).
+
+### Added
+- **Start session** in the Sessions view: choose a project, a persona or none, how it asks
+  permission (ask me, auto, or bypass) and whether it continues the persona's last conversation in
+  that project. The session runs on the Mac with Remote Control on, so it shows in the Claude app
+  too, and appears in Adjutant as started by Adjutant. **Stop** ends it.
+- When a session can't start because Claude Code asks something once (turning on Remote Control,
+  trusting the folder, accepting bypass mode, or logging in), Adjutant ends it and says what to run.
+- **Personas for any session.** Give a running session a persona from its row, or take it away. A
+  persona brings its prompt, its memories and its chat: messages to the persona reach whichever
+  session has it now, and its chat goes on across sessions. It stays after a compaction.
+
+### Removed
+- The `persona-inject.sh` hook that `adjutant init` copied into projects. The plugin does this now,
+  and `adjutant upgrade` removes the old hook from a project's settings.
+
 ## Your Claude sessions show up in Adjutant (2026-12-16, iOS 2.37)
 
 Adjutant no longer starts agents of its own. It shows the Claude Code sessions that you start

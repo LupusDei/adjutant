@@ -2,6 +2,8 @@ import { useClaudeSessions } from '../../hooks/useClaudeSessions';
 import type { ClaudeSession, ClaudeSessionStatus } from '../../types';
 import { formatAge } from '../tasks/task-format';
 import { SessionPrompts } from './SessionPrompts';
+import { SessionControls } from './SessionControls';
+import { StartSession } from './StartSession';
 import './SessionsView.css';
 
 const STATUS_LABELS: Record<ClaudeSessionStatus, string> = {
@@ -42,13 +44,14 @@ function SessionRow({ session, now, onOpenChat }: { session: ClaudeSession; now:
           OPEN IN CLAUDE
         </a>
       )}
+      <SessionControls session={session} />
     </li>
   );
 }
 
 /**
  * The Claude Code sessions that report to Adjutant through the plugin's hooks, open ones first.
- * Sessions are started in the Claude apps, not here; choosing one opens the chat with it, and what
+ * Sessions are started in the Claude apps or here; choosing one opens the chat with it, and what
  * is written there reaches the session when it next stops.
  */
 export function SessionsView({ isActive = true, onOpenChat, now }: SessionsViewProps) {
@@ -61,6 +64,7 @@ export function SessionsView({ isActive = true, onOpenChat, now }: SessionsViewP
       <header className="sessions-header">
         <h2 className="sessions-heading crt-glow">SESSIONS</h2>
         <span className="sessions-sync">{loading ? 'SYNCING...' : error ? 'OFFLINE' : 'LIVE'}</span>
+        <StartSession />
       </header>
 
       {error !== null && <div className="sessions-error" role="alert">COMM ERROR: {error}</div>}
@@ -69,7 +73,7 @@ export function SessionsView({ isActive = true, onOpenChat, now }: SessionsViewP
 
       {!loading && sessions.length === 0 && error === null && (
         <p className="sessions-empty">
-          No sessions yet. Start Claude Code with the Adjutant plugin in one of your projects, and it shows up here.
+          No sessions yet. Start one here, or start Claude Code with the Adjutant plugin in one of your projects, and it shows up here.
         </p>
       )}
 

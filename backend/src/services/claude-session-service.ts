@@ -71,7 +71,16 @@ export interface ClaudeSession {
   endedAt: string | null;
   /** Opens the session in the Claude app, while Remote Control is on for it. */
   remoteUrl: string | null;
+  /** The persona the session has taken on (session-personas.ts). */
+  persona: { id: string; name: string } | null;
+  /** Whether Adjutant started it, and so can stop it (session-launcher.ts). */
+  startedByAdjutant: boolean;
+  /** How it was started to ask permission, when Adjutant started it. */
+  permissionMode: "ask" | "auto" | "bypass" | null;
 }
+
+/** What other services add to a session, from its record. */
+export type SessionExtras = Pick<ClaudeSession, "persona" | "startedByAdjutant" | "permissionMode">;
 
 export interface ClaudeSessionServiceDeps {
   store: ClaudeSessionStore;
@@ -82,6 +91,10 @@ export interface ClaudeSessionServiceDeps {
   projectName?: ((projectId: string) => string | undefined) | undefined;
   /** Tell the apps that a session changed. */
   broadcast?: ((session: ClaudeSession) => void) | undefined;
+  /** The name a new session goes by, given the one it would have: its persona's, if it has one. */
+  nameFor?: ((ownName: string) => string) | undefined;
+  /** The persona and launch of a session. */
+  describe?: ((record: ClaudeSessionRecord) => Partial<SessionExtras>) | undefined;
   /** Whether a process still runs. */
   isAlive?: ((pid: number) => boolean) | undefined;
   now?: (() => number) | undefined;
@@ -103,6 +116,8 @@ export interface ClaudeSessionService {
   agentForPid(pid: number): string | undefined;
   /** The open sessions that carry a name. */
   openSessionsFor(agentId: string): ClaudeSession[];
+  /** Give a session another name, such as its persona's, and tell the apps. */
+  setAgent(id: string, agentId: string): ClaudeSession | undefined;
   /** Mark sessions whose process is gone as ended. Returns how many. */
   sweep(): number;
   /**
@@ -212,6 +227,10 @@ export function createClaudeSessionService(deps: ClaudeSessionServiceDeps): Clau
       lastActivityAt: record.lastActivityAt,
       endedAt: record.endedAt,
       remoteUrl: record.remoteSessionId !== null ? `https://claude.ai/code/${record.remoteSessionId}` : null,
+      persona: null,
+      startedByAdjutant: false,
+      permissionMode: null,
+      ...deps.describe?.(record),
     };
   }
 
@@ -276,11 +295,12 @@ export function createClaudeSessionService(deps: ClaudeSessionServiceDeps): Clau
     const cwd = input.cwd ?? "";
     const project = cwd !== "" ? deps.projectAt(cwd) : undefined;
     const place = project?.projectName ?? basename(cwd);
-    const agentId =
+    const ownName =
       context.agentName ??
       (context.hostSessionId !== undefined
         ? makeUpName(place, context.hostSessionId)
         : (previous?.agentId ?? makeUpName(place, input.session_id)));
+    const agentId = deps.nameFor?.(ownName) ?? ownName;
 
     return {
       id: input.session_id,
@@ -435,6 +455,13 @@ export function createClaudeSessionService(deps: ClaudeSessionServiceDeps): Clau
     agentForPid: (pid) => store.openForPid(pid)?.agentId,
     openSessionsFor: (agentId) =>
       store.listOpen().filter((record) => record.agentId === agentId).map(toSession),
+    setAgent: (id, agentId) => {
+      const record = store.get(id);
+      if (!record) return undefined;
+      const renamed = { ...record, agentId };
+      save(renamed);
+      return toSession(renamed);
+    },
     sweep,
     notify: (agentId, text) => {
       const open = store.listOpen().filter((record) => record.agentId === agentId);

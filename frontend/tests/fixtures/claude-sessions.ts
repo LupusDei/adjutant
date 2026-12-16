@@ -2,8 +2,8 @@ import type { ClaudeSession } from '../../src/types';
 
 /**
  * GET /api/sessions of the sandbox (`npm run sandbox`), after its two pretend sessions reported
- * through the hook endpoint: raynor at work, nova waiting for a permission. Only the folder was
- * shortened.
+ * through the hook endpoint: raynor at work as the persona Raynor, nova waiting for a permission.
+ * Only the folder was shortened.
  */
 export const SANDBOX_SESSIONS: ClaudeSession[] = [
   {
@@ -18,6 +18,9 @@ export const SANDBOX_SESSIONS: ClaudeSession[] = [
     lastActivityAt: '2026-12-16T15:40:23.462Z',
     endedAt: null,
     remoteUrl: null,
+    persona: null,
+    startedByAdjutant: false,
+    permissionMode: null,
   },
   {
     id: 'sandbox-raynor',
@@ -31,5 +34,8 @@ export const SANDBOX_SESSIONS: ClaudeSession[] = [
     lastActivityAt: '2026-12-16T15:40:23.456Z',
     endedAt: null,
     remoteUrl: null,
+    persona: { id: 'b3c2d149-a135-475f-b0bf-0bea13f7dfa4', name: 'Raynor' },
+    startedByAdjutant: false,
+    permissionMode: null,
   },
 ];

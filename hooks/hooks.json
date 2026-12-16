@@ -6,6 +6,12 @@
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/report.sh\" \"$PPID\"", "async": true, "timeout": 5 }
         ]
+      },
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/persona.sh\" \"$PPID\"", "timeout": 5 }
+        ]
       }
     ],
     "UserPromptSubmit": [

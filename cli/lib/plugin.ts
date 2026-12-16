@@ -31,6 +31,8 @@ const PLUGIN_KEY = `${PLUGIN_NAME}@${MARKETPLACE_NAME}`;
 const LEGACY_HOOK_COMMANDS = [
   "cat .adjutant/PRIME.md 2>/dev/null || true",
   "adjutant prime",
+  // The plugin's own SessionStart hook (hooks/persona.sh) gives sessions their persona now.
+  "scripts/hooks/persona-inject.sh",
 ];
 
 /** Run a claude CLI command, returning stdout or null on failure. */

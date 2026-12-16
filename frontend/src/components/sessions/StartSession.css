@@ -1,0 +1,196 @@
+.sessions-start,
+.start-session button,
+.session-control,
+.session-persona-picker button {
+  background: none;
+  border: 1px solid var(--crt-phosphor-dim);
+  color: var(--crt-phosphor);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.sessions-start:hover,
+.start-session button:hover:not(:disabled),
+.session-control:hover:not(:disabled),
+.session-persona-picker button:hover:not(:disabled) {
+  background: var(--theme-bg-elevated);
+  color: var(--crt-phosphor-bright);
+}
+
+.start-session button:disabled,
+.session-control:disabled,
+.session-persona-picker button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sessions-header .sessions-start { margin-left: auto; }
+.sessions-header { gap: 12px; }
+
+.start-session-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--theme-bg-screen) 80%, transparent);
+  padding: 16px;
+}
+
+.start-session {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(520px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 16px;
+  border: 1px solid var(--crt-phosphor);
+  background: var(--theme-bg-panel);
+  color: var(--crt-phosphor);
+  font-family: var(--font-mono);
+  box-shadow: 0 0 12px var(--crt-phosphor-dim);
+}
+
+.start-session-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  letter-spacing: 0.2em;
+}
+
+.start-session-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+}
+
+.start-session select,
+.session-persona-picker select {
+  background: var(--theme-bg-elevated);
+  color: var(--crt-phosphor);
+  border: 1px solid var(--crt-phosphor-dim);
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  padding: 4px 6px;
+}
+
+.start-session-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--crt-phosphor-dim);
+}
+
+.start-session-modes legend {
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  padding: 0 4px;
+}
+
+.start-session-mode {
+  display: grid;
+  grid-template-columns: auto 6rem 1fr;
+  gap: 8px;
+  align-items: baseline;
+  cursor: pointer;
+}
+
+.start-session-mode-label { font-size: 0.8rem; letter-spacing: 0.1em; }
+.start-session-mode-danger .start-session-mode-label { color: var(--pipboy-amber); }
+
+.start-session-hint {
+  margin: 0;
+  color: var(--crt-phosphor-dim);
+  font-size: 0.8rem;
+}
+
+.start-session-resume {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.start-session-problem,
+.start-session-error,
+.session-control-error {
+  margin: 0;
+  color: var(--pipboy-red);
+  font-size: 0.8rem;
+}
+
+.start-session-problem,
+.start-session-error {
+  border: 1px solid var(--pipboy-red);
+  padding: 8px;
+}
+
+.start-session-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.start-session .start-session-go {
+  border-color: var(--crt-phosphor);
+  color: var(--crt-phosphor-bright);
+}
+
+.session-row { flex-wrap: wrap; }
+/* The controls go below the row when they don't fit beside it. */
+.session-row > .session-open { flex: 1 1 36rem; }
+
+.session-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-left: 1px solid var(--crt-phosphor-dim);
+}
+
+.session-controls:empty { display: none; }
+
+.session-tag {
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  padding: 2px 6px;
+  border: 1px solid var(--crt-phosphor-dim);
+  color: var(--crt-phosphor-dim);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.session-tag-persona {
+  color: var(--crt-phosphor-bright);
+  border-color: var(--crt-phosphor);
+}
+
+.session-tag-danger { color: var(--pipboy-amber); border-color: var(--pipboy-amber); }
+.session-control-stop { color: var(--pipboy-red); border-color: var(--pipboy-red); }
+
+.session-persona-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 768px) {
+  .session-controls {
+    border-left: none;
+    border-top: 1px solid var(--crt-phosphor-dim);
+    width: 100%;
+  }
+  .start-session-mode { grid-template-columns: auto 1fr; }
+  .start-session-mode .start-session-hint { grid-column: 2; }
+}

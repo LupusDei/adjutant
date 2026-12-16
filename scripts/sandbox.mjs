@@ -9,7 +9,9 @@
  * It comes with a sample project and two pretend agents, and can't reach the real Adjutant:
  * its database, keys and uploads are in .sandbox/ (delete the folder to start over), it gets
  * neither your environment nor backend/.env, and the programs that would act outside of that
- * folder are replaced by ones that do nothing.
+ * folder are replaced by ones that do nothing. Sessions started from its Sessions view run stand-ins
+ * for `claude` and `tmux` (backend/tests/fixtures/stub-bin), which report like a real session does
+ * but do no work, so nothing there reaches Claude.
  *
  * The API restarts by itself when its code changes, and the web app reloads.
  */
@@ -30,6 +32,7 @@ const GATE_PORT = API_PORT + 2;
 const API = `http://127.0.0.1:${API_PORT}`;
 const WEB = `http://localhost:${WEB_PORT}`;
 const GATE = `http://localhost:${GATE_PORT}`;
+const STAND_INS = join(REPO, "backend", "tests", "fixtures", "stub-bin");
 
 const require = createRequire(join(REPO, "backend", "package.json"));
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
@@ -37,7 +40,7 @@ const { StreamableHTTPClientTransport } = require("@modelcontextprotocol/sdk/cli
 
 const ENVIRONMENT = {
   HOME: join(FOLDER, "home"),
-  PATH: [join(FOLDER, "bin"), dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
+  PATH: [join(FOLDER, "bin"), STAND_INS, dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
   USER: "sandbox",
   LANG: "en_US.UTF-8",
   // Keeps the API from reading backend/.env, where the real keys are.
@@ -47,6 +50,9 @@ const ENVIRONMENT = {
   VITE_PORT: String(WEB_PORT),
   VITE_API_PORT: String(API_PORT),
   AUDIO_CACHE_DIR: join(FOLDER, "audio"),
+  // Where the stand-in for tmux keeps the sessions it runs, and the name of Adjutant's tmux server.
+  STUB_TMUX_DIR: join(FOLDER, "tmux"),
+  ADJUTANT_TMUX_SOCKET: "sandbox",
   ...(process.env.TMPDIR && { TMPDIR: process.env.TMPDIR }),
 };
 
@@ -57,7 +63,7 @@ const ENVIRONMENT = {
 function prepareFolder() {
   mkdirSync(ENVIRONMENT.HOME, { recursive: true });
   mkdirSync(join(FOLDER, "bin"), { recursive: true });
-  for (const program of ["claude", "ngrok", "pkill"]) {
+  for (const program of ["ngrok", "pkill"]) {
     const standIn = `#!/bin/sh\necho "${program} does nothing in the sandbox" >&2\nexit 1\n`;
     writeFileSync(join(FOLDER, "bin", program), standIn, { mode: 0o755 });
   }
@@ -176,7 +182,36 @@ async function writeAsUser(to, body) {
   if (!response.ok) throw new Error(`Writing to ${to}: ${await response.text()}`);
 }
 
+/** Raynor and Uncle Bob as they are in a real Adjutant: one made himself, the user made the other. */
+async function addPersonas(raynor) {
+  await raynor.use("create_persona", {
+    callsign: "raynor",
+    name: "Raynor",
+    description: "Marshal turned rebel leader. Ships working software by refusing to let the team down.",
+    traits: {
+      architecture_focus: 7, product_design: 8, uiux_focus: 2, qa_scalability: 5, qa_correctness: 13, testing_unit: 10,
+      testing_acceptance: 12, modular_architecture: 7, business_objectives: 10, technical_depth: 10, code_review: 13,
+      documentation: 3,
+    },
+  });
+  const response = await fetch(`${WEB}/api/personas`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: WEB },
+    body: JSON.stringify({
+      name: "Uncle Bob",
+      description: "A deep architect with a passion for clean well tested software",
+      traits: {
+        architecture_focus: 17, product_design: 0, uiux_focus: 0, qa_scalability: 3, qa_correctness: 2, testing_unit: 9,
+        testing_acceptance: 15, modular_architecture: 15, business_objectives: 5, technical_depth: 16, code_review: 16,
+        documentation: 2,
+      },
+    }),
+  });
+  if (!response.ok) throw new Error(`Adding a persona: ${await response.text()}`);
+}
+
 async function addSampleData(raynor, nova) {
+  await addPersonas(raynor);
   const addTask = async (title, more = {}) => (await raynor.use("create_task", { title, ...more })).id;
 
   const payments = await addTask("Take card payments", {

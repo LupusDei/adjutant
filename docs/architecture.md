@@ -99,7 +99,7 @@ How to write such pages is described in [proposal-page-authoring.md](proposal-pa
 
 ## Claude sessions
 
-Adjutant starts no agents. The user starts Claude Code, in the desktop app or a terminal, and the plugin's hooks (`hooks/hooks.json`) tell Adjutant about it: when the session starts, at every prompt, when it stops, when it waits for the user and when it ends. `claude-session-service.ts` keeps them, and the web app and the iPhone app list them under Sessions.
+The user starts Claude Code, in the desktop app or a terminal, or Adjutant starts it (below), and the plugin's hooks (`hooks/hooks.json`) tell Adjutant about it: when the session starts, at every prompt, when it stops, when it waits for the user and when it ends. `claude-session-service.ts` keeps them, and the web app and the iPhone app list them under Sessions.
 
 **The hooks must never get in the way.** They give up after a second or two and stay silent when Adjutant doesn't answer, so Claude Code works the same with Adjutant switched off. `ADJUTANT_URL` points them, and the MCP connection, at another Adjutant, such as the sandbox.
 
@@ -141,6 +141,27 @@ When a session is about to ask the user for permission to use a tool, Claude Cod
 | WebSocket `session_prompt` | `sessionPrompt`: a prompt that came, was answered or was settled. Show it while `status` is `pending` |
 
 A `SessionPrompt` has `id`, `sessionId`, `agentId`, `projectId`, `projectName`, `kind` (`permission` or `question`), `toolName`, `toolLabel`, `summary`, `description`, `questions` (each with `question`, `header`, `options` of `label` and `description`, and `multiSelect`), `always` (each with `index` and `label`), `permissionMode`, `startedByAdjutant`, `status` (`pending`, `answered` or `resolved`), `outcome` (how it was settled, in words), `createdAt` and `resolvedAt`. The push carries `type: "session_prompt"`, `promptId`, `sessionId`, `agentId`, `projectId`, `kind` and `screen: "sessions"`, in category `SESSION_PROMPT`.
+
+### Sessions Adjutant starts, and personas
+
+**Starting.** `session-launcher.ts` runs `claude --remote-control <name> --name <name> --permission-mode <mode>` in the project's folder, in a tmux session on a tmux server of Adjutant's own (`tmux -L adjutant`), so that it never touches the user's tmux sessions. Nothing is typed into the window and nothing is read from it: the session reports through the hooks like any other, gets its messages that way, and opens in the Claude app through Remote Control. The folder comes from the database by `projectId`, every program runs with an array of arguments and no shell, and the persona's prompt goes in a file (`--append-system-prompt-file`, in `~/.adjutant/launches/`). The session is told `ADJUTANT_AGENT_ID` (its name) and `ADJUTANT_LAUNCH_ID`, which its hooks pass on. Of Adjutant's own environment it gets only what a shell has (home, user, language, PATH), so the server's keys stay with the server, and an API key can't make Claude Code leave the user's account, which Remote Control needs. In the tests and the sandbox, stand-ins for `claude` and `tmux` (`backend/tests/fixtures/stub-bin`) run instead. Modes: `ask` is Claude Code's `default`, `auto` is `auto`, `bypass` is `bypassPermissions`. A new conversation gets `--session-id`, "continue" passes `--resume` with the persona's newest conversation in that project (`claude_launch_sessions`, migration 044).
+
+**When it doesn't report.** `claude auth status` is asked first, and a logged-out CLI is refused. After starting, the launcher waits up to 30 seconds for the session's SessionStart. One that doesn't come means Claude Code waits at a question it asks only once (turning on Remote Control, trusting the folder, accepting bypass mode, logging in). Only then is the window read, to tell which, and the session is ended with a message that says what to run once in a terminal.
+
+**Stopping** ends the tmux session, which hangs up on Claude Code, and makes sure the process is gone. Only sessions with a launch can be stopped from Adjutant.
+
+**A session's persona is the persona of its name.** Messages, memories and the chat go by an agent's name, and a persona has one, its callsign (`callsign_personas`; a persona the user made gets one from its name the first time it is used). A session that goes by that name is the persona, so messages to the persona reach whichever session has it now and its chat continues across sessions. A session Adjutant starts with a persona has that name from the start and keeps it. A session the user started is renamed when it is given a persona, and `persona_holders` keeps its own name, so that its resumed or cleared conversation gets the persona again and it gets its name back when the persona is taken away. A persona belongs to one open session at a time.
+
+**What a persona's session is told** comes from the plugin's second SessionStart hook (`hooks/persona.sh`, for startup, resume, clear and compact). It asks `POST /hooks/persona` and prints the persona's prompt, its memories (the learnings it stored, and the user's corrections) and its latest chat as `additionalContext`, kept under Claude Code's 10,000 characters. A session Adjutant started with the persona has the prompt in its system prompt already, which survives compaction, so it gets only the memories and chat. A persona given to a running session is told at its next stop, as a note.
+
+| Endpoint | |
+|---|---|
+| `GET /api/sessions/start-options` | `{ claude: { ready, problem }, personas: [{ id, name, description, agentId, sessionId, lastConversations: [{ projectId, sessionId, at }] }] }` |
+| `POST /api/sessions/start` | `{ projectId, personaId?, permissionMode: "ask" \| "auto" \| "bypass", resume? }`. Answers when the session reported: 201 `{ session, resumed }`. Errors carry a `code` (`logged_out`, `remote_control_prompt`, `folder_trust`, `bypass_prompt`, `exited`, `no_report`, `busy`, `claude_missing`, `tmux_missing`, `not_found`) and a message for the user. |
+| `POST /api/sessions/:id/stop` | 200 `{ session }`; 409 `not_started_here` for a session Adjutant didn't start |
+| `PUT /api/sessions/:id/persona` | `{ personaId }`, or `null` to take it away. 409 when another open session has the persona, or the session was started as its persona. |
+
+Every session (`GET /api/sessions` and the WebSocket message `claude_session`) also has `persona` (`{ id, name }` or null), `startedByAdjutant` and `permissionMode` (`ask`, `auto`, `bypass`, or null when Adjutant didn't start it). These routes are behind the same checks as the rest of the API: this computer, or another device with a valid access key.
 
 ## The database
 
