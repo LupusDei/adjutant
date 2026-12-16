@@ -22,7 +22,7 @@ import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { PROJECTS } = vi.hoisted(() => ({
-  PROJECTS: [{ id: "p-scratch", name: "Scratch Pad", path: "/private/tmp/claude-501/s/171038984105/scratchpad/exp1" }],
+  PROJECTS: [{ id: "p-scratch", name: "Scratch Pad", path: "/Users/dev/code/shop" }],
 }));
 vi.mock("../../src/services/projects-service.js", () => ({
   listProjects: () => ({ success: true, data: PROJECTS }),
