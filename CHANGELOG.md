@@ -2,7 +2,38 @@
 
 Notable, user-facing changes to Adjutant. Newer entries first.
 
-## Your other devices need an access key (2026-12-16)
+## Your Claude sessions show up in Adjutant (2026-12-16, iOS 2.37)
+
+Adjutant no longer starts agents of its own. It shows the Claude Code sessions that you start
+yourself, in the desktop app or in a terminal, and what you write to one in Adjutant reaches it.
+
+**To see your sessions,** run `adjutant upgrade` in each project you set up before. It updates the
+Claude plugin, whose hooks tell Adjutant about a session. Then restart your Claude sessions, because
+a session only picks up the new plugin when it starts.
+
+### Added
+- **Sessions,** on the web and in the iPhone app, in place of Agents: your Claude sessions with
+  their project, title, status and last activity. Choosing one opens its chat. A session with Remote
+  Control on can be opened in the Claude app. In the iPhone app, a project's page lists its open
+  sessions too.
+- Messages, answers to your questions and schedules reach a session by themselves. A busy session
+  gets them when it next stops, and an idle one is woken. They say that they come from Adjutant, so
+  Claude never takes them for your permission.
+
+### Changed
+- When Adjutant is off, Claude Code works as before. The plugin's hooks stay silent.
+- The iPhone app says "waiting for you" for an agent whose session waits for you. It used to say
+  blocked, as if something had gone wrong.
+
+### Removed
+- **Adjutant no longer starts agents in tmux.** Spawning agents, their terminal view, swarms,
+  personas and callsigns, and auto-develop are gone from the web and the iPhone app, and so is the
+  coordinator that Adjutant kept running by itself.
+- Agents that already run in tmux keep running, but nothing types messages into them any more. They
+  see them only when they read them with `read_messages`.
+- The projects list in the iPhone app no longer shows a session count, which was always 0.
+
+## Your other devices need an access key (2026-12-16, iOS 2.37)
 
 Tailscale brought every device in your network to Adjutant without a password. Now they need an
 access key, and this computer still needs none.
