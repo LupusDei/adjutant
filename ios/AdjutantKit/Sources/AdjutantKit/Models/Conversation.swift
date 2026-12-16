@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The unified first-class chat entity (adj-164.1).
@@ -28,6 +29,31 @@ public struct Conversation: Codable, Identifiable, Hashable, Sendable {
         self.archived = archived
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+}
+
+extension Conversation {
+    /// The id of the direct chat between the user and an agent.
+    public static func directId(with agentId: String) -> String {
+        directId(between: "user", and: agentId)
+    }
+
+    /// The server derives the id the same way, in `conversation-store.ts`. The separator is a
+    /// NUL byte, not a space.
+    static func directId(between one: String, and other: String) -> String {
+        let names = [one, other].sorted().joined(separator: "\u{0}")
+        let hash = Insecure.SHA1.hash(data: Data(names.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "dm_" + hash.prefix(24)
+    }
+}
+
+extension PersistentMessage {
+    /// Whether it belongs to the direct chat between the user and this agent.
+    public func isDirect(with agentId: String) -> Bool {
+        if let conversationId, !conversationId.isEmpty {
+            return conversationId == Conversation.directId(with: agentId)
+        }
+        return isFromUser ? recipient == agentId : self.agentId == agentId && recipient == "user"
     }
 }
 
@@ -72,7 +98,7 @@ public struct Channel: Codable, Identifiable, Hashable, Sendable {
     public let archived: Bool
     /// Denormalized member count for list rendering. Defaults to `0` when the
     /// payload omits it (e.g. the create response, which is a bare Conversation).
-    public let memberCount: Int
+    public var memberCount: Int
     public let createdAt: String
     public let updatedAt: String
 

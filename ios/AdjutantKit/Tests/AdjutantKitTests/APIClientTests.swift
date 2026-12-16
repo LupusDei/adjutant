@@ -156,6 +156,18 @@ final class APIErrorTests: XCTestCase {
         XCTAssertFalse(APIClientError.serverError(notFoundError).isRetryable)
     }
 
+    func testConnectionProblems() {
+        XCTAssertTrue(APIClientError.cannotConnect("test").isConnectionProblem)
+        XCTAssertTrue(APIClientError.networkError("test").isConnectionProblem)
+        XCTAssertTrue(APIClientError.timeout.isConnectionProblem)
+
+        // The server has answered.
+        XCTAssertFalse(APIClientError.httpError(statusCode: 500, message: "").isConnectionProblem)
+        XCTAssertFalse(APIClientError.unauthorized.isConnectionProblem)
+        // The app has changed its mind.
+        XCTAssertFalse(APIClientError.cancelled.isConnectionProblem)
+    }
+
     func testErrorDescriptions() {
         let error1 = APIClientError.networkError("No connection")
         XCTAssertTrue(error1.localizedDescription.contains("No connection"))

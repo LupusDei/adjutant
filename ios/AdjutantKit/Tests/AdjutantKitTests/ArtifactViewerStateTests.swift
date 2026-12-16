@@ -27,7 +27,7 @@ final class ArtifactViewerStateTests: XCTestCase {
     }
 
     private func makeVM() -> ArtifactsViewModel {
-        ArtifactsViewModel(apiClient: client, serverBaseURL: { "https://host.example.com/api" })
+        ArtifactsViewModel(apiClient: client)
     }
 
     private func artifact(id: String = "a-001") -> Artifact {

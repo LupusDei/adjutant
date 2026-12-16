@@ -33,8 +33,9 @@ struct ChatBubble: View {
     /// Callback when stop button is tapped
     var onStop: (() -> Void)?
 
-    /// Callback when retry button is tapped (for failed messages)
-    var onRetry: (() -> Void)?
+    /// What to do with a message that couldn't be sent.
+    var onRetry: () -> Void = {}
+    var onDiscard: () -> Void = {}
 
     /// Authenticated client used to load image attachments (adj-203).
     private let apiClient = AppState.shared.apiClient
@@ -95,105 +96,13 @@ struct ChatBubble: View {
     }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: CRTTheme.Spacing.xxs) {
-            if isOutgoing {
-                Spacer(minLength: 40)
-                // Timestamp + delivery status to the left of outgoing bubbles
-                VStack(alignment: .trailing, spacing: 2) {
-                    if isOutgoing {
-                        deliveryStatusView
-                    }
-                    // Only the last message in a same-sender run shows the timestamp.
-                    if isLastInGroup, let date = message.date {
-                        Text(formatTimestamp(date))
-                            .font(CRTTheme.Typography.font(size: 12))
-                            .foregroundColor(theme.dim)
-                    }
-                }
+        HStack(spacing: 0) {
+            if isOutgoing { Spacer(minLength: 40) }
+            BubbleLayout(isOutgoing: isOutgoing) {
+                content
+                details
             }
-
-            VStack(alignment: alignment, spacing: CRTTheme.Spacing.xxs) {
-                // Sender label on the first message of a same-sender run. DMs
-                // attribute only incoming runs; channels (showOutgoingSenderLabel)
-                // attribute the operator's own runs too, so multi-party turns are
-                // always identifiable.
-                if isFirstInGroup && (!isOutgoing || showOutgoingSenderLabel) {
-                    CRTText(message.senderName.uppercased(), style: .caption, glowIntensity: .subtle)
-                        .foregroundColor(senderColor)
-                }
-
-                // Message content with optional play button. Hidden for
-                // screenshot-only messages (empty body + ≥1 image attachment).
-                if showsTextBubble {
-                HStack(alignment: .bottom, spacing: CRTTheme.Spacing.xs) {
-                    // Message bubble with markdown rendering
-                    MarkdownTextView(message.body, fontSize: 14)
-                        .foregroundColor(theme.primary)
-                        .padding(.horizontal, CRTTheme.Spacing.sm)
-                        .padding(.vertical, CRTTheme.Spacing.xs)
-                        .background(
-                            RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.lg)
-                                .fill(bubbleColor)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.lg)
-                                .stroke(borderColor, lineWidth: 1)
-                        )
-                        .crtGlow(
-                            color: isOutgoing ? theme.primary : theme.dim,
-                            radius: 4,
-                            intensity: 0.2
-                        )
-                        .contextMenu {
-                            Button {
-                                UIPasteboard.general.string = message.body
-                            } label: {
-                                Label("Copy", systemImage: "doc.on.doc")
-                            }
-                        }
-
-                    // Play/Stop button for incoming messages
-                    if !isOutgoing, let onPlay = onPlay, let onStop = onStop {
-                        Button {
-                            if isPlaying {
-                                onStop()
-                            } else {
-                                onPlay()
-                            }
-                        } label: {
-                            if isSynthesizing {
-                                ProgressView()
-                                    .progressViewStyle(CircularProgressViewStyle(tint: theme.dim))
-                                    .frame(width: 24, height: 24)
-                            } else {
-                                Image(systemName: isPlaying ? "stop.fill" : "speaker.wave.2.fill")
-                                    .font(.system(size: 14))
-                                    .foregroundColor(isPlaying ? CRTTheme.State.error : theme.dim)
-                                    .frame(width: 24, height: 24)
-                            }
-                        }
-                        .disabled(isSynthesizing)
-                        .accessibilityLabel(isPlaying ? "Stop audio" : "Play audio")
-                    }
-                }
-                }
-
-                // Inline image attachments (adj-203) — thumbnails, tap for full screen.
-                if !imageAttachments.isEmpty {
-                    MessageAttachmentsView(attachments: imageAttachments, apiClient: apiClient)
-                }
-            }
-
-            if !isOutgoing {
-                // Timestamp to the right of incoming bubbles — only on the last
-                // message of a same-sender run.
-                if isLastInGroup, let date = message.date {
-                    Text(formatTimestamp(date))
-                        .font(CRTTheme.Typography.font(size: 12))
-                        .foregroundColor(theme.dim)
-                }
-                Spacer(minLength: 40)
-            }
+            if !isOutgoing { Spacer(minLength: 40) }
         }
         .padding(.horizontal, CRTTheme.Spacing.sm)
         // Extra separation only between runs; within a run bubbles sit closer.
@@ -202,23 +111,115 @@ struct ChatBubble: View {
         .accessibilityLabel("\(isOutgoing ? "You" : message.senderName): \(message.body)")
     }
 
-    /// Delivery status indicator for outgoing messages
-    @ViewBuilder
-    private var deliveryStatusView: some View {
-        if message.deliveryStatus == .pending {
-            Image(systemName: "clock")
-                .font(.system(size: 9))
-                .foregroundColor(theme.dim.opacity(0.4))
-        } else if message.deliveryStatus == .failed {
-            Button {
-                onRetry?()
-            } label: {
-                Image(systemName: "exclamationmark.circle")
-                    .font(.system(size: 9))
-                    .foregroundColor(CRTTheme.State.error)
+    private var content: some View {
+        VStack(alignment: alignment, spacing: CRTTheme.Spacing.xxs) {
+            // Sender label on the first message of a same-sender run. DMs
+            // attribute only incoming runs; channels (showOutgoingSenderLabel)
+            // attribute the operator's own runs too, so multi-party turns are
+            // always identifiable.
+            if isFirstInGroup && (!isOutgoing || showOutgoingSenderLabel) {
+                CRTText(message.senderName.uppercased(), style: .caption, glowIntensity: .subtle)
+                    .foregroundColor(senderColor)
             }
-            .buttonStyle(.plain)
+
+            // Hidden for screenshot-only messages (empty body + ≥1 image attachment).
+            if showsTextBubble { bubble }
+
+            // Inline image attachments (adj-203) — thumbnails, tap for full screen.
+            if !imageAttachments.isEmpty {
+                MessageAttachmentsView(attachments: imageAttachments, apiClient: apiClient)
+            }
+
+            if message.deliveryStatus == .failed {
+                notSent
+            }
         }
+    }
+
+    private var bubble: some View {
+        MarkdownTextView(message.body, fontSize: 14)
+            .foregroundColor(theme.primary)
+            .padding(.horizontal, CRTTheme.Spacing.sm)
+            .padding(.vertical, CRTTheme.Spacing.xs)
+            .background(
+                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.lg)
+                    .fill(bubbleColor)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.lg)
+                    .stroke(borderColor, lineWidth: 1)
+            )
+            .crtGlow(
+                color: isOutgoing ? theme.primary : theme.dim,
+                radius: 4,
+                intensity: 0.2
+            )
+            .contextMenu {
+                Button {
+                    UIPasteboard.general.string = message.body
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                }
+            }
+    }
+
+    /// The time, and what else there is to say or do about the message.
+    private var details: some View {
+        HStack(spacing: CRTTheme.Spacing.xxs) {
+            if message.deliveryStatus == .sending {
+                Image(systemName: "clock")
+                    .font(.system(size: 11))
+                    .foregroundColor(theme.dim)
+                    .accessibilityLabel("Sending")
+            }
+            if !isOutgoing, showsTextBubble, let onPlay, let onStop {
+                playButton(onPlay: onPlay, onStop: onStop)
+            }
+            // Only the last message in a same-sender run shows the timestamp.
+            if isLastInGroup, let date = message.date {
+                Text(formatTimestamp(date))
+                    .font(CRTTheme.Typography.font(size: 12))
+                    .foregroundColor(theme.dim)
+            }
+        }
+    }
+
+    private func playButton(onPlay: @escaping () -> Void, onStop: @escaping () -> Void) -> some View {
+        Button(action: isPlaying ? onStop : onPlay) {
+            Group {
+                if isSynthesizing {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: theme.dim))
+                } else {
+                    Image(systemName: isPlaying ? "stop.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 14))
+                        .foregroundColor(isPlaying ? CRTTheme.State.error : theme.dim)
+                }
+            }
+            .frame(width: 32, height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isSynthesizing)
+        .accessibilityLabel(isPlaying ? "Stop audio" : "Play audio")
+    }
+
+    private var notSent: some View {
+        HStack(spacing: CRTTheme.Spacing.sm) {
+            CRTText("NOT SENT", style: .caption, glowIntensity: .subtle, color: CRTTheme.State.error)
+            notSentButton("TRY AGAIN", action: onRetry)
+            notSentButton("DELETE", action: onDiscard)
+        }
+    }
+
+    private func notSentButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            CRTText(title, style: .caption, glowIntensity: .medium)
+                .padding(.horizontal, CRTTheme.Spacing.xs)
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     // Shared date formatters (avoid per-call allocation — adj-6yp4.1)
@@ -257,6 +258,43 @@ struct ChatBubble: View {
     }
 }
 
+// MARK: - Layout
+
+/// Puts the details of a message into the empty space next to it. A message that needs the whole
+/// width gets them below instead, so that they don't squeeze its text.
+private struct BubbleLayout: Layout {
+    let isOutgoing: Bool
+    private let gap: CGFloat = 4
+
+    private func measure(_ proposal: ProposedViewSize, _ subviews: Subviews) -> (message: CGSize, details: CGSize, isBeside: Bool) {
+        let message = subviews[0].sizeThatFits(proposal)
+        let details = subviews[1].sizeThatFits(.unspecified)
+        return (message, details, message.width + gap + details.width <= proposal.width ?? .infinity)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (message, details, isBeside) = measure(proposal, subviews)
+        return isBeside
+            ? CGSize(width: message.width + gap + details.width, height: max(message.height, details.height))
+            : CGSize(width: max(message.width, details.width), height: message.height + gap + details.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (message, details, isBeside) = measure(proposal, subviews)
+        let messageY = isBeside ? bounds.maxY - message.height : bounds.minY
+        subviews[0].place(
+            at: CGPoint(x: isOutgoing ? bounds.maxX - message.width : bounds.minX, y: messageY),
+            proposal: ProposedViewSize(message)
+        )
+        let nextToIt = isOutgoing ? bounds.maxX - message.width - gap - details.width : bounds.minX + message.width + gap
+        let below = isOutgoing ? bounds.maxX - details.width : bounds.minX
+        subviews[1].place(
+            at: CGPoint(x: isBeside ? nextToIt : below, y: bounds.maxY - details.height),
+            proposal: ProposedViewSize(details)
+        )
+    }
+}
+
 // MARK: - Preview
 
 struct ChatBubble_Previews: PreviewProvider {
@@ -290,7 +328,7 @@ struct ChatBubble_Previews: PreviewProvider {
             agentId: "zagara",
             recipient: "user",
             role: .agent,
-            body: "**What changed:**\n- Timestamps appear beside the bubble\n- Format: `8:02pm` for today, `2/26 8:02pm` for this year\n\n> This was a *complex* task but it's **done** now.",
+            body: "**What changed:**\n- A long message uses the whole width\n- Format: `8:02pm` for today, `2/26 8:02pm` for this year\n\n> This was a *complex* task but it's **done** now.",
             deliveryStatus: .delivered,
             createdAt: now,
             updatedAt: now

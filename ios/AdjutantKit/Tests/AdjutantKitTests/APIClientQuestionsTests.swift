@@ -4,8 +4,7 @@ import XCTest
 /// Tests for the questions API client (adj-181.5.1 / T040a).
 ///
 /// Response shapes are taken from the merged backend contract
-/// (`backend/src/routes/questions.ts`), NOT assumed TS-type shapes
-/// (Constitution Rule 1 / adj-067):
+/// (`backend/src/routes/questions.ts`), NOT assumed TS-type shapes:
 ///
 ///   - `GET  /api/questions`              → `data` = `{ questions: [AgentQuestion], total }`
 ///   - `POST /api/questions/:id/answer`   → `data` = `{ success: true }`

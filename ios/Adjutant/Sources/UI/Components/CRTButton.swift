@@ -24,7 +24,6 @@ import SwiftUI
 public struct CRTButton: View {
     @Environment(\.crtTheme) private var theme
     @Environment(\.isEnabled) private var isEnabled
-    @State private var isPressed = false
 
     private let title: String
     private let variant: Variant
@@ -164,16 +163,40 @@ public struct CRTButton: View {
                         theme: theme
                     ))
                     .tracking(effectiveTracking)
+                    // Smaller letters rather than a word broken in two
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .padding(.vertical, size.verticalPadding)
             .padding(.horizontal, size.horizontalPadding)
-            .foregroundColor(foregroundColor)
-            .background(backgroundColor)
+        }
+        .buttonStyle(Look(decorate: decorated))
+        .disabled(!isEnabled || isLoading)
+        .accessibilityLabel(title)
+        .accessibilityHint(isLoading ? "Loading" : "")
+    }
+
+    /// SwiftUI says when the button is pressed. Following the finger with a gesture of our own would
+    /// keep a page from scrolling when the swipe begins on a button.
+    private struct Look<Decorated: View>: ButtonStyle {
+        let decorate: (Configuration.Label, Bool) -> Decorated
+
+        func makeBody(configuration: Configuration) -> some View {
+            decorate(configuration.label, configuration.isPressed)
+                .animation(CRTTheme.Animation.buttonPress, value: configuration.isPressed)
+        }
+    }
+
+    private func decorated(_ label: ButtonStyleConfiguration.Label, isPressed: Bool) -> some View {
+        label
+            .foregroundColor(variant.foregroundColor(theme: theme))
+            .background(variant.backgroundColor(theme: theme, isPressed: isPressed))
             .overlay(
                 RoundedRectangle(cornerRadius: effectiveCornerRadius)
-                    .stroke(borderColor, lineWidth: effectiveBorderWidth)
+                    .stroke(variant.borderColor(theme: theme, isPressed: isPressed), lineWidth: effectiveBorderWidth)
             )
             .clipShape(RoundedRectangle(cornerRadius: effectiveCornerRadius))
+            .contentShape(RoundedRectangle(cornerRadius: effectiveCornerRadius))
             .crtGlow(
                 color: glowColor,
                 radius: isPressed ? 12 : 6,
@@ -181,37 +204,6 @@ public struct CRTButton: View {
             )
             .scaleEffect(isPressed ? 0.96 : 1.0)
             .opacity(isEnabled ? 1.0 : 0.5)
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled || isLoading)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    withAnimation(CRTTheme.Animation.buttonPress) {
-                        isPressed = true
-                    }
-                }
-                .onEnded { _ in
-                    withAnimation(CRTTheme.Animation.buttonPress) {
-                        isPressed = false
-                    }
-                }
-        )
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint(isLoading ? "Loading" : "")
-    }
-
-    private var backgroundColor: Color {
-        variant.backgroundColor(theme: theme, isPressed: isPressed)
-    }
-
-    private var foregroundColor: Color {
-        variant.foregroundColor(theme: theme)
-    }
-
-    private var borderColor: Color {
-        variant.borderColor(theme: theme, isPressed: isPressed)
     }
 
     private var glowColor: Color {

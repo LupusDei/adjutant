@@ -4,7 +4,7 @@ import XCTest
 /// Tests for the channel-members API client (adj-4wrro).
 ///
 /// The response shape is pinned to the REAL backend serialization, NOT an
-/// assumed TS shape (Constitution Rule 1). `GET /api/channels/:id/members`
+/// assumed TS shape. `GET /api/channels/:id/members`
 /// returns `success({ members, total })` where each member is the exact
 /// `rowToMember(...)` output from `conversation-store.ts`:
 ///

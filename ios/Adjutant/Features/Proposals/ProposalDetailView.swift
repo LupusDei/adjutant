@@ -10,34 +10,45 @@ struct ProposalDetailView: View {
     @State private var commentsExpanded = true
     @State private var revisionsExpanded = false
     @State private var showCopiedFeedback = false
+    @FocusState private var isWriting: Bool
 
     init(proposalId: String) {
         _viewModel = StateObject(wrappedValue: ProposalDetailViewModel(proposalId: proposalId))
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: CRTTheme.Spacing.md) {
-                if viewModel.isLoading {
-                    LoadingIndicator()
-                        .frame(maxWidth: .infinity, minHeight: 200)
-                } else if let proposal = viewModel.proposal {
-                    titleCard(proposal)
-                    badgesCard(proposal)
-                    metadataCard(proposal)
-                    if proposal.confidenceScore != nil {
-                        confidenceCard(proposal)
+        ScrollViewReader { page in
+            ScrollView {
+                VStack(alignment: .leading, spacing: CRTTheme.Spacing.md) {
+                    if viewModel.isLoading {
+                        LoadingIndicator()
+                            .frame(maxWidth: .infinity, minHeight: 200)
+                    } else if let proposal = viewModel.proposal {
+                        titleCard(proposal)
+                        badgesCard(proposal)
+                        metadataCard(proposal)
+                        if proposal.confidenceScore != nil {
+                            confidenceCard(proposal)
+                        }
+                        descriptionCard(proposal)
+                        ProposalSharingCard(proposal: proposal)
+                        commentsSection(in: page)
+                        revisionsSection
+                        actionsCard(proposal)
+                    } else if let error = viewModel.errorMessage {
+                        errorView(error)
                     }
-                    descriptionCard(proposal)
-                    ProposalSharingCard(proposal: proposal)
-                    commentsSection
-                    revisionsSection
-                    actionsCard(proposal)
-                } else if let error = viewModel.errorMessage {
-                    errorView(error)
                 }
+                .padding(CRTTheme.Spacing.md)
             }
-            .padding(CRTTheme.Spacing.md)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+            if viewModel.proposal != nil, let error = viewModel.errorMessage {
+                ErrorBanner(message: error, onDismiss: { viewModel.clearError() })
+                    .padding(CRTTheme.Spacing.sm)
+                    .background(theme.background.screen)
+            }
         }
         .background(theme.background.screen)
         #if os(iOS)
@@ -269,6 +280,7 @@ struct ProposalDetailView: View {
         CRTCard(header: "DESCRIPTION") {
             ZStack(alignment: .topTrailing) {
                 MarkdownTextView(proposal.description)
+                    .foregroundColor(theme.textPrimary)
                     .contentShape(Rectangle())
                     .onLongPressGesture {
                         UIPasteboard.general.string = proposal.description
@@ -305,17 +317,12 @@ struct ProposalDetailView: View {
         CRTCard(header: "ACTIONS") {
             switch proposal.status {
             case .pending:
-                HStack(spacing: CRTTheme.Spacing.md) {
-                    CRTButton("ACCEPT", variant: .primary, size: .medium) {
-                        Task<Void, Never> { await viewModel.accept() }
-                    }
-                    CRTButton("DISCUSS", variant: .secondary, size: .medium) {
-                        sendToAgentMode = .discuss
-                    }
+                HStack(spacing: CRTTheme.Spacing.sm) {
+                    acceptButton
+                    discussButton
                     CRTButton("DISMISS", variant: .danger, size: .medium) {
                         Task<Void, Never> { await viewModel.dismiss() }
                     }
-                    Spacer()
                 }
 
             case .accepted:
@@ -350,21 +357,41 @@ struct ProposalDetailView: View {
                 }
 
             case .dismissed:
-                HStack(spacing: CRTTheme.Spacing.xs) {
-                    Circle()
-                        .fill(CRTTheme.State.error)
-                        .frame(width: 8, height: 8)
-                    CRTText("DISMISSED", style: .subheader, glowIntensity: .none)
-                        .foregroundColor(theme.dim)
+                VStack(alignment: .leading, spacing: CRTTheme.Spacing.sm) {
+                    HStack(spacing: CRTTheme.Spacing.xs) {
+                        Circle()
+                            .fill(CRTTheme.State.error)
+                            .frame(width: 8, height: 8)
+                        CRTText("DISMISSED", style: .subheader, glowIntensity: .none)
+                            .foregroundColor(theme.dim)
+                    }
+
+                    // You may have changed your mind, or touched DISMISS by accident.
+                    HStack(spacing: CRTTheme.Spacing.sm) {
+                        acceptButton
+                        discussButton
+                    }
                 }
             }
+        }
+    }
+
+    private var acceptButton: some View {
+        CRTButton("ACCEPT", variant: .primary, size: .medium) {
+            Task<Void, Never> { await viewModel.accept() }
+        }
+    }
+
+    private var discussButton: some View {
+        CRTButton("DISCUSS", variant: .secondary, size: .medium) {
+            sendToAgentMode = .discuss
         }
     }
 
     // MARK: - Comments Section
 
     @ViewBuilder
-    private var commentsSection: some View {
+    private func commentsSection(in page: ScrollViewProxy) -> some View {
         CRTCard {
             VStack(alignment: .leading, spacing: CRTTheme.Spacing.sm) {
                 // Header with toggle
@@ -405,6 +432,7 @@ struct ProposalDetailView: View {
 
                     // Comment input
                     commentInputRow
+                        .staysInSight(whileWriting: isWriting, in: page)
                 }
             }
         }
@@ -414,15 +442,17 @@ struct ProposalDetailView: View {
     private func commentRow(_ comment: ProposalComment) -> some View {
         VStack(alignment: .leading, spacing: CRTTheme.Spacing.xxs) {
             HStack(spacing: CRTTheme.Spacing.xs) {
-                CRTText(comment.author.uppercased(), style: .caption, glowIntensity: .subtle)
+                CRTText(TaskFormat.person(comment.author).uppercased(), style: .caption, glowIntensity: .subtle)
                     .foregroundColor(theme.primary)
                 Spacer()
                 CRTText(comment.relativeDate, style: .caption, glowIntensity: .none)
                     .foregroundColor(theme.dim)
             }
-            CRTText(comment.body, style: .body, glowIntensity: .none)
-                .fixedSize(horizontal: false, vertical: true)
+            MarkdownTextView(comment.body)
+                .foregroundColor(theme.textPrimary)
+                .textSelection(.enabled)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(CRTTheme.Spacing.xs)
         .background(theme.background.elevated.opacity(0.5))
         .overlay(
@@ -434,10 +464,9 @@ struct ProposalDetailView: View {
 
     @ViewBuilder
     private var commentInputRow: some View {
-        HStack(spacing: CRTTheme.Spacing.xs) {
-            CRTTextField("Add a comment...", text: $viewModel.commentDraft, onSubmit: {
-                Task<Void, Never> { await viewModel.postComment() }
-            })
+        HStack(alignment: .bottom, spacing: CRTTheme.Spacing.xs) {
+            CRTTextField("Add a comment...", text: $viewModel.commentDraft, axis: .vertical)
+                .focused($isWriting)
 
             CRTButton(
                 "SEND",
@@ -505,11 +534,11 @@ struct ProposalDetailView: View {
                     .foregroundColor(theme.dim)
             }
             if !revision.changelog.isEmpty {
-                CRTText(revision.changelog, style: .caption, glowIntensity: .none)
-                    .foregroundColor(theme.primary.opacity(0.7))
-                    .fixedSize(horizontal: false, vertical: true)
+                MarkdownTextView(revision.changelog, fontSize: 12)
+                    .foregroundColor(theme.textPrimary.opacity(0.8))
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(CRTTheme.Spacing.xs)
         .background(theme.background.elevated.opacity(0.3))
         .overlay(
@@ -535,6 +564,7 @@ struct ProposalDetailView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -574,7 +604,7 @@ private struct ProposalSharingCard: View {
     @Environment(\.crtTheme) private var theme
     @EnvironmentObject private var coordinator: AppCoordinator
     @StateObject private var sharing: ProposalSharingViewModel
-    @State private var showShareSheet = false
+    @State private var sharedLink: URL?
 
     private let proposalId: String
 
@@ -582,8 +612,7 @@ private struct ProposalSharingCard: View {
         self.proposalId = proposal.id
         _sharing = StateObject(wrappedValue: ProposalSharingViewModel(
             proposal: proposal,
-            apiClient: AppState.shared.apiClient,
-            serverBaseURL: { ServerProfileStore.shared.active?.baseURL }
+            apiClient: AppState.shared.apiClient
         ))
     }
 
@@ -593,8 +622,10 @@ private struct ProposalSharingCard: View {
                 visibilityRow
 
                 HStack(spacing: CRTTheme.Spacing.md) {
-                    CRTButton("READ AS PAGE", variant: .secondary, size: .medium) {
-                        coordinator.navigate(to: .proposalWebView(id: proposalId))
+                    if sharing.proposal.hasPage {
+                        CRTButton("READ AS PAGE", variant: .secondary, size: .medium) {
+                            coordinator.navigate(to: .proposalWebView(id: proposalId))
+                        }
                     }
 
                     CRTButton(
@@ -612,10 +643,9 @@ private struct ProposalSharingCard: View {
 
                 if let url = sharing.shareURL {
                     CRTButton("SHARE LINK", variant: .secondary, size: .small) {
-                        showShareSheet = true
+                        sharedLink = url
                     }
-                    CRTText(url.absoluteString, style: .caption, glowIntensity: .none)
-                        .foregroundColor(theme.dim)
+                    CRTText(url.absoluteString, style: .mono, glowIntensity: .none, color: theme.dim)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
@@ -628,11 +658,7 @@ private struct ProposalSharingCard: View {
                 }
             }
         }
-        .sheet(isPresented: $showShareSheet) {
-            if let url = sharing.shareURL {
-                ShareSheet(items: [url])
-            }
-        }
+        .shareSheet(for: $sharedLink)
     }
 
     @ViewBuilder
@@ -648,19 +674,6 @@ private struct ProposalSharingCard: View {
             Spacer()
         }
     }
-}
-
-// MARK: - Share Sheet
-
-/// Thin `UIActivityViewController` wrapper for sharing the public proposal URL.
-private struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - Preview

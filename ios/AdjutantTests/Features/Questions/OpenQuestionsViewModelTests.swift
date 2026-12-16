@@ -1,30 +1,20 @@
 import XCTest
-import Combine
 import AdjutantKit
 @testable import AdjutantUI
 
-/// Tests for OpenQuestionsViewModel (adj-181.5.3 / T041a).
-///
-/// Covers: initial state, load, sort order (blocking→high→normal→low then
-/// oldest-first within tier), live WS updates (new question added, answered /
-/// dismissed leaves the open list), answer via chosenOption, answer via free
-/// text, combined answer, dismiss, and category/agent/urgency filter state.
+/// The list of what the agents need from the user.
 @MainActor
 final class OpenQuestionsViewModelTests: XCTestCase {
     private var viewModel: OpenQuestionsViewModel!
-    private var mockAPIClient: APIClient!
-    private var cancellables = Set<AnyCancellable>()
+    private let live = LiveConnectionStub()
 
     override func setUp() async throws {
-        mockAPIClient = createMockAPIClient()
-        viewModel = OpenQuestionsViewModel(apiClient: mockAPIClient)
+        viewModel = OpenQuestionsViewModel(apiClient: createMockAPIClient(), live: live.connection)
     }
 
     override func tearDown() async throws {
         viewModel = nil
-        mockAPIClient = nil
         MockURLProtocol.mockHandler = nil
-        cancellables.removeAll()
     }
 
     // MARK: - Helpers
@@ -66,7 +56,7 @@ final class OpenQuestionsViewModelTests: XCTestCase {
     private func mockQuestionsList(_ questions: [[String: Any]]) -> MockURLProtocol.MockHandler {
         MockURLProtocol.mockResponse(json: [
             "success": true,
-            "data": questions,
+            "data": ["questions": questions, "total": questions.count],
             "timestamp": "2026-05-31T10:00:00.000Z"
         ])
     }
@@ -74,7 +64,7 @@ final class OpenQuestionsViewModelTests: XCTestCase {
     private func mockAnswerSuccess() -> MockURLProtocol.MockHandler {
         MockURLProtocol.mockResponse(json: [
             "success": true,
-            "data": ["success": true],
+            "data": ["question": questionJSON(id: "q-001", status: "answered")],
             "timestamp": "2026-05-31T10:00:00.000Z"
         ])
     }
@@ -88,6 +78,7 @@ final class OpenQuestionsViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.filterUrgency)
         XCTAssertNil(viewModel.errorMessage)
         XCTAssertFalse(viewModel.isLoading)
+        XCTAssertFalse(viewModel.hasLoaded)
     }
 
     // MARK: - Load
@@ -108,9 +99,11 @@ final class OpenQuestionsViewModelTests: XCTestCase {
         MockURLProtocol.mockHandler = mockQuestionsList([])
         await viewModel.loadQuestions()
         XCTAssertTrue(viewModel.questions.isEmpty)
+        XCTAssertTrue(viewModel.hasLoaded)
         XCTAssertNil(viewModel.errorMessage)
     }
 
+    /// The screen must not say that there are no questions then.
     func testLoadQuestionsSetsErrorOnFailure() async {
         MockURLProtocol.mockHandler = MockURLProtocol.mockError(
             statusCode: 500, code: "SERVER_ERROR", message: "oops"
@@ -118,6 +111,7 @@ final class OpenQuestionsViewModelTests: XCTestCase {
         await viewModel.loadQuestions()
         XCTAssertNotNil(viewModel.errorMessage)
         XCTAssertTrue(viewModel.questions.isEmpty)
+        XCTAssertFalse(viewModel.hasLoaded)
     }
 
     // MARK: - Sort Order (blocking→high→normal→low, then oldest-first within tier)
@@ -150,83 +144,42 @@ final class OpenQuestionsViewModelTests: XCTestCase {
         XCTAssertEqual(ids, ["q-older", "q-newer"])
     }
 
-    // MARK: - Live WS Updates
+    // MARK: - Live updates
 
-    func testLiveUpdateAddsNewQuestion() async {
+    func testLoadsAgainWhenAQuestionChanges() async {
+        MockURLProtocol.mockHandler = mockQuestionsList([questionJSON(id: "q-001")])
+        viewModel.onAppear()
+        await waitUntil { self.viewModel.questions.map(\.id) == ["q-001"] }
+
         MockURLProtocol.mockHandler = mockQuestionsList([
-            questionJSON(id: "q-001", urgency: "normal")
+            questionJSON(id: "q-001"), questionJSON(id: "q-002", agentId: "kerrigan", urgency: "blocking")
         ])
-        await viewModel.loadQuestions()
-        XCTAssertEqual(viewModel.questions.count, 1)
+        live.clients[0].messageSubject.send(WsServerMessage(type: "question:new"))
+        await waitUntil { self.viewModel.questions.map(\.id) == ["q-002", "q-001"] }
 
-        // Simulate WS question:new event
-        let newQ = AgentQuestion(
-            id: "q-002",
-            projectId: "proj-uuid",
-            agentId: "kerrigan",
-            body: "New question",
-            urgency: .blocking,
-            status: .open,
-            createdAt: "2026-05-31 12:00:00",
-            updatedAt: "2026-05-31 12:00:00"
-        )
-        viewModel.handleQuestionNew(newQ)
-
-        XCTAssertEqual(viewModel.questions.count, 2)
-        // Blocking should now be first
-        XCTAssertEqual(viewModel.questions.first?.id, "q-002")
+        MockURLProtocol.mockHandler = mockQuestionsList([questionJSON(id: "q-001")])
+        live.clients[0].messageSubject.send(WsServerMessage(type: "question:answered"))
+        await waitUntil { self.viewModel.questions.map(\.id) == ["q-001"] }
     }
 
-    func testLiveUpdateAnsweredQuestionLeavesOpenList() async {
-        MockURLProtocol.mockHandler = mockQuestionsList([
-            questionJSON(id: "q-001", urgency: "normal"),
-            questionJSON(id: "q-002", urgency: "high")
-        ])
-        await viewModel.loadQuestions()
-        XCTAssertEqual(viewModel.questions.count, 2)
+    func testLoadsWhatWasAskedWhileTheConnectionWasDown() async {
+        MockURLProtocol.mockHandler = mockQuestionsList([])
+        viewModel.onAppear()
+        await live.connect()
+        await waitUntil { self.viewModel.hasLoaded }
+        live.lose()
 
-        // Simulate WS question:answered event — q-001 should leave the open list
-        viewModel.handleQuestionAnswered(id: "q-001")
+        MockURLProtocol.mockHandler = mockQuestionsList([questionJSON(id: "q-001")])
+        await live.connect()
 
-        XCTAssertEqual(viewModel.questions.count, 1)
-        XCTAssertFalse(viewModel.questions.contains(where: { $0.id == "q-001" }))
+        await waitUntil { self.viewModel.questions.map(\.id) == ["q-001"] }
     }
 
-    func testLiveUpdateDismissedQuestionLeavesOpenList() async {
-        MockURLProtocol.mockHandler = mockQuestionsList([
-            questionJSON(id: "q-001", urgency: "normal"),
-            questionJSON(id: "q-002", urgency: "high")
-        ])
-        await viewModel.loadQuestions()
-        XCTAssertEqual(viewModel.questions.count, 2)
+    func testClosesTheConnectionWithTheScreen() {
+        viewModel.onAppear()
+        viewModel.onDisappear()
 
-        // Simulate WS question:dismissed event
-        viewModel.handleQuestionDismissed(id: "q-002")
-
-        XCTAssertEqual(viewModel.questions.count, 1)
-        XCTAssertFalse(viewModel.questions.contains(where: { $0.id == "q-002" }))
-    }
-
-    func testLiveNewQuestionDeduplicatesIfAlreadyPresent() async {
-        MockURLProtocol.mockHandler = mockQuestionsList([
-            questionJSON(id: "q-001", urgency: "normal")
-        ])
-        await viewModel.loadQuestions()
-
-        // Simulate receiving the same question again (race condition / reconnect replay)
-        let existingQ = AgentQuestion(
-            id: "q-001",
-            projectId: "proj-uuid",
-            agentId: "raynor",
-            body: "Question q-001",
-            urgency: .normal,
-            status: .open,
-            createdAt: "2026-05-31 10:00:00",
-            updatedAt: "2026-05-31 10:00:00"
-        )
-        viewModel.handleQuestionNew(existingQ)
-
-        XCTAssertEqual(viewModel.questions.count, 1, "Duplicate question must not be added twice")
+        XCTAssertEqual(live.clients.map(\.connectionStateSubject.value), [.disconnected])
     }
 
     // MARK: - Answer (chosenOption)

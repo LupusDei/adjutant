@@ -126,12 +126,6 @@ public struct KillSessionResponse: Codable, Equatable {
     public let killed: Bool
 }
 
-/// Response from session discovery
-public struct DiscoverSessionsResponse: Codable, Equatable {
-    public let discovered: Int
-    public let sessions: [ManagedSession]
-}
-
 /// Request body for sending input to a session
 public struct SendSessionInputRequest: Encodable {
     public let text: String

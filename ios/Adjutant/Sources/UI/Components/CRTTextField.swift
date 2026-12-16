@@ -1,86 +1,10 @@
 import SwiftUI
-import Combine
-
-// MARK: - Global Keyboard Dismiss Overlay
-
-/// Tracks keyboard visibility and height via UIKit notifications.
-/// Used by `KeyboardDismissOverlay` to position the floating dismiss button.
-final class KeyboardObserver: ObservableObject {
-    @Published var keyboardHeight: CGFloat = 0
-    @Published var isVisible: Bool = false
-    private var cancellables = Set<AnyCancellable>()
-
-    init() {
-        NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)
-            .compactMap { ($0.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.height }
-            .sink { [weak self] height in
-                self?.keyboardHeight = height
-                self?.isVisible = true
-            }
-            .store(in: &cancellables)
-
-        NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
-            .sink { [weak self] _ in
-                self?.keyboardHeight = 0
-                self?.isVisible = false
-            }
-            .store(in: &cancellables)
-    }
-}
-
-/// A floating chevron button that appears above the keyboard for dismissal.
-/// Apply this ONCE at the app's root view (e.g., ContentView). It works regardless
-/// of NavigationStack/TabView context, bypassing SwiftUI's broken `.toolbar(placement: .keyboard)`.
-struct KeyboardDismissOverlay: ViewModifier {
-    @Environment(\.crtTheme) private var theme
-    @StateObject private var keyboard = KeyboardObserver()
-
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottomTrailing) {
-                if keyboard.isVisible {
-                    Button {
-                        UIApplication.shared.sendAction(
-                            #selector(UIResponder.resignFirstResponder),
-                            to: nil, from: nil, for: nil
-                        )
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(theme.primary)
-                            .padding(8)
-                            .background(
-                                Circle()
-                                    .fill(theme.background.panel)
-                                    .overlay(
-                                        Circle()
-                                            .stroke(theme.primary.opacity(0.4), lineWidth: 1)
-                                    )
-                            )
-                            .crtGlow(color: theme.primary, radius: 4, intensity: 0.3)
-                    }
-                    .padding(.trailing, 12)
-                    .padding(.bottom, keyboard.keyboardHeight + 8)
-                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
-                    .animation(.easeOut(duration: 0.15), value: keyboard.isVisible)
-                }
-            }
-            .animation(.easeOut(duration: 0.15), value: keyboard.isVisible)
-    }
-}
-
-extension View {
-    /// Adds a global floating keyboard dismiss button. Apply once at the app root.
-    func keyboardDismissOverlay() -> some View {
-        modifier(KeyboardDismissOverlay())
-    }
-}
 
 // MARK: - CRTTextField
 
 /// A text input field styled with CRT phosphor effects.
 ///
-/// `CRTTextField` provides a retro terminal-style single-line text input
+/// `CRTTextField` provides a retro terminal-style text input
 /// with focus state animations and themed styling.
 ///
 /// ## Example Usage
@@ -90,6 +14,8 @@ extension View {
 /// CRTTextField("Subject", text: $subject)
 ///
 /// CRTTextField("Search", text: $query, icon: "magnifyingglass")
+///
+/// CRTTextField("Add a comment...", text: $comment, axis: .vertical)
 /// ```
 public struct CRTTextField: View {
     @Environment(\.crtTheme) private var theme
@@ -98,6 +24,7 @@ public struct CRTTextField: View {
     private let placeholder: String
     @Binding private var text: String
     private let icon: String?
+    private let axis: Axis
     private let onSubmit: (() -> Void)?
 
     /// Creates a CRT-styled text field.
@@ -105,16 +32,20 @@ public struct CRTTextField: View {
     ///   - placeholder: Placeholder text when empty
     ///   - text: Binding to the text value
     ///   - icon: Optional SF Symbol name for leading icon
+    ///   - axis: `.vertical` for a longer text. The field then grows with it, and the return key
+    ///     begins a new line.
     ///   - onSubmit: Optional action when return key is pressed
     public init(
         _ placeholder: String,
         text: Binding<String>,
         icon: String? = nil,
+        axis: Axis = .horizontal,
         onSubmit: (() -> Void)? = nil
     ) {
         self.placeholder = placeholder
         self._text = text
         self.icon = icon
+        self.axis = axis
         self.onSubmit = onSubmit
     }
 
@@ -139,7 +70,8 @@ public struct CRTTextField: View {
                     .foregroundColor(isFocused ? theme.accent : theme.dim)
             }
 
-            TextField("", text: $text, prompt: promptText)
+            TextField("", text: $text, prompt: promptText, axis: axis)
+                .lineLimit(axis == .vertical ? 1...8 : 1...1)
                 .font(CRTTheme.Typography.font(size: 14, theme: theme))
                 .foregroundColor(theme.textPrimary)
                 .tint(theme.accent)

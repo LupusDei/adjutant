@@ -2,18 +2,11 @@ import XCTest
 import AdjutantKit
 @testable import AdjutantUI
 
-/// Bubble grouping + auto-scroll behavior tests (adj-164.3.3 / T012).
-///
-/// Mirrors the web parity behavior (frontend `messageGrouping.ts` +
-/// CommandChat `followOutput`):
+/// Bubble grouping (adj-164.3.3 / T012), the same as in the web app's `messageGrouping.ts`:
 ///   - Consecutive same-sender messages collapse into a "run": only the first
 ///     shows the sender callsign, only the last shows the timestamp.
 ///   - The user is one sender; each distinct agent is its own sender; system /
 ///     announcement rows never group.
-///   - Auto-scroll fires only when the user is already at the bottom.
-///
-/// These are behavior assertions (grouping flags + scroll predicate), not pure
-/// styling — exactly what the task scopes for testing.
 final class ChatViewLayoutTests: XCTestCase {
 
     // MARK: - Grouping
@@ -93,16 +86,6 @@ final class ChatViewLayoutTests: XCTestCase {
     func testEmptyListProducesEmptyFlags() {
         let flags = MessageGrouping.computeGroups(for: [])
         XCTAssertTrue(flags.isEmpty)
-    }
-
-    // MARK: - Auto-scroll predicate
-
-    func testShouldAutoScrollWhenAtBottom() {
-        XCTAssertTrue(MessageGrouping.shouldAutoScroll(isAtBottom: true))
-    }
-
-    func testShouldNotAutoScrollWhenScrolledUp() {
-        XCTAssertFalse(MessageGrouping.shouldAutoScroll(isAtBottom: false))
     }
 
     // MARK: - Helpers

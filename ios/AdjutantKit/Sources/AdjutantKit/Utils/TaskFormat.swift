@@ -94,12 +94,6 @@ public enum TaskFormat {
         default: return "Delete \(task.id) and its \(task.subtaskCount) subtasks?"
         }
     }
-
-    /// Why a request failed, in words that can follow "T-7 was not changed."
-    public static func reason(for error: Error) -> String {
-        if case .serverError(let answer)? = error as? APIClientError { return answer.message }
-        return error.localizedDescription
-    }
 }
 
 /// An edit to a text field that wraps but holds a single line, such as a title.

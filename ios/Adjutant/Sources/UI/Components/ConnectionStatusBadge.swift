@@ -5,13 +5,11 @@ import SwiftUI
 /// The communication method currently in use between the app and backend.
 enum CommunicationMethod: String {
     case http = "HTTP"
-    case sse = "SSE"
     case websocket = "WS"
 
     var icon: String {
         switch self {
         case .http: return "arrow.up.arrow.down"
-        case .sse: return "antenna.radiowaves.left.and.right"
         case .websocket: return "bolt.horizontal"
         }
     }
@@ -23,7 +21,6 @@ enum CommunicationMethod: String {
     var description: String {
         switch self {
         case .http: return "HTTP Polling"
-        case .sse: return "Server-Sent Events"
         case .websocket: return "WebSocket"
         }
     }
@@ -35,15 +32,13 @@ enum CommunicationMethod: String {
 enum ConnectionState: Equatable {
     case connected
     case connecting
-    case streaming
     case disconnected
 
     var label: String {
         switch self {
         case .connected: return "CONNECTED"
         case .connecting: return "CONNECTING"
-        case .streaming: return "STREAMING"
-        case .disconnected: return "DEGRADED"
+        case .disconnected: return "NOT CONNECTED"
         }
     }
 
@@ -51,7 +46,6 @@ enum ConnectionState: Equatable {
         switch self {
         case .connected: return .success
         case .connecting: return .warning
-        case .streaming: return .info
         case .disconnected: return .offline
         }
     }
@@ -65,27 +59,20 @@ enum ConnectionState: Equatable {
 
 /// A compact badge showing the current communication method and connection state.
 ///
-/// Displays the communication protocol (HTTP/SSE/WS) and connection state
+/// Displays the communication protocol (HTTP/WS) and connection state
 /// with CRT-styled visuals. Tapping reveals a popover with detailed
 /// connection information.
 ///
 /// ## Example Usage
 /// ```swift
-/// ConnectionStatusBadge(
-///     method: .http,
-///     state: .connected,
-///     isStreaming: false
-/// )
+/// ConnectionStatusBadge(method: .http, state: .connected)
 /// ```
 struct ConnectionStatusBadge: View {
     @Environment(\.crtTheme) private var theme
 
     let method: CommunicationMethod
     let state: ConnectionState
-    let isStreaming: Bool
     var onTap: (() -> Void)?
-
-    @State private var streamPulse = false
 
     var body: some View {
         Button {
@@ -93,18 +80,13 @@ struct ConnectionStatusBadge: View {
         } label: {
             HStack(spacing: CRTTheme.Spacing.xxs) {
                 // Status dot
-                StatusDot(state.statusType, size: 6, pulse: isStreaming)
+                StatusDot(state.statusType, size: 6)
 
                 // Method label
                 Text(method.displayName)
                     .font(CRTTheme.Typography.font(size: 10, weight: .bold))
                     .tracking(CRTTheme.Typography.letterSpacing)
                     .foregroundColor(state.color)
-
-                // Streaming indicator
-                if isStreaming {
-                    streamingIndicator
-                }
             }
             .padding(.horizontal, CRTTheme.Spacing.xs)
             .padding(.vertical, 3)
@@ -116,34 +98,10 @@ struct ConnectionStatusBadge: View {
                 RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.sm)
                     .stroke(state.color.opacity(0.3), lineWidth: 1)
             )
-            .crtGlow(
-                color: state.color,
-                radius: isStreaming ? 4 : 0,
-                intensity: isStreaming ? 0.3 : 0
-            )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(method.description), \(state.label)\(isStreaming ? ", streaming" : "")")
+        .accessibilityLabel("\(method.description), \(state.label)")
         .accessibilityHint(onTap != nil ? "Tap for connection details" : "")
-    }
-
-    private var streamingIndicator: some View {
-        HStack(spacing: 2) {
-            ForEach(0..<3) { index in
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(CRTTheme.State.info)
-                    .frame(width: 2, height: streamPulse ? 8 : 4)
-                    .animation(
-                        .easeInOut(duration: 0.4)
-                            .repeatForever(autoreverses: true)
-                            .delay(Double(index) * 0.15),
-                        value: streamPulse
-                    )
-            }
-        }
-        .frame(height: 8)
-        .onAppear { streamPulse = true }
-        .onDisappear { streamPulse = false }
     }
 }
 
@@ -156,7 +114,6 @@ struct ConnectionDetailsSheet: View {
 
     let method: CommunicationMethod
     let state: ConnectionState
-    let isStreaming: Bool
     let networkType: NetworkMonitor.ConnectionType
     let serverURL: String
     let lastPollTime: Date?
@@ -207,17 +164,7 @@ struct ConnectionDetailsSheet: View {
                         CRTText(state.label, style: .caption, glowIntensity: .subtle, color: state.color)
                     }
                     Spacer()
-                    StatusDot(state.statusType, size: 12, pulse: isStreaming)
-                }
-
-                if isStreaming {
-                    HStack(spacing: CRTTheme.Spacing.xs) {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 12))
-                            .foregroundColor(CRTTheme.State.info)
-                        CRTText("ACTIVE STREAM", style: .caption, glowIntensity: .subtle, color: CRTTheme.State.info)
-                        Spacer()
-                    }
+                    StatusDot(state.statusType, size: 12)
                 }
             }
         }
@@ -269,23 +216,12 @@ struct ConnectionDetailsSheet: View {
 
 // MARK: - Preview
 
-#Preview("ConnectionStatusBadge - HTTP Connected") {
-    HStack(spacing: 12) {
-        ConnectionStatusBadge(method: .http, state: .connected, isStreaming: false)
-        ConnectionStatusBadge(method: .sse, state: .connected, isStreaming: false)
-        ConnectionStatusBadge(method: .websocket, state: .connected, isStreaming: true)
-    }
-    .padding()
-    .background(CRTTheme.ColorTheme.pipboy.background.screen)
-    .preferredColorScheme(.dark)
-}
-
-#Preview("ConnectionStatusBadge - States") {
+#Preview("ConnectionStatusBadge") {
     VStack(spacing: 12) {
-        ConnectionStatusBadge(method: .http, state: .connected, isStreaming: false)
-        ConnectionStatusBadge(method: .http, state: .connecting, isStreaming: false)
-        ConnectionStatusBadge(method: .websocket, state: .streaming, isStreaming: true)
-        ConnectionStatusBadge(method: .http, state: .disconnected, isStreaming: false)
+        ConnectionStatusBadge(method: .websocket, state: .connected)
+        ConnectionStatusBadge(method: .http, state: .connected)
+        ConnectionStatusBadge(method: .http, state: .connecting)
+        ConnectionStatusBadge(method: .http, state: .disconnected)
     }
     .padding()
     .background(CRTTheme.ColorTheme.pipboy.background.screen)

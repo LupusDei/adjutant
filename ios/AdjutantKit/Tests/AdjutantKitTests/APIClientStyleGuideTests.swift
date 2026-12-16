@@ -5,7 +5,7 @@ import XCTest
 ///
 /// Response/request shapes are taken from the FROZEN backend contract
 /// (`backend/src/routes/projects.ts` + `backend/src/services/projects-service.ts`),
-/// NOT assumed TS-type shapes (Constitution Rule 1 / adj-067):
+/// NOT assumed TS-type shapes:
 ///
 ///   - `GET /api/projects/:id/style-guide` → `data` =
 ///       `{ brandColorPrimary: String?, brandColorSecondary: String? }`

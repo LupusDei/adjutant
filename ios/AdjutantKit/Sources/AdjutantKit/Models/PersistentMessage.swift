@@ -10,6 +10,9 @@ public enum MessageRole: String, Codable, Sendable, CaseIterable {
 
 /// Delivery status of a persistent message.
 public enum DeliveryStatus: String, Codable, Sendable, CaseIterable {
+    /// On its way to the server. Only this app says so, about its own messages.
+    case sending
+    /// The server has it, but the agent hasn't fetched it yet.
     case pending
     case sent
     case delivered
@@ -73,29 +76,26 @@ public struct PersistentMessage: Codable, Identifiable, Hashable, Sendable {
         self.attachments = attachments
     }
 
-    private static let dateFormatterWithFractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-
-    private static let dateFormatterBasic = ISO8601DateFormatter()
-
-    /// SQLite datetime format: "2026-02-27 02:03:22"
-    private static let sqliteDateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f
-    }()
-
-    /// Parse the createdAt timestamp string into a Date
-    public var date: Date? {
-        Self.dateFormatterWithFractional.date(from: createdAt)
-            ?? Self.dateFormatterBasic.date(from: createdAt)
-            ?? Self.sqliteDateFormatter.date(from: createdAt)
+    /// A message as it comes in over the live connection. Nil if the event is something else.
+    public init?(live event: WsServerMessage) {
+        guard event.type == "chat_message", let id = event.id, let sender = event.from else { return nil }
+        let time = event.timestamp ?? ISO8601DateFormatter().string(from: Date())
+        self.init(
+            id: id,
+            agentId: sender,
+            recipient: event.to,
+            role: sender == "user" ? .user : .agent,
+            body: event.body ?? "",
+            deliveryStatus: .delivered,
+            threadId: event.threadId,
+            conversationId: event.conversationId,
+            createdAt: time,
+            updatedAt: time,
+            attachments: event.attachments
+        )
     }
+
+    public var date: Date? { ServerTime.date(from: createdAt) }
 
     /// Display name for the sender
     public var senderName: String {

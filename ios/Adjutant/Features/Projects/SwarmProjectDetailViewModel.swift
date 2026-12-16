@@ -64,7 +64,6 @@ final class SwarmProjectDetailViewModel: BaseViewModel {
             }
         }
 
-        // Fetch auto-develop status separately (non-critical)
         await fetchAutoDevelopStatus()
     }
 
@@ -133,8 +132,13 @@ final class SwarmProjectDetailViewModel: BaseViewModel {
 
     // MARK: - Auto-Develop
 
-    /// Fetch the current auto-develop status for this project.
+    /// Fetches how far auto-develop is. The server only knows that while it's on, and answers with
+    /// an error otherwise.
     func fetchAutoDevelopStatus() async {
+        guard project.autoDevelop == true else {
+            autoDevelopStatus = nil
+            return
+        }
         let result = await performAsync(showLoading: false) {
             try await self.apiClient.getAutoDevelopStatus(projectId: self.project.id)
         }

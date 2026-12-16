@@ -1,5 +1,4 @@
 import XCTest
-import Combine
 import AdjutantKit
 @testable import AdjutantUI
 
@@ -7,7 +6,6 @@ import AdjutantKit
 final class SessionChatViewModelTests: XCTestCase {
     private var viewModel: SessionChatViewModel!
     private var wsClient: WebSocketClient!
-    private var cancellables: Set<AnyCancellable>!
 
     private let testSession = ManagedSession(
         id: "sess-test",
@@ -25,15 +23,14 @@ final class SessionChatViewModelTests: XCTestCase {
     )
 
     override func setUp() async throws {
-        cancellables = Set<AnyCancellable>()
-        wsClient = WebSocketClient(baseURL: URL(string: "http://localhost:4201/api")!)
+        // Nothing listens there.
+        wsClient = WebSocketClient(baseURL: URL(string: "http://127.0.0.1:9/api")!)
         viewModel = SessionChatViewModel(session: testSession, wsClient: wsClient)
     }
 
     override func tearDown() async throws {
         viewModel = nil
         wsClient = nil
-        cancellables = nil
     }
 
     // MARK: - Initial State
@@ -110,6 +107,27 @@ final class SessionChatViewModelTests: XCTestCase {
 
     // MARK: - Session Disconnected
 
+    /// Otherwise the screen says LIVE, and the output never comes back after a reconnect.
+    func testABrokenConnectionEndsTheSessions() {
+        wsClient.connectionStateSubject.send(.connected)
+        wsClient.sessionConnectedSubject.send(SessionConnectedEvent(sessionId: "sess-test", buffer: []))
+        XCTAssertTrue(viewModel.isConnected)
+
+        wsClient.connectionStateSubject.send(.reconnecting(attempt: 1))
+
+        XCTAssertFalse(viewModel.isConnected)
+    }
+
+    /// The server sends the latest output again, including what is on screen already.
+    func testOutputIsntDoubledAfterAReconnect() {
+        let session = SessionConnectedEvent(sessionId: "sess-test", buffer: ["one", "two"])
+        wsClient.sessionConnectedSubject.send(session)
+
+        wsClient.sessionConnectedSubject.send(session)
+
+        XCTAssertEqual(viewModel.outputLines.map(\.text), ["one", "two"])
+    }
+
     func testSessionDisconnected() {
         // First connect
         wsClient.sessionConnectedSubject.send(SessionConnectedEvent(
@@ -167,13 +185,13 @@ final class SessionChatViewModelTests: XCTestCase {
     func testSendInputIgnoresEmpty() {
         viewModel.inputText = ""
         viewModel.sendInput()
-        XCTAssertEqual(viewModel.inputText, "")
+        XCTAssertTrue(viewModel.outputEvents.isEmpty)
     }
 
     func testSendInputIgnoresWhitespace() {
         viewModel.inputText = "   "
         viewModel.sendInput()
-        XCTAssertEqual(viewModel.inputText, "")
+        XCTAssertTrue(viewModel.outputEvents.isEmpty)
     }
 
     // MARK: - Clear

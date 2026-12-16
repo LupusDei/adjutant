@@ -224,7 +224,7 @@ struct ProjectsListView: View {
             .padding(.vertical, CRTTheme.Spacing.sm)
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable {
+        .pullToRefresh {
             await viewModel.refresh()
         }
     }
@@ -413,7 +413,7 @@ private struct SwarmProjectRow: View {
                 // Main content
                 VStack(alignment: .leading, spacing: CRTTheme.Spacing.xxxs) {
                     CRTText(project.name.uppercased(), style: .body, glowIntensity: .medium)
-                    CRTText(abbreviatedPath, style: .caption, glowIntensity: .subtle, color: theme.dim)
+                    CRTText(abbreviatedPath, style: .mono, glowIntensity: .subtle, color: theme.dim)
                         .lineLimit(1)
                 }
 

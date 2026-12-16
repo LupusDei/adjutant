@@ -37,12 +37,14 @@ final class DependencyContainer: ObservableObject {
         factories[key] = factory
     }
 
-    /// Registers a lazy singleton that is created on first resolution.
+    /// Registers a lazy singleton that is created on first resolution. Registering the type
+    /// again replaces the instance that has been created already.
     /// - Parameters:
     ///   - type: The type to register
     ///   - factory: The factory closure that creates the singleton
     func registerLazySingleton<T>(_ type: T.Type, factory: @escaping () -> T) {
         let key = ObjectIdentifier(type)
+        singletons[key] = nil
         factories[key] = { [weak self] in
             if let existing = self?.singletons[key] as? T {
                 return existing

@@ -163,7 +163,7 @@ struct ProposalCard: View {
     }
 
     private var descriptionText: some View {
-        Text(proposal.description)
+        Text(MarkdownParser.preview(of: proposal.description))
             .font(CRTTheme.Typography.font(size: 12))
             .foregroundColor(theme.primary.opacity(0.7))
             .lineLimit(3)

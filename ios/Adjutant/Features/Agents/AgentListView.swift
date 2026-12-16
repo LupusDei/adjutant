@@ -146,16 +146,6 @@ struct AgentListView: View {
 
     private var workloadSummary: some View {
         HStack(spacing: CRTTheme.Spacing.md) {
-            // Total agents
-            workloadStat(
-                value: "\(viewModel.allCrewMembers.count)",
-                label: "TOTAL"
-            )
-
-            Divider()
-                .frame(height: 20)
-                .background(theme.dim.opacity(0.3))
-
             // Working
             workloadStatWithDot(
                 value: "\(viewModel.statusCounts[.working] ?? 0)",
@@ -168,6 +158,12 @@ struct AgentListView: View {
                 value: "\(viewModel.statusCounts[.idle] ?? 0)",
                 label: "IDLE",
                 dotColor: CRTTheme.State.info
+            )
+
+            workloadStatWithDot(
+                value: "\(viewModel.statusCounts[.blocked] ?? 0)",
+                label: "BLOCKED",
+                dotColor: CRTTheme.State.warning
             )
 
             // Offline
@@ -382,12 +378,27 @@ struct AgentListView: View {
 
     @ViewBuilder
     private var contentView: some View {
-        if viewModel.isLoading && viewModel.allCrewMembers.isEmpty {
-            loadingView
-        } else if viewModel.groupedCrewMembers.isEmpty {
-            emptyView
-        } else {
+        if !viewModel.groupedCrewMembers.isEmpty {
             agentList
+        } else if viewModel.hasLoaded {
+            emptyView
+        } else if viewModel.errorMessage != nil {
+            errorBanner
+                .padding(CRTTheme.Spacing.md)
+                .frame(maxHeight: .infinity, alignment: .top)
+        } else {
+            loadingView
+        }
+    }
+
+    @ViewBuilder
+    private var errorBanner: some View {
+        if let error = viewModel.errorMessage {
+            ErrorBanner(
+                message: error,
+                onRetry: { Task { await viewModel.refresh() } },
+                onDismiss: viewModel.hasLoaded ? { viewModel.clearError() } : nil
+            )
         }
     }
 
@@ -427,7 +438,7 @@ struct AgentListView: View {
             } else {
                 CRTText("NO AGENTS FOUND", style: .subheader, glowIntensity: .subtle, color: theme.dim)
                 CRTText(
-                    "No active agent sessions. Start an agent from the Projects tab.",
+                    "Agents appear here when they connect to Adjutant.",
                     style: .body, glowIntensity: .none, color: theme.dim.opacity(0.6)
                 )
             }
@@ -438,6 +449,10 @@ struct AgentListView: View {
 
     private var agentList: some View {
         List {
+            errorBanner
+                .listRowBackground(theme.background.screen)
+                .listRowSeparator(.hidden)
+
             ForEach(viewModel.groupedCrewMembers) { group in
                 Section {
                     ForEach(group.members) { member in
@@ -470,31 +485,20 @@ struct AgentListView: View {
                             .tint(CRTTheme.State.info)
                         }
                         .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                agentToTerminate = member
-                                showTerminateConfirmation = true
-                            } label: {
-                                Label("Terminate", systemImage: "xmark.circle")
+                            if member.canBeTerminated {
+                                Button(role: .destructive) {
+                                    agentToTerminate = member
+                                    showTerminateConfirmation = true
+                                } label: {
+                                    Label("Terminate", systemImage: "xmark.circle")
+                                }
+                                .tint(CRTTheme.State.error)
                             }
-                            .tint(CRTTheme.State.error)
                         }
                     }
                 } header: {
                     sectionHeader(for: group)
                 }
-            }
-
-            // Error banner
-            if let error = viewModel.errorMessage {
-                ErrorBanner(
-                    message: error,
-                    onRetry: {
-                        Task { await viewModel.refresh() }
-                    },
-                    onDismiss: { viewModel.clearError() }
-                )
-                .listRowBackground(theme.background.screen)
-                .listRowSeparator(.hidden)
             }
 
             // Callsign roster toggles (collapsed by default)
@@ -509,7 +513,7 @@ struct AgentListView: View {
         .scrollDismissesKeyboard(.interactively)
         .scrollContentBackground(.hidden)
         .background(theme.background.screen)
-        .refreshable {
+        .pullToRefresh {
             await viewModel.refresh()
         }
         .alert(

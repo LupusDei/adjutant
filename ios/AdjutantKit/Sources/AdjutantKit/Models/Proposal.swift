@@ -52,6 +52,10 @@ public struct Proposal: Codable, Identifiable, Equatable, Sendable {
     /// Stable share token. Retained across unpublish so a re-publish revives the same
     /// link (Path A contract). nil until the proposal has been published at least once.
     public let shareToken: String?
+    /// The link for other people, as long as the proposal is published. Only the server knows it,
+    /// because the address that the app uses works for your own devices alone.
+    /// An older server doesn't send it: see ``APIClient/shareURL(of:)-(Proposal)``.
+    public let publicUrl: String?
     /// ISO 8601 timestamp of first publish (nil if never published).
     public let publishedAt: String?
 
@@ -71,6 +75,7 @@ public struct Proposal: Codable, Identifiable, Equatable, Sendable {
         html: String? = nil,
         isPublic: Bool? = nil,
         shareToken: String? = nil,
+        publicUrl: String? = nil,
         publishedAt: String? = nil
     ) {
         self.id = id
@@ -88,12 +93,16 @@ public struct Proposal: Codable, Identifiable, Equatable, Sendable {
         self.html = html
         self.isPublic = isPublic
         self.shareToken = shareToken
+        self.publicUrl = publicUrl
         self.publishedAt = publishedAt
     }
 
     /// Convenience: true only when the proposal is currently published.
     /// Normalizes the decode-safe optional `isPublic` (nil → false).
     public var isPublished: Bool { isPublic ?? false }
+
+    /// Whether the agent also designed a page for it. Most proposals only have a description.
+    public var hasPage: Bool { html?.contains { !$0.isWhitespace } ?? false }
 
     /// Classification based on confidence thresholds (matches backend confidence-engine)
     public var classification: String? {
@@ -104,30 +113,10 @@ public struct Proposal: Codable, Identifiable, Equatable, Sendable {
         return "DISMISS"
     }
 
-    // Shared date formatters (avoid per-call allocation — adj-6yp4.1)
-    private static let isoFormatterFractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    private static let isoFormatterBasic = ISO8601DateFormatter()
-    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .abbreviated
-        return f
-    }()
+    public var createdDate: Date? { ServerTime.date(from: createdAt) }
 
-    /// Parse the createdAt timestamp into a Date
-    public var createdDate: Date? {
-        Self.isoFormatterFractional.date(from: createdAt)
-            ?? Self.isoFormatterBasic.date(from: createdAt)
-    }
-
-    /// Display-friendly relative date string
-    public var relativeDate: String {
-        guard let date = createdDate else { return createdAt }
-        return Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
-    }
+    /// How long ago it was created
+    public var relativeDate: String { ServerTime.age(of: createdAt) }
 }
 
 /// A comment on a proposal.
@@ -157,30 +146,10 @@ public struct ProposalComment: Codable, Identifiable, Equatable, Sendable {
         self.createdAt = createdAt
     }
 
-    // Shared date formatters (avoid per-call allocation — adj-6yp4.1)
-    private static let isoFormatterFractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    private static let isoFormatterBasic = ISO8601DateFormatter()
-    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .abbreviated
-        return f
-    }()
+    public var createdDate: Date? { ServerTime.date(from: createdAt) }
 
-    /// Parse the createdAt timestamp into a Date
-    public var createdDate: Date? {
-        Self.isoFormatterFractional.date(from: createdAt)
-            ?? Self.isoFormatterBasic.date(from: createdAt)
-    }
-
-    /// Display-friendly relative date string
-    public var relativeDate: String {
-        guard let date = createdDate else { return createdAt }
-        return Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
-    }
+    /// How long ago it was created
+    public var relativeDate: String { ServerTime.age(of: createdAt) }
 }
 
 /// A revision snapshot of a proposal.
@@ -226,30 +195,10 @@ public struct ProposalRevision: Codable, Identifiable, Equatable, Sendable {
         self.createdAt = createdAt
     }
 
-    // Shared date formatters (avoid per-call allocation — adj-6yp4.1)
-    private static let isoFormatterFractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    private static let isoFormatterBasic = ISO8601DateFormatter()
-    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .abbreviated
-        return f
-    }()
+    public var createdDate: Date? { ServerTime.date(from: createdAt) }
 
-    /// Parse the createdAt timestamp into a Date
-    public var createdDate: Date? {
-        Self.isoFormatterFractional.date(from: createdAt)
-            ?? Self.isoFormatterBasic.date(from: createdAt)
-    }
-
-    /// Display-friendly relative date string
-    public var relativeDate: String {
-        guard let date = createdDate else { return createdAt }
-        return Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
-    }
+    /// How long ago it was created
+    public var relativeDate: String { ServerTime.age(of: createdAt) }
 }
 
 /// Request body for posting a comment on a proposal.
@@ -265,30 +214,9 @@ public struct CreateProposalCommentRequest: Encodable, Sendable {
     }
 }
 
-// MARK: - Sharing responses (adj-200, Path A contract)
-
-/// Decoded `data` envelope for `POST /api/proposals/:id/publish` → `{ proposal, publicUrl }`.
-struct PublishProposalResponse: Decodable {
+/// What the server answers to publishing and unpublishing.
+struct ProposalResponse: Decodable {
     let proposal: Proposal
-    let publicUrl: String
-}
-
-/// Decoded `data` envelope for `POST /api/proposals/:id/unpublish` → `{ proposal }`.
-struct UnpublishProposalResponse: Decodable {
-    let proposal: Proposal
-}
-
-/// Public result of publishing a proposal: the updated proposal plus its public URL.
-public struct PublishProposalResult: Equatable, Sendable {
-    /// The updated proposal (now `isPublic == true`).
-    public let proposal: Proposal
-    /// The full, no-API-key public URL (`<origin>/p/<shareToken>`).
-    public let publicUrl: String
-
-    public init(proposal: Proposal, publicUrl: String) {
-        self.proposal = proposal
-        self.publicUrl = publicUrl
-    }
 }
 
 /// Request body for updating a proposal's status.

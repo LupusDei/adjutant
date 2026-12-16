@@ -14,6 +14,9 @@ final class AgentListViewModel: BaseViewModel {
     /// All crew members from the API
     @Published private(set) var allCrewMembers: [CrewMember] = []
 
+    /// Whether the server has said which agents there are
+    @Published private(set) var hasLoaded = false
+
     /// Filtered and grouped crew members for display
     @Published private(set) var groupedCrewMembers: [AgentTypeGroup] = []
 
@@ -64,12 +67,13 @@ final class AgentListViewModel: BaseViewModel {
     // MARK: - Dependencies
 
     private let apiClient: APIClient
-    private let dataSync = DataSyncService.shared
+    private let dataSync: DataSyncService
 
     // MARK: - Initialization
 
-    init(apiClient: APIClient? = nil) {
+    init(apiClient: APIClient? = nil, dataSync: DataSyncService? = nil) {
         self.apiClient = apiClient ?? AppState.shared.apiClient
+        self.dataSync = dataSync ?? .shared
         super.init()
         setupDataSyncObserver()
     }
@@ -77,12 +81,19 @@ final class AgentListViewModel: BaseViewModel {
     /// Follows the agents and tasks as they change
     private func setupDataSyncObserver() {
         dataSync.$crew
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] newCrew in
                 guard let self else { return }
                 self.allCrewMembers = newCrew
                 self.applyFilters()
             }
+            .store(in: &cancellables)
+
+        dataSync.$hasLoadedCrew
+            .sink { [weak self] in self?.hasLoaded = $0 }
+            .store(in: &cancellables)
+
+        dataSync.$crewError
+            .sink { [weak self] in self?.errorMessage = $0 }
             .store(in: &cancellables)
 
         dataSync.tasksChanged
@@ -109,7 +120,7 @@ final class AgentListViewModel: BaseViewModel {
     // MARK: - Data Loading
 
     override func refresh() async {
-        await performAsync(showLoading: allCrewMembers.isEmpty) {
+        await performAsync(showLoading: !hasLoaded) {
             await self.dataSync.refreshCrew()
         }
         await loadWorkload()
@@ -190,10 +201,10 @@ final class AgentListViewModel: BaseViewModel {
     /// - Returns: True if termination was successful
     @discardableResult
     func terminateAgent(_ member: CrewMember) async -> Bool {
-        let sessionId = member.sessionId ?? member.id
+        guard let session = member.sessionId else { return false }
 
         do {
-            _ = try await apiClient.killSession(id: sessionId)
+            _ = try await apiClient.killSession(id: session)
 
             #if canImport(UIKit)
             let feedback = UINotificationFeedbackGenerator()

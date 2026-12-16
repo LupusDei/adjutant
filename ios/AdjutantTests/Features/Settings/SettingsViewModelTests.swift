@@ -13,12 +13,16 @@ final class SettingsViewModelTests: XCTestCase {
         defaults.removeObject(forKey: "selectedVoice")
         defaults.removeObject(forKey: "voiceVolume")
         defaults.removeObject(forKey: "communicationPriority")
+        AppState.shared.currentTheme = .pipboy
+        AppState.shared.communicationPriority = .efficient
 
         viewModel = SettingsViewModel()
     }
 
     override func tearDown() async throws {
         viewModel = nil
+        AppState.shared.currentTheme = .pipboy
+        AppState.shared.communicationPriority = .efficient
 
         // Clean up UserDefaults
         let defaults = UserDefaults.standard

@@ -56,7 +56,7 @@ struct TimelineRowView: View {
                             }
 
                             // Timestamp
-                            Text(formatTimestamp(event.createdAt))
+                            Text(ServerTime.age(of: event.createdAt))
                                 .font(CRTTheme.Typography.font(size: 10))
                                 .foregroundColor(theme.dim.opacity(0.7))
                         }
@@ -265,27 +265,6 @@ struct TimelineRowView: View {
             return String(last).uppercased()
         }
         return agentId.uppercased()
-    }
-
-    private static let dateFormatterWithFractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-
-    private static let dateFormatterBasic = ISO8601DateFormatter()
-
-    private static let relativeFormatter: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .abbreviated
-        return f
-    }()
-
-    private func formatTimestamp(_ timestamp: String) -> String {
-        let date = Self.dateFormatterWithFractional.date(from: timestamp)
-            ?? Self.dateFormatterBasic.date(from: timestamp)
-        guard let date else { return timestamp }
-        return Self.relativeFormatter.localizedString(for: date, relativeTo: Date())
     }
 }
 

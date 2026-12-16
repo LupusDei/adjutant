@@ -193,32 +193,6 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(reason, "Notifications disabled")
     }
 
-    // MARK: - Tunnel Tests
-
-    func testTunnelStatusDecoding() throws {
-        let runningJSON = """
-        {
-            "state": "running",
-            "publicUrl": "https://abc123.ngrok.io"
-        }
-        """
-
-        let running = try decoder.decode(TunnelStatus.self, from: runningJSON.data(using: .utf8)!)
-        XCTAssertEqual(running.state, .running)
-        XCTAssertEqual(running.publicUrl, "https://abc123.ngrok.io")
-
-        let errorJSON = """
-        {
-            "state": "error",
-            "error": "Failed to connect"
-        }
-        """
-
-        let error = try decoder.decode(TunnelStatus.self, from: errorJSON.data(using: .utf8)!)
-        XCTAssertEqual(error.state, .error)
-        XCTAssertEqual(error.error, "Failed to connect")
-    }
-
     // MARK: - ApiResponse Tests
 
     func testApiResponseSuccessDecoding() throws {

@@ -4,8 +4,7 @@ import XCTest
 /// Tests for the channels API client (adj-164.6.1 / T024).
 ///
 /// Response shapes are taken from the merged backend contract
-/// (`backend/src/routes/channels.ts`), NOT assumed TS-type shapes
-/// (Constitution Rule 1):
+/// (`backend/src/routes/channels.ts`), NOT assumed TS-type shapes:
 ///
 ///   - `POST /api/channels`              → success-envelope `data` = a Conversation
 ///     (`{ id, kind, title, archived, createdAt, updatedAt }`), HTTP 201.

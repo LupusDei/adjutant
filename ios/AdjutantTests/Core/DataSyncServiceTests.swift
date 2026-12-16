@@ -45,6 +45,33 @@ final class DataSyncServiceTests: XCTestCase {
         XCTAssertEqual(sut.crew.map(\.name), ["raynor"])
     }
 
+    func testSaysWhyTheAgentsCouldNotBeLoaded() async {
+        var error: (any Error)? = APIClientError.timeout
+        let sut = DataSyncService(loadAgents: {
+            if let error { throw error }
+            return []
+        })
+        await sut.refreshCrew()
+        XCTAssertEqual(sut.crewError, "Request timed out")
+        XCTAssertFalse(sut.hasLoadedCrew)
+
+        error = nil
+        await sut.refreshCrew()
+        XCTAssertNil(sut.crewError)
+        XCTAssertTrue(sut.hasLoadedCrew)
+    }
+
+    /// The request ends with the screen, and that is nobody's problem.
+    func testACancelledRefreshIsNoError() async {
+        for error in [CancellationError(), APIClientError.cancelled] as [any Error] {
+            let sut = DataSyncService(loadAgents: { throw error })
+
+            await sut.refreshCrew()
+
+            XCTAssertNil(sut.crewError)
+        }
+    }
+
     func testForgettingTheAgentsEmptiesTheList() async {
         let sut = service(answering: [[agent("raynor")], [agent("probe")]])
         await sut.refreshCrew()
@@ -52,6 +79,7 @@ final class DataSyncServiceTests: XCTestCase {
         sut.forgetCrew()
 
         XCTAssertTrue(sut.crew.isEmpty)
+        XCTAssertFalse(sut.hasLoadedCrew)
         await sut.refreshCrew()
         XCTAssertEqual(sut.crew.map(\.name), ["probe"])
     }

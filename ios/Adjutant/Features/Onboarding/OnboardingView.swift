@@ -2,13 +2,12 @@
 //  OnboardingView.swift
 //  Adjutant
 //
-//  Onboarding screen for configuring the API server URL.
+//  Asks for the address of the server when the app is started for the first time.
 //
 
 import SwiftUI
+import AdjutantKit
 
-/// Onboarding view for first-time setup.
-/// Allows user to enter the ngrok tunnel URL for API access.
 @MainActor
 public struct OnboardingView: View {
     @Environment(\.crtTheme) private var theme
@@ -50,10 +49,10 @@ public struct OnboardingView: View {
 
                 // Instructions
                 VStack(alignment: .leading, spacing: CRTTheme.Spacing.sm) {
-                    CRTText("ENTER SERVER URL", style: .caption, color: theme.dim)
+                    CRTText("SERVER ADDRESS", style: .caption, color: theme.dim)
 
                     CRTText(
-                        "Enter the ngrok tunnel URL for your Adjutant backend server. This URL will be saved locally on your device.",
+                        "The web app shows it in its settings, under Remote Access. This device needs Tailscale to reach it.",
                         style: .body,
                         color: theme.dim
                     )
@@ -68,7 +67,12 @@ public struct OnboardingView: View {
                         Image(systemName: "link")
                             .foregroundColor(theme.dim)
 
-                        TextField("https://your-tunnel.ngrok.io", text: $serverURL)
+                        // Verbatim, because SwiftUI turns an address in any other text into a blue link.
+                        TextField(
+                            "Server address",
+                            text: $serverURL,
+                            prompt: Text(verbatim: "my-mac.tail1234.ts.net:8443").foregroundStyle(theme.textQuiet)
+                        )
                             .textFieldStyle(.plain)
                             .font(.crt(CRTTypography.sizeBase))
                             .foregroundColor(theme.primary)
@@ -98,13 +102,14 @@ public struct OnboardingView: View {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundColor(CRTTheme.State.error)
                             CRTText(error, style: .caption, color: CRTTheme.State.error)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
                 .padding(.horizontal, CRTTheme.Spacing.lg)
 
                 // Connect button
-                Button(action: validateAndConnect) {
+                Button(action: connect) {
                     HStack(spacing: CRTTheme.Spacing.sm) {
                         if isValidating {
                             ProgressView()
@@ -167,82 +172,35 @@ public struct OnboardingView: View {
         .transition(.opacity)
     }
 
-    private func validateAndConnect() {
+    private func connect() {
         errorMessage = nil
 
-        // Clean up the URL
-        var cleanURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        // Add https:// if no scheme provided
-        if !cleanURL.hasPrefix("http://") && !cleanURL.hasPrefix("https://") {
-            cleanURL = "https://" + cleanURL
-        }
-
-        // Remove trailing slash
-        if cleanURL.hasSuffix("/") {
-            cleanURL = String(cleanURL.dropLast())
-        }
-
-        // Append /api if not present
-        if !cleanURL.hasSuffix("/api") {
-            cleanURL = cleanURL + "/api"
-        }
-
-        // Validate URL format
-        guard let url = URL(string: cleanURL),
-              let host = url.host,
-              !host.isEmpty else {
-            errorMessage = "Invalid URL format"
+        guard let url = URL(serverAddress: serverURL), let host = url.host else {
+            errorMessage = "Enter an address like my-mac.tail1234.ts.net:8443"
             return
         }
 
-        // Block localhost URLs
+        // The app takes such an address for one that hasn't been set up yet.
         if host.contains("localhost") || host.contains("127.0.0.1") {
-            errorMessage = "Please enter a remote server URL, not localhost"
+            errorMessage = "localhost is this device itself. Enter the address of the computer with Adjutant."
             return
         }
 
         isValidating = true
-
-        // Test the connection
         Task {
-            do {
-                let testURL = url.deletingLastPathComponent().appendingPathComponent("health")
-                var request = URLRequest(url: testURL)
-                request.timeoutInterval = 10
-
-                let (_, response) = try await URLSession.shared.data(for: request)
-
-                if let httpResponse = response as? HTTPURLResponse,
-                   (200...299).contains(httpResponse.statusCode) {
-                    // Success - save URL and proceed
-                    appState.apiBaseURL = url
-
-                    withAnimation {
-                        showSuccess = true
-                    }
-
-                    // Delay before transitioning
-                    try await Task.sleep(nanoseconds: 1_500_000_000)
-
-                    onComplete()
-                } else {
-                    errorMessage = "Server returned an error. Check the URL."
-                    isValidating = false
-                }
-            } catch {
-                // Even if health check fails, allow connection (server might not have /health endpoint)
-                // Just save the URL
-                appState.apiBaseURL = url
-
-                withAnimation {
-                    showSuccess = true
-                }
-
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-
-                onComplete()
+            let configuration = APIClientConfiguration(baseURL: url, defaultTimeout: 10, retryPolicy: .none)
+            let problem = await APIClient(configuration: configuration).connectionProblem()
+            // The place for the key is in the settings.
+            if let problem, problem != .needsKey {
+                errorMessage = problem.message
+                isValidating = false
+                return
             }
+
+            appState.apiBaseURL = url
+            withAnimation { showSuccess = true }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            onComplete()
         }
     }
 }

@@ -51,21 +51,6 @@ final class SettingsViewModel: BaseViewModel {
         }
     }
 
-    /// Current server URL (from AppState)
-    @Published var serverURL: String = ""
-
-    /// Whether server URL is being validated
-    @Published private(set) var isValidatingServer: Bool = false
-
-    /// Server validation error message
-    @Published var serverErrorMessage: String?
-
-    /// API key for authentication
-    @Published var apiKey: String = ""
-
-    /// Whether API key is being saved
-    @Published private(set) var isSavingAPIKey: Bool = false
-
     // MARK: - App Info
 
     /// App version string
@@ -145,62 +130,6 @@ final class SettingsViewModel: BaseViewModel {
         AppState.shared.currentTheme = theme
     }
 
-    // MARK: - Server URL
-
-    /// Updates the server URL
-    func updateServerURL() async {
-        serverErrorMessage = nil
-
-        // Clean up the URL
-        var cleanURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        // Add https:// if no scheme provided
-        if !cleanURL.hasPrefix("http://") && !cleanURL.hasPrefix("https://") {
-            cleanURL = "https://" + cleanURL
-        }
-
-        // Remove trailing slash
-        if cleanURL.hasSuffix("/") {
-            cleanURL = String(cleanURL.dropLast())
-        }
-
-        // Append /api if not present
-        if !cleanURL.hasSuffix("/api") {
-            cleanURL = cleanURL + "/api"
-        }
-
-        // Validate URL format
-        guard let url = URL(string: cleanURL),
-              let host = url.host,
-              !host.isEmpty else {
-            serverErrorMessage = "Invalid URL format"
-            return
-        }
-
-        // Block localhost URLs
-        if host.contains("localhost") || host.contains("127.0.0.1") {
-            serverErrorMessage = "Please enter a remote server URL"
-            return
-        }
-
-        isValidatingServer = true
-
-        // Save the URL
-        AppState.shared.apiBaseURL = url
-        serverURL = cleanURL
-
-        // Brief delay to show validation state
-        try? await Task.sleep(nanoseconds: 500_000_000)
-
-        isValidatingServer = false
-    }
-
-    /// Resets the server URL to show onboarding again
-    func resetServerURL() {
-        AppState.shared.apiBaseURL = URL(string: "http://localhost:4201/api")!
-        serverURL = ""
-    }
-
     // MARK: - Private Methods
 
     private func setupBindings() {
@@ -216,33 +145,6 @@ final class SettingsViewModel: BaseViewModel {
     private func syncWithAppState() {
         selectedTheme = AppState.shared.currentTheme
         isVoiceAvailable = AppState.shared.isVoiceAvailable
-        serverURL = AppState.shared.apiBaseURL.absoluteString
-        apiKey = AppState.shared.apiKey ?? ""
         communicationPriority = AppState.shared.communicationPriority
-    }
-
-    // MARK: - API Key
-
-    /// Saves the API key
-    func saveAPIKey() async {
-        isSavingAPIKey = true
-
-        // Clean up whitespace
-        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        apiKey = cleanKey
-
-        // Save to AppState (which persists and recreates APIClient)
-        AppState.shared.apiKey = cleanKey
-
-        // Brief delay to show saving state
-        try? await Task.sleep(nanoseconds: 300_000_000)
-
-        isSavingAPIKey = false
-    }
-
-    /// Clears the API key
-    func clearAPIKey() {
-        apiKey = ""
-        AppState.shared.apiKey = ""
     }
 }

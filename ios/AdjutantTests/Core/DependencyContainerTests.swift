@@ -6,12 +6,10 @@ final class DependencyContainerTests: XCTestCase {
     var container: DependencyContainer!
 
     override func setUp() async throws {
-        container = DependencyContainer.shared
-        container.reset()
+        container = DependencyContainer()
     }
 
     override func tearDown() async throws {
-        container.reset()
         container = nil
     }
 
@@ -88,6 +86,17 @@ final class DependencyContainerTests: XCTestCase {
         let resolved2 = try container.resolve(MockServiceProtocol.self)
 
         XCTAssertTrue(resolved1 === resolved2)
+    }
+
+    func testRegisteringALazySingletonAgainReplacesTheInstance() throws {
+        container.registerLazySingleton(MockServiceProtocol.self) { MockService() }
+        let old = try container.resolve(MockServiceProtocol.self)
+
+        container.registerLazySingleton(MockServiceProtocol.self) { MockService() }
+
+        let new = try container.resolve(MockServiceProtocol.self)
+        XCTAssertFalse(old === new)
+        XCTAssertTrue(try container.resolve(MockServiceProtocol.self) === new)
     }
 
     // MARK: - Resolution Tests

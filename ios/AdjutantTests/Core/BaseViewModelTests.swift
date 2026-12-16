@@ -86,6 +86,32 @@ final class BaseViewModelTests: XCTestCase {
         XCTAssertFalse(loadingChanged)
     }
 
+    func testIsNotLoadingAfterACancelledOperation() async {
+        let result: String? = await viewModel.performAsync {
+            throw CancellationError()
+        }
+
+        XCTAssertNil(result)
+        XCTAssertFalse(viewModel.isLoading)
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    func testIsLoadingUntilTheLastOperationIsDone() async {
+        let viewModel = viewModel!
+        let (slow, finishSlow) = AsyncStream.makeStream(of: Void.self)
+        let slowOperation = Task {
+            await viewModel.performAsyncAction { for await _ in slow {} }
+        }
+        while !viewModel.isLoading { await Task.yield() }
+
+        await viewModel.performAsyncAction {}
+        XCTAssertTrue(viewModel.isLoading)
+
+        finishSlow.finish()
+        await slowOperation.value
+        XCTAssertFalse(viewModel.isLoading)
+    }
+
     // MARK: - Error Handling Tests
 
     func testClearError() async {

@@ -25,8 +25,8 @@ final class ArtifactsViewModelTests: XCTestCase {
         client = nil
     }
 
-    private func makeVM(base: String? = "https://host.example.com/api") -> ArtifactsViewModel {
-        ArtifactsViewModel(apiClient: client, serverBaseURL: { base })
+    private func makeVM() -> ArtifactsViewModel {
+        ArtifactsViewModel(apiClient: client)
     }
 
     // MARK: - Initial state
@@ -96,14 +96,14 @@ final class ArtifactsViewModelTests: XCTestCase {
             "success": true,
             "data": [
                 "artifact": ArtifactAPITests.artifactDict(id: "a-001", published: true),
-                "publicUrl": "https://host.example.com/a/abc123def456ghi7"
+                "publicUrl": "https://shop.ngrok.app/a/abc123def456ghi7"
             ],
             "timestamp": "2026-08-10T10:00:00.000Z"
         ])
         await vm.publish(vm.artifacts[0])
 
         XCTAssertTrue(vm.artifacts[0].isPublished, "published artifact should be updated in place")
-        XCTAssertEqual(vm.artifacts[0].shareToken, "abc123def456ghi7")
+        XCTAssertEqual(vm.shareURL(for: vm.artifacts[0])?.absoluteString, "https://shop.ngrok.app/a/abc123def456ghi7")
         XCTAssertFalse(vm.artifacts[1].isPublished, "other artifacts untouched")
         XCTAssertFalse(vm.isWorking)
     }
@@ -126,6 +126,22 @@ final class ArtifactsViewModelTests: XCTestCase {
         await vm.unpublish(vm.artifacts[0])
 
         XCTAssertFalse(vm.artifacts[0].isPublished)
+        XCTAssertNil(vm.shareURL(for: vm.artifacts[0]))
+    }
+
+    /// An older server doesn't say where the page is, but it has it at the address that the app uses.
+    func testKnowsTheLinkOnAnOlderServer() async {
+        var published = ArtifactAPITests.artifactDict(id: "a-001", published: true)
+        published["publicUrl"] = nil
+        MockURLProtocol.mockHandler = MockURLProtocol.mockResponse(json: [
+            "success": true,
+            "data": [published],
+            "timestamp": "2026-08-10T10:00:00.000Z"
+        ])
+        let vm = makeVM()
+        await vm.load()
+
+        XCTAssertEqual(vm.shareURL(for: vm.artifacts[0])?.absoluteString, "http://test.local/a/abc123def456ghi7")
     }
 
     func testPublishErrorSetsMessageAndKeepsState() async {
@@ -236,42 +252,36 @@ final class ArtifactsViewModelTests: XCTestCase {
         XCTAssertNil(vm.selectedArtifact)
     }
 
-    // MARK: - shareURL
+    // MARK: - Saving
 
-    func testShareURLForPublishedArtifact() async {
-        MockURLProtocol.mockHandler = MockURLProtocol.mockResponse(json: [
-            "success": true,
-            "data": [ArtifactAPITests.artifactDict(id: "a-001", published: true)],
-            "timestamp": "2026-08-10T10:00:00.000Z"
-        ])
-        let vm = makeVM(base: "https://host.example.com/api")
-        await vm.load()
-
-        let url = vm.shareURL(for: vm.artifacts[0])
-        XCTAssertEqual(url?.absoluteString, "https://host.example.com/a/abc123def456ghi7")
-    }
-
-    func testShareURLNilForUnpublishedArtifact() async {
-        MockURLProtocol.mockHandler = MockURLProtocol.mockResponse(json: [
-            "success": true,
-            "data": [ArtifactAPITests.artifactDict(id: "a-001", published: false)],
-            "timestamp": "2026-08-10T10:00:00.000Z"
-        ])
+    func testSavesThePageAsAFile() async throws {
+        MockURLProtocol.mockHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/artifacts/a-001/download")
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data("<h1>Pizza</h1>".utf8))
+        }
         let vm = makeVM()
-        await vm.load()
 
-        XCTAssertNil(vm.shareURL(for: vm.artifacts[0]), "unpublished artifact has no share URL")
+        let saved = await vm.file(for: artifact(title: "Pizza dough"))
+        let file = try XCTUnwrap(saved)
+
+        XCTAssertEqual(file.lastPathComponent, "pizza-dough.html")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "<h1>Pizza</h1>")
+        XCTAssertNil(vm.errorMessage)
     }
 
-    func testShareURLNilWhenNoActiveServer() async {
-        MockURLProtocol.mockHandler = MockURLProtocol.mockResponse(json: [
-            "success": true,
-            "data": [ArtifactAPITests.artifactDict(id: "a-001", published: true)],
-            "timestamp": "2026-08-10T10:00:00.000Z"
-        ])
-        let vm = makeVM(base: nil)
-        await vm.load()
+    func testSaysWhyAPageWasNotSaved() async {
+        MockURLProtocol.mockHandler = MockURLProtocol.mockError(statusCode: 404, code: "NOT_FOUND", message: "It was deleted")
+        let vm = makeVM()
 
-        XCTAssertNil(vm.shareURL(for: vm.artifacts[0]), "no active server → no share URL")
+        let file = await vm.file(for: artifact(title: "Pizza dough"))
+
+        XCTAssertNil(file)
+        XCTAssertEqual(vm.errorMessage, "It was deleted")
+        vm.clearError()
+        XCTAssertNil(vm.errorMessage)
+    }
+
+    private func artifact(title: String) -> Artifact {
+        Artifact(id: "a-001", title: title, html: "<p>x</p>", isPublic: false, createdAt: "2026-08-10 10:00:00", updatedAt: "2026-08-10 10:00:00")
     }
 }

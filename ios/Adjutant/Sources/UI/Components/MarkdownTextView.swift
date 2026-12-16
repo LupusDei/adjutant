@@ -26,6 +26,8 @@ struct MarkdownTextView: View {
                     blockView(block)
                 }
             }
+            // Each part gets the height it needs. Sharing out a given one cuts off text.
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -48,30 +50,35 @@ struct MarkdownTextView: View {
             inlineText(inlines, size: headingSize, weight: .bold)
 
         case .codeBlock(_, let code):
-            Text(code)
-                .font(.system(size: fontSize - 1, weight: .regular, design: .monospaced))
-                .foregroundColor(theme.bright)
-                .padding(CRTTheme.Spacing.xs)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
-                        .fill(theme.background.panel)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
-                        .stroke(theme.dim.opacity(0.3), lineWidth: 1)
-                )
+            // Sideways scrolling rather than broken lines, which would spoil what is lined up
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(code)
+                    .font(.system(size: fontSize - 1, weight: .regular, design: .monospaced))
+                    .foregroundColor(theme.bright)
+                    .padding(CRTTheme.Spacing.xs)
+            }
+            .background(
+                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
+                    .fill(theme.background.panel)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: CRTTheme.CornerRadius.md)
+                    .stroke(theme.dim.opacity(0.3), lineWidth: 1)
+            )
 
         case .blockquote(let innerBlocks):
-            HStack(alignment: .top, spacing: CRTTheme.Spacing.xs) {
+            VStack(alignment: .leading, spacing: CRTTheme.Spacing.xxs) {
+                ForEach(Array(innerBlocks.enumerated()), id: \.offset) { _, inner in
+                    // Erased, because a quote can hold everything that a message can
+                    AnyView(blockView(inner))
+                }
+            }
+            .foregroundColor(theme.primary.opacity(0.75))
+            .padding(.leading, CRTTheme.Spacing.sm)
+            .overlay(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 1)
                     .fill(theme.dim.opacity(0.5))
                     .frame(width: 2)
-                VStack(alignment: .leading, spacing: CRTTheme.Spacing.xxs) {
-                    ForEach(Array(innerBlocks.enumerated()), id: \.offset) { _, inner in
-                        blockquoteContent(inner)
-                    }
-                }
             }
 
         case .unorderedList(let items):
@@ -86,11 +93,11 @@ struct MarkdownTextView: View {
                 }
             }
 
-        case .orderedList(let items):
+        case .orderedList(let start, let items):
             VStack(alignment: .leading, spacing: CRTTheme.Spacing.xxxs) {
                 ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
                     HStack(alignment: .top, spacing: CRTTheme.Spacing.xxs) {
-                        Text("\(idx + 1).")
+                        Text("\(start + idx).")
                             .font(CRTTheme.Typography.font(size: fontSize, theme: theme))
                             .foregroundColor(theme.dim)
                             .frame(minWidth: 20, alignment: .trailing)
@@ -122,102 +129,42 @@ struct MarkdownTextView: View {
         }
     }
 
-    /// Renders inner blockquote content without recursion.
-    @ViewBuilder
-    private func blockquoteContent(_ block: MarkdownBlock) -> some View {
-        switch block {
-        case .paragraph(let inlines):
-            inlineText(inlines, size: fontSize)
-                .foregroundColor(theme.dim)
-        case .heading(_, let inlines):
-            inlineText(inlines, size: fontSize, weight: .bold)
-                .foregroundColor(theme.dim)
-        default:
-            // For non-paragraph blocks inside quotes, render as plain text
-            EmptyView()
-        }
-    }
-
     // MARK: - Table View
 
-    /// Renders a GFM table with scrollable horizontal container, themed borders, and alignment.
-    @ViewBuilder
+    /// Scrolls sideways when the columns don't fit next to each other.
     private func tableView(
         headers: [[MarkdownInline]],
         alignments: [TableAlignment],
         rows: [[[MarkdownInline]]]
     ) -> some View {
-        let columnCount = headers.count
         ScrollView(.horizontal, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                // Header row
-                HStack(spacing: 0) {
-                    ForEach(0..<columnCount, id: \.self) { col in
-                        tableCellView(
-                            inlines: col < headers.count ? headers[col] : [.text("")],
-                            alignment: col < alignments.count ? alignments[col] : .left,
-                            isHeader: true
-                        )
-                        if col < columnCount - 1 {
-                            Rectangle()
-                                .fill(theme.dim.opacity(0.3))
-                                .frame(width: 1)
-                        }
-                    }
-                }
-
-                // Header bottom border
-                Rectangle()
-                    .fill(theme.dim.opacity(0.5))
-                    .frame(height: 1)
-
-                // Data rows
-                ForEach(Array(rows.enumerated()), id: \.offset) { rowIdx, row in
-                    HStack(spacing: 0) {
-                        ForEach(0..<columnCount, id: \.self) { col in
-                            tableCellView(
-                                inlines: col < row.count ? row[col] : [.text("")],
-                                alignment: col < alignments.count ? alignments[col] : .left,
-                                isHeader: false
-                            )
-                            if col < columnCount - 1 {
-                                Rectangle()
-                                    .fill(theme.dim.opacity(0.3))
-                                    .frame(width: 1)
-                            }
-                        }
-                    }
-
-                    // Row separator (except after last row)
-                    if rowIdx < rows.count - 1 {
-                        Rectangle()
-                            .fill(theme.dim.opacity(0.2))
-                            .frame(height: 1)
-                    }
+            Grid(alignment: .topLeading, horizontalSpacing: CRTTheme.Spacing.sm, verticalSpacing: CRTTheme.Spacing.xxs) {
+                tableRow(headers, alignments: alignments, weight: .bold)
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    Rectangle()
+                        .fill(theme.dim.opacity(index == 0 ? 0.8 : 0.3))
+                        .frame(height: 1)
+                        .gridCellUnsizedAxes(.horizontal)
+                    tableRow(row, alignments: alignments)
                 }
             }
         }
     }
 
-    /// Renders a single table cell with alignment and optional bold (for headers).
-    @ViewBuilder
-    private func tableCellView(
-        inlines: [MarkdownInline],
-        alignment: TableAlignment,
-        isHeader: Bool
+    private func tableRow(
+        _ cells: [[MarkdownInline]],
+        alignments: [TableAlignment],
+        weight: Font.Weight = .regular
     ) -> some View {
-        let textAlignment: Alignment = {
-            switch alignment {
-            case .left: return .leading
-            case .center: return .center
-            case .right: return .trailing
+        GridRow {
+            ForEach(Array(alignments.enumerated()), id: \.offset) { column, alignment in
+                WrappingAt(width: 220) {
+                    inlineText(column < cells.count ? cells[column] : [], size: fontSize, weight: weight)
+                        .multilineTextAlignment(alignment.text)
+                }
+                .gridColumnAlignment(alignment.horizontal)
             }
-        }()
-
-        inlineText(inlines, size: fontSize, weight: isHeader ? .bold : .regular)
-            .frame(minWidth: 60, alignment: textAlignment)
-            .padding(.horizontal, CRTTheme.Spacing.xxs)
-            .padding(.vertical, CRTTheme.Spacing.xxxs)
+        }
     }
 
     // MARK: - Inline Text
@@ -227,55 +174,88 @@ struct MarkdownTextView: View {
         size: CGFloat,
         weight: Font.Weight = .regular
     ) -> Text {
-        inlines.reduce(Text("")) { result, element in
-            result + inlineElement(element, size: size, baseWeight: weight)
+        Text(inlines.reduce(into: AttributedString()) { $0 += styled($1, size: size, weight: weight) })
+    }
+
+    private func styled(_ element: MarkdownInline, size: CGFloat, weight: Font.Weight) -> AttributedString {
+        func text(_ string: String, _ weight: Font.Weight) -> AttributedString {
+            var text = AttributedString(string)
+            text.font = CRTTheme.Typography.font(size: size, weight: weight, theme: theme)
+            return text
+        }
+
+        switch element {
+        case .text(let string):
+            return text(string, weight)
+
+        case .bold(let string):
+            return text(string, .bold)
+
+        case .italic(let string):
+            var italic = text(string, weight)
+            italic.font = CRTTheme.Typography.font(size: size, weight: weight, theme: theme).italic()
+            return italic
+
+        case .boldItalic(let string):
+            var italic = text(string, .bold)
+            italic.font = CRTTheme.Typography.font(size: size, weight: .bold, theme: theme).italic()
+            return italic
+
+        case .code(let string):
+            var code = AttributedString(string)
+            code.font = .system(size: size, weight: .regular, design: .monospaced)
+            code.foregroundColor = theme.bright
+            return code
+
+        case .link(let string, let address):
+            var link = text(string, weight)
+            // A path in a project leads nowhere on the phone
+            if let url = URL(string: address), ["http", "https", "mailto"].contains(url.scheme) {
+                link.link = url
+                link.underlineStyle = .single
+            }
+            link.foregroundColor = theme.accent
+            return link
+
+        case .strikethrough(let string):
+            var struck = text(string, weight)
+            struck.strikethroughStyle = .single
+            return struck
+        }
+    }
+}
+
+private extension TableAlignment {
+    var horizontal: HorizontalAlignment {
+        switch self {
+        case .left: return .leading
+        case .center: return .center
+        case .right: return .trailing
         }
     }
 
-    private func inlineElement(
-        _ element: MarkdownInline,
-        size: CGFloat,
-        baseWeight: Font.Weight
-    ) -> Text {
-        switch element {
-        case .text(let str):
-            return Text(str)
-                .font(CRTTheme.Typography.font(size: size, weight: baseWeight, theme: theme))
-
-        case .bold(let str):
-            return Text(str)
-                .font(CRTTheme.Typography.font(size: size, weight: .bold, theme: theme))
-
-        case .italic(let str):
-            return Text(str)
-                .font(CRTTheme.Typography.font(size: size, weight: baseWeight, theme: theme))
-                .italic()
-
-        case .boldItalic(let str):
-            return Text(str)
-                .font(CRTTheme.Typography.font(size: size, weight: .bold, theme: theme))
-                .italic()
-
-        case .code(let str):
-            return Text(str)
-                .font(.system(size: size, weight: .regular, design: .monospaced))
-                .foregroundColor(theme.bright)
-
-        case .link(let text, _):
-            // Note: Links are displayed with accent color + underline but are not interactive
-            // within Text concatenation chains. SwiftUI Text does not support tap handlers
-            // on individual segments. For standalone link rendering (e.g. in FileContentView),
-            // consider wrapping in a Button or using Link view outside of Text chains.
-            return Text(text)
-                .font(CRTTheme.Typography.font(size: size, weight: baseWeight, theme: theme))
-                .foregroundColor(theme.accent)
-                .underline()
-
-        case .strikethrough(let str):
-            return Text(str)
-                .font(CRTTheme.Typography.font(size: size, weight: baseWeight, theme: theme))
-                .strikethrough()
+    var text: TextAlignment {
+        switch self {
+        case .left: return .leading
+        case .center: return .center
+        case .right: return .trailing
         }
+    }
+}
+
+/// Wraps text that is wider than this. `frame(maxWidth:)` doesn't do it where any width is possible,
+/// as in a table that scrolls sideways.
+private struct WrappingAt: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let text = subviews.first else { return .zero }
+        let natural = text.sizeThatFits(.unspecified)
+        return natural.width <= width ? natural : text.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 

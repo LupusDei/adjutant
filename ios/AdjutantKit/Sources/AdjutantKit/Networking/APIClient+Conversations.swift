@@ -64,4 +64,37 @@ extension APIClient {
             queryItems: queryItems.isEmpty ? nil : queryItems
         )
     }
+
+    /// The messages between the user and an agent, the oldest first.
+    ///
+    /// - Parameters:
+    ///   - oldest: Only return what came before this message. Nil returns the latest ones.
+    ///   - limit: The most messages to return.
+    public func getDirectMessages(
+        with agentId: String,
+        before oldest: PersistentMessage? = nil,
+        limit: Int = 50
+    ) async throws -> MessagesListResponse {
+        func load() async throws -> MessagesListResponse {
+            try await getConversationMessages(
+                conversationId: Conversation.directId(with: agentId),
+                before: oldest?.createdAt,
+                beforeId: oldest?.id,
+                limit: limit
+            )
+        }
+
+        do {
+            return try await load()
+        } catch APIClientError.serverError(let error) where error.code == ApiErrorCode.notFound.rawValue {
+            // Nobody has used this chat yet. Asking for it by the agent's name creates it.
+            let encodedAgent = agentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? agentId
+            let _: OpenedConversation = try await requestWithEnvelope(.get, path: "/conversations/dm/\(encodedAgent)")
+            return try await load()
+        }
+    }
+}
+
+private struct OpenedConversation: Decodable {
+    let conversation: Conversation
 }

@@ -14,7 +14,7 @@ public struct ContentView: View {
     @State private var showOnboarding: Bool
     /// The single app-root Bridge host (adj-207.1.2). Owns the one persistent
     /// avatar session/surface and is mounted ABOVE the tab bar so the Bridge
-    /// survives navigation. Built with the launch-time (persisted) API base URL.
+    /// survives navigation. It belongs to one server: another address needs another host.
     @State private var bridgeHost = BridgeHost(apiBaseURL: AppState.shared.apiBaseURL)
 
     public init() {
@@ -43,6 +43,10 @@ public struct ContentView: View {
                         .environmentObject(dependencyContainer)
                 }
             }
+        }
+        .onChange(of: appState.apiBaseURL) { _, newServer in
+            bridgeHost.close()
+            bridgeHost = BridgeHost(apiBaseURL: newServer)
         }
         .onChange(of: scenePhase) { _, newPhase in
             // Foundational persistence hook: keep the single session alive across

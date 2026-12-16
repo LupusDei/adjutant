@@ -2,7 +2,9 @@ import Foundation
 
 /// Errors that can occur during API requests
 public enum APIClientError: Error, Equatable {
-    /// Network connectivity error
+    /// There was no connection, so the server can't have got the request.
+    case cannotConnect(String)
+    /// The connection broke. The server may have got the request or not.
     case networkError(String)
     /// Server returned an error response
     case serverError(ApiError)
@@ -21,9 +23,10 @@ public enum APIClientError: Error, Equatable {
     /// Unauthorized - invalid or missing API key (401)
     case unauthorized
 
+    /// Whether it may work when tried again.
     public var isRetryable: Bool {
         switch self {
-        case .networkError, .timeout, .rateLimited:
+        case .cannotConnect, .networkError, .timeout, .rateLimited:
             return true
         case .serverError(let apiError):
             return apiError.code == ApiErrorCode.internalError.rawValue ||
@@ -35,12 +38,28 @@ public enum APIClientError: Error, Equatable {
         }
     }
 
+    /// Whether the server didn't answer.
+    public var isConnectionProblem: Bool {
+        switch self {
+        case .cannotConnect, .networkError, .timeout: return true
+        default: return false
+        }
+    }
+
+    /// Whether the server has certainly done nothing yet.
+    var isCertainlyUndelivered: Bool {
+        switch self {
+        case .cannotConnect, .rateLimited: return true
+        default: return false
+        }
+    }
+
     public var localizedDescription: String {
         switch self {
-        case .networkError(let message):
+        case .cannotConnect(let message), .networkError(let message):
             return "Network error: \(message)"
         case .serverError(let error):
-            return "Server error: \(error.message)"
+            return error.message
         case .decodingError(let message):
             return "Decoding error: \(message)"
         case .timeout:

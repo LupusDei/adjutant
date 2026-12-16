@@ -2,17 +2,12 @@ import SwiftUI
 import AdjutantKit
 
 /// Channel list surface (adj-164.6.3): the rooms the operator can open, each
-/// with an unread badge and member count, plus a create action. Pip-Boy themed.
+/// with its member count, plus a create action. Pip-Boy themed.
 struct ChannelListView: View {
     @Environment(\.crtTheme) private var theme
     @ObservedObject var viewModel: ChannelViewModel
 
-    /// Drives the in-header DM ↔ Channels toggle (adj-gw7ol). Optional so the
-    /// view still renders standalone (e.g. previews/tests) without the shell.
-    var modeController: ChatModeController?
-
-    /// Invoked when a channel row is tapped; the container opens its room view.
-    var onSelect: (Channel) -> Void = { _ in }
+    let modeController: ChatModeController
 
     @State private var showCreateSheet = false
 
@@ -39,9 +34,7 @@ struct ChannelListView: View {
                 CRTText("MULTI-PARTY ROOMS", style: .caption, glowIntensity: .subtle, color: theme.dim)
             }
             Spacer()
-            if let modeController {
-                ChatModeToggle(controller: modeController)
-            }
+            ChatModeToggle(controller: modeController)
             Button {
                 showCreateSheet = true
             } label: {
@@ -68,7 +61,14 @@ struct ChannelListView: View {
     private var list: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                if viewModel.channels.isEmpty && !viewModel.isLoading {
+                if let error = viewModel.errorMessage {
+                    ErrorBanner(
+                        message: error,
+                        onRetry: { Task { await viewModel.loadChannels() } },
+                        onDismiss: { viewModel.clearError() }
+                    )
+                    .padding()
+                } else if viewModel.channels.isEmpty && !viewModel.isLoading {
                     emptyState
                 }
                 ForEach(viewModel.channels) { channel in
@@ -82,14 +82,13 @@ struct ChannelListView: View {
                 }
             }
         }
-        .refreshable { await viewModel.loadChannels() }
+        .pullToRefresh { await viewModel.loadChannels() }
     }
 
     @ViewBuilder
     private func channelRow(_ channel: Channel) -> some View {
         Button {
             viewModel.selectChannel(channel.id)
-            onSelect(channel)
         } label: {
             HStack(spacing: CRTTheme.Spacing.sm) {
                 Image(systemName: "number")
@@ -107,18 +106,6 @@ struct ChannelListView: View {
                     )
                 }
                 Spacer()
-
-                let unread = viewModel.unreadCount(for: channel.id)
-                if unread > 0 {
-                    Text("\(unread)")
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundColor(theme.background.screen)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(theme.primary)
-                        .clipShape(Capsule())
-                        .accessibilityLabel("\(unread) unread")
-                }
             }
             .padding(.horizontal, CRTTheme.Spacing.md)
             .padding(.vertical, CRTTheme.Spacing.sm)

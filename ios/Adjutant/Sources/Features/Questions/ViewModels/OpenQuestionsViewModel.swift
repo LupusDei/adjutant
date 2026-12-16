@@ -2,24 +2,15 @@ import Foundation
 import Combine
 import AdjutantKit
 
-/// ViewModel for the Open Questions triage screen (adj-181.5 / US4).
-///
-/// Loads all open questions via `GET /api/questions`, keeps the list sorted
-/// (blocking→high→normal→low, then oldest-first within a tier), supports
-/// live WebSocket updates (`question:new`, `question:answered`,
-/// `question:dismissed`), composable category/agent/urgency filters,
-/// and answer/dismiss operations.
-///
-/// **Architecture**: pure `@MainActor` ViewModel; the view observes published
-/// state and calls mutating methods. No direct DB access — all I/O through
-/// `APIClient`. WS integration via `handleQuestionNew/Answered/Dismissed`
-/// called by the hosting view's `WebSocketClient` observer.
+/// What the agents need from the user: questions to answer, and things only the user can do.
 @MainActor
 final class OpenQuestionsViewModel: BaseViewModel {
     // MARK: - Published State
 
     /// All currently-open questions, sorted blocking→high→normal→low, oldest-first.
     @Published private(set) var questions: [AgentQuestion] = []
+    /// Whether the server has said which questions there are.
+    @Published private(set) var hasLoaded = false
 
     // MARK: - Filter State
 
@@ -35,20 +26,34 @@ final class OpenQuestionsViewModel: BaseViewModel {
     // MARK: - Dependencies
 
     private let apiClient: APIClient
+    private let live: LiveConnection
 
     // MARK: - Init
 
-    init(apiClient: APIClient? = nil) {
+    init(apiClient: APIClient? = nil, live: LiveConnection? = nil) {
         self.apiClient = apiClient ?? AppState.shared.apiClient
+        self.live = live ?? LiveConnection()
         super.init()
+
+        self.live.questionChange
+            .merge(with: self.live.$state.filter { $0 == .connected }.map { _ in })
+            .sink { [weak self] in self?.reload() }
+            .store(in: &cancellables)
     }
 
     // MARK: - Lifecycle
 
     override func onAppear() {
-        Task<Void, Never> {
-            await loadQuestions()
-        }
+        live.connect(to: apiClient.configuration)
+        reload()
+    }
+
+    override func onDisappear() {
+        live.disconnect()
+    }
+
+    private func reload() {
+        Task { await loadQuestions() }
     }
 
     // MARK: - Data Loading
@@ -59,9 +64,9 @@ final class OpenQuestionsViewModel: BaseViewModel {
     /// backend's own sorting guarantee is primary; we re-sort locally for
     /// robustness (mirrors web hook behaviour).
     func loadQuestions() async {
-        await performAsyncAction(showLoading: questions.isEmpty) {
-            let raw = try await self.apiClient.listQuestions()
-            self.questions = Self.sorted(raw)
+        await performAsyncAction(showLoading: !hasLoaded) {
+            self.questions = Self.sorted(try await self.apiClient.listQuestions())
+            self.hasLoaded = true
         }
     }
 
@@ -116,31 +121,6 @@ final class OpenQuestionsViewModel: BaseViewModel {
             try await self.apiClient.dismissQuestion(questionId: questionId)
             self.removeQuestion(id: questionId)
         }
-    }
-
-    // MARK: - Live WS Event Handlers
-
-    /// Called when the WebSocket receives a `question:new` event.
-    ///
-    /// Adds the question to the sorted list, skipping duplicates (can happen
-    /// if the client reconnects and the server replays events).
-    func handleQuestionNew(_ question: AgentQuestion) {
-        guard !questions.contains(where: { $0.id == question.id }) else { return }
-        questions.append(question)
-        questions = Self.sorted(questions)
-    }
-
-    /// Called when the WebSocket receives a `question:answered` event.
-    ///
-    /// Removes the question from the open list regardless of who answered it —
-    /// it is no longer actionable for the General.
-    func handleQuestionAnswered(id: String) {
-        removeQuestion(id: id)
-    }
-
-    /// Called when the WebSocket receives a `question:dismissed` event.
-    func handleQuestionDismissed(id: String) {
-        removeQuestion(id: id)
     }
 
     // MARK: - Private Helpers

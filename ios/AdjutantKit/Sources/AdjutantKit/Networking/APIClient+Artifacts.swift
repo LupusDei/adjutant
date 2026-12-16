@@ -58,22 +58,13 @@ extension APIClient {
         let _: DeleteArtifactResponse = try await requestWithEnvelope(.delete, path: "/artifacts/\(encodedId)")
     }
 
-    /// Publishes an artifact to its public `/a/:token` page and returns the updated
-    /// artifact plus the full, no-API-key public URL (derived server-side from the
-    /// request host so it is correct behind a tunnel / reverse proxy).
+    /// Publishes an artifact and returns it with its link for other people, ``Artifact/publicUrl``.
     ///
-    /// Maps to `POST /api/artifacts/:id/publish` → `{ artifact, publicUrl }`.
-    ///
-    /// - Parameter id: The artifact UUID.
-    /// - Returns: A ``PublishArtifactResult`` carrying the updated ``Artifact`` and the public URL.
-    /// - Throws: ``APIClientError`` if the request fails or the artifact is not found.
-    public func publishArtifact(id: String) async throws -> PublishArtifactResult {
+    /// Maps to `POST /api/artifacts/:id/publish`.
+    public func publishArtifact(id: String) async throws -> Artifact {
         let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let envelope: PublishArtifactResponse = try await requestWithEnvelope(
-            .post,
-            path: "/artifacts/\(encodedId)/publish"
-        )
-        return PublishArtifactResult(artifact: envelope.artifact, publicUrl: envelope.publicUrl)
+        let envelope: ArtifactResponse = try await requestWithEnvelope(.post, path: "/artifacts/\(encodedId)/publish")
+        return envelope.artifact
     }
 
     /// Revokes public access to an artifact. The share token is retained (so a later
@@ -86,7 +77,7 @@ extension APIClient {
     /// - Throws: ``APIClientError`` if the request fails or the artifact is not found.
     public func unpublishArtifact(id: String) async throws -> Artifact {
         let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let envelope: UnpublishArtifactResponse = try await requestWithEnvelope(
+        let envelope: ArtifactResponse = try await requestWithEnvelope(
             .post,
             path: "/artifacts/\(encodedId)/unpublish"
         )

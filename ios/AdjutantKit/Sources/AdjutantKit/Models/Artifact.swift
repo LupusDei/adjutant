@@ -24,6 +24,10 @@ public struct Artifact: Codable, Identifiable, Equatable, Sendable {
     /// Unguessable base62 handle for the public route; nil until the first publish.
     /// Retained across unpublish so a re-publish revives the same link.
     public let shareToken: String?
+    /// The link for other people, as long as the artifact is published. Only the server knows it,
+    /// because the address that the app uses works for your own devices alone.
+    /// An older server doesn't send it: see ``APIClient/shareURL(of:)-(Artifact)``.
+    public let publicUrl: String?
     /// ISO 8601 timestamp of first publish (nil while private / never published).
     public let publishedAt: String?
     /// Agent id or user who authored the artifact; nil if unknown.
@@ -41,6 +45,7 @@ public struct Artifact: Codable, Identifiable, Equatable, Sendable {
         html: String,
         isPublic: Bool? = nil,
         shareToken: String? = nil,
+        publicUrl: String? = nil,
         publishedAt: String? = nil,
         createdBy: String? = nil,
         createdAt: String,
@@ -53,6 +58,7 @@ public struct Artifact: Codable, Identifiable, Equatable, Sendable {
         self.html = html
         self.isPublic = isPublic
         self.shareToken = shareToken
+        self.publicUrl = publicUrl
         self.publishedAt = publishedAt
         self.createdBy = createdBy
         self.createdAt = createdAt
@@ -63,30 +69,10 @@ public struct Artifact: Codable, Identifiable, Equatable, Sendable {
     /// Normalizes the decode-safe optional `isPublic` (nil → false).
     public var isPublished: Bool { isPublic ?? false }
 
-    // Shared date formatters (avoid per-call allocation — adj-6yp4.1)
-    private static let isoFormatterFractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    private static let isoFormatterBasic = ISO8601DateFormatter()
-    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .abbreviated
-        return f
-    }()
+    public var createdDate: Date? { ServerTime.date(from: createdAt) }
 
-    /// Parse the createdAt timestamp into a Date.
-    public var createdDate: Date? {
-        Self.isoFormatterFractional.date(from: createdAt)
-            ?? Self.isoFormatterBasic.date(from: createdAt)
-    }
-
-    /// Display-friendly relative date string.
-    public var relativeDate: String {
-        guard let date = createdDate else { return createdAt }
-        return Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
-    }
+    /// How long ago it was created
+    public var relativeDate: String { ServerTime.age(of: createdAt) }
 }
 
 // MARK: - Request / response envelopes
@@ -106,26 +92,7 @@ public struct CreateArtifactRequest: Encodable, Sendable {
     }
 }
 
-/// Decoded `data` envelope for `POST /api/artifacts/:id/publish` → `{ artifact, publicUrl }`.
-struct PublishArtifactResponse: Decodable {
+/// What the server answers to publishing and unpublishing.
+struct ArtifactResponse: Decodable {
     let artifact: Artifact
-    let publicUrl: String
-}
-
-/// Decoded `data` envelope for `POST /api/artifacts/:id/unpublish` → `{ artifact }`.
-struct UnpublishArtifactResponse: Decodable {
-    let artifact: Artifact
-}
-
-/// Public result of publishing an artifact: the updated artifact plus its public URL.
-public struct PublishArtifactResult: Equatable, Sendable {
-    /// The updated artifact (now `isPublic == true`).
-    public let artifact: Artifact
-    /// The full, no-API-key public URL (`<origin>/a/<shareToken>`).
-    public let publicUrl: String
-
-    public init(artifact: Artifact, publicUrl: String) {
-        self.artifact = artifact
-        self.publicUrl = publicUrl
-    }
 }

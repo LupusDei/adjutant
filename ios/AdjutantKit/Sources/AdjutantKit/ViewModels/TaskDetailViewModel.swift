@@ -50,7 +50,7 @@ public final class TaskDetailViewModel: ObservableObject {
         } catch {
             guard thisLoad == latestLoad, !Task.isCancelled else { return }
             if Self.isNotFound(error) { detail = nil }
-            loadError = TaskFormat.reason(for: error)
+            loadError = error.localizedDescription
         }
     }
 
@@ -90,7 +90,7 @@ public final class TaskDetailViewModel: ObservableObject {
         do {
             try await apiClient.updateTask(id: id, changes)
         } catch {
-            changeError = "\(id) was not changed. \(TaskFormat.reason(for: error))"
+            changeError = "\(id) was not changed. \(error.localizedDescription)"
             detail = original
         }
         await load()
@@ -118,7 +118,7 @@ public final class TaskDetailViewModel: ObservableObject {
             try await apiClient.deleteTask(id: taskId)
             return true
         } catch {
-            changeError = "\(taskId) was not deleted. \(TaskFormat.reason(for: error))"
+            changeError = "\(taskId) was not deleted. \(error.localizedDescription)"
             return false
         }
     }

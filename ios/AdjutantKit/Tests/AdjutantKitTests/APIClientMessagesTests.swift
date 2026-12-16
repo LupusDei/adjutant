@@ -131,7 +131,7 @@ final class APIClientMessagesTests: XCTestCase {
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertTrue(request.url!.path.hasSuffix("/messages"))
 
-            if let body = request.httpBody {
+            if let body = MockURLProtocol.getBodyData(from: request) {
                 capturedBody = try JSONSerialization.jsonObject(with: body) as? [String: Any]
             }
 
@@ -160,7 +160,7 @@ final class APIClientMessagesTests: XCTestCase {
         var capturedBody: [String: Any]?
 
         MockURLProtocol.mockHandler = { request in
-            if let body = request.httpBody {
+            if let body = MockURLProtocol.getBodyData(from: request) {
                 capturedBody = try JSONSerialization.jsonObject(with: body) as? [String: Any]
             }
             let envelope: [String: Any] = [

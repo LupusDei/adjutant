@@ -33,7 +33,7 @@ public final class AssignTaskViewModel: ObservableObject {
             projects = await loadedProjects ?? []
             error = nil
         } catch {
-            self.error = "Tasks could not be loaded. \(TaskFormat.reason(for: error))"
+            self.error = "Tasks could not be loaded. \(error.localizedDescription)"
         }
         isLoading = false
     }
@@ -44,7 +44,7 @@ public final class AssignTaskViewModel: ObservableObject {
             try await apiClient.updateTask(id: id, TaskChanges(assignment: .to(agent)))
             return true
         } catch {
-            self.error = "\(id) was not assigned. \(TaskFormat.reason(for: error))"
+            self.error = "\(id) was not assigned. \(error.localizedDescription)"
             return false
         }
     }

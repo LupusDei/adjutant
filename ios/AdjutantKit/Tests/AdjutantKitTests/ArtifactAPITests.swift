@@ -5,7 +5,7 @@ import XCTest
 ///
 /// Response shapes are taken from the FROZEN Phase-1 backend contract
 /// (`backend/src/routes/artifacts.ts` + `backend/src/services/artifact-store.ts`
-/// `rowToArtifact`), NOT assumed TS-type shapes (Constitution Rule 1 / adj-067):
+/// `rowToArtifact`), NOT assumed TS-type shapes:
 ///
 ///   - `GET  /api/artifacts`               → `data` = [Artifact] (camelCase, newest-first)
 ///   - `GET  /api/artifacts/:id`           → `data` = Artifact
@@ -193,16 +193,16 @@ final class ArtifactAPITests: XCTestCase {
                 "success": true,
                 "data": [
                     "artifact": Self.artifactDict(id: "a-001", published: true),
-                    "publicUrl": "http://test.local/a/abc123def456ghi7"
+                    "publicUrl": "https://shop.ngrok.app/a/abc123def456ghi7"
                 ],
                 "timestamp": "2026-08-10T10:00:00.000Z"
             ])(request)
         }
 
-        let result = try await client.publishArtifact(id: "a-001")
-        XCTAssertEqual(result.artifact.id, "a-001")
-        XCTAssertEqual(result.artifact.isPublic, true)
-        XCTAssertEqual(result.publicUrl, "http://test.local/a/abc123def456ghi7")
+        let artifact = try await client.publishArtifact(id: "a-001")
+        XCTAssertEqual(artifact.id, "a-001")
+        XCTAssertEqual(artifact.isPublic, true)
+        XCTAssertEqual(artifact.publicUrl, "https://shop.ngrok.app/a/abc123def456ghi7")
         XCTAssertTrue(capturedURL!.path.hasSuffix("/artifacts/a-001/publish"))
         XCTAssertEqual(capturedMethod, "POST")
     }
@@ -264,32 +264,6 @@ final class ArtifactAPITests: XCTestCase {
         XCTAssertTrue(capturedURL!.path.hasSuffix("/artifacts/a-001/download"))
     }
 
-    // MARK: - publicArtifactURL helper
-
-    func testPublicArtifactURLStripsApiSuffix() {
-        let url = publicArtifactURL(base: "https://host.example.com/api", token: "tok123")
-        XCTAssertEqual(url?.absoluteString, "https://host.example.com/a/tok123")
-    }
-
-    func testPublicArtifactURLWithoutApiSuffix() {
-        let url = publicArtifactURL(base: "https://host.example.com", token: "tok123")
-        XCTAssertEqual(url?.absoluteString, "https://host.example.com/a/tok123")
-    }
-
-    func testPublicArtifactURLWithPort() {
-        let url = publicArtifactURL(base: "http://localhost:4201/api", token: "abc")
-        XCTAssertEqual(url?.absoluteString, "http://localhost:4201/a/abc")
-    }
-
-    func testPublicArtifactURLEmptyTokenReturnsNil() {
-        XCTAssertNil(publicArtifactURL(base: "https://host.example.com/api", token: ""))
-    }
-
-    func testPublicArtifactURLDoesNotStripApiInsideHost() {
-        let url = publicArtifactURL(base: "https://api.example.com/api", token: "tok")
-        XCTAssertEqual(url?.absoluteString, "https://api.example.com/a/tok")
-    }
-
     // MARK: - Fixtures (camelCase, matching backend rowToArtifact)
 
     static func artifactDict(id: String, published: Bool) -> [String: Any] {
@@ -303,6 +277,7 @@ final class ArtifactAPITests: XCTestCase {
         ]
         if published {
             dict["shareToken"] = "abc123def456ghi7"
+            dict["publicUrl"] = "https://shop.ngrok.app/a/abc123def456ghi7"
             dict["publishedAt"] = "2026-08-10 10:05:00"
         }
         return dict

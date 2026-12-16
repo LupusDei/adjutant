@@ -27,7 +27,7 @@ enum MarkdownBlock: Equatable {
     case codeBlock(language: String?, code: String)
     case blockquote([MarkdownBlock])
     case unorderedList([[MarkdownInline]])
-    case orderedList([[MarkdownInline]])
+    case orderedList(start: Int, items: [[MarkdownInline]])
     case horizontalRule
     case table(headers: [[MarkdownInline]], alignments: [TableAlignment], rows: [[[MarkdownInline]]])
     case taskList(items: [(checked: Bool, text: [MarkdownInline])])
@@ -47,8 +47,8 @@ extension MarkdownBlock {
             return a == b
         case (.unorderedList(let a), .unorderedList(let b)):
             return a == b
-        case (.orderedList(let a), .orderedList(let b)):
-            return a == b
+        case (.orderedList(let startA, let a), .orderedList(let startB, let b)):
+            return startA == startB && a == b
         case (.horizontalRule, .horizontalRule):
             return true
         case (.table(let ha, let aa, let ra), .table(let hb, let ab, let rb)):
@@ -205,7 +205,8 @@ enum MarkdownParser {
                     }
                     index += 1
                 }
-                blocks.append(.orderedList(items))
+                // Something between two items ends the list, and the next one goes on counting.
+                blocks.append(.orderedList(start: Int(trimmed.prefix(while: \.isNumber)) ?? 1, items: items))
                 continue
             }
 
@@ -239,7 +240,83 @@ enum MarkdownParser {
         return blocks
     }
 
+    // MARK: - Without formatting
+
+    /// The beginning of a text without its formatting, for a list. Headings are only in it when
+    /// there is nothing else.
+    static func preview(of input: String) -> String {
+        // More than any list shows, so that a long text doesn't slow it down
+        let blocks = parse(String(input.prefix(600)))
+        let sentences = blocks.filter {
+            switch $0 {
+            case .heading, .codeBlock, .table: false
+            default: true
+            }
+        }
+        let headings = blocks.filter { if case .heading = $0 { true } else { false } }
+        return (sentences.isEmpty ? headings : sentences).flatMap(plainLines).joined(separator: "\n")
+    }
+
+    /// A text without its formatting, from shortly before the first of these words on. In a list
+    /// of what was found, the beginning of a long text wouldn't show why it is there.
+    static func excerpt(of input: String, around words: [String]) -> String {
+        let text = parse(input).flatMap(plainLines).joined(separator: "\n")
+        let found = words.compactMap {
+            text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive])?.lowerBound
+        }.min()
+        guard let found, text.distance(from: text.startIndex, to: found) > 60 else { return text }
+        let before = text[text.index(found, offsetBy: -30)..<found]
+        let start = before.firstIndex(where: \.isWhitespace).map(text.index(after:)) ?? found
+        return "…" + text[start...]
+    }
+
+    private static func plainLines(of block: MarkdownBlock) -> [String] {
+        switch block {
+        case .paragraph(let text), .heading(_, let text): return [plainText(text)]
+        case .blockquote(let blocks): return blocks.flatMap(plainLines)
+        case .unorderedList(let items), .orderedList(_, let items): return items.map(plainText)
+        case .taskList(let items): return items.map { plainText($0.text) }
+        case .codeBlock(_, let code): return [code]
+        case .table(let headers, _, let rows):
+            return ([headers] + rows).map { $0.map(plainText).joined(separator: "  ") }
+        case .horizontalRule: return []
+        }
+    }
+
+    private static func plainText(_ elements: [MarkdownInline]) -> String {
+        elements.map { element in
+            switch element {
+            case .text(let text), .bold(let text), .italic(let text), .boldItalic(let text),
+                 .code(let text), .strikethrough(let text), .link(let text, _):
+                return text
+            }
+        }.joined()
+    }
+
     // MARK: - Inline Parsing
+
+    // Formatting can have other formatting in it, as in **`package.json` changed**. Code and links
+    // keep their own look there.
+
+    private static func bold(_ element: MarkdownInline) -> MarkdownInline {
+        switch element {
+        case .text(let text): .bold(text)
+        case .italic(let text): .boldItalic(text)
+        default: element
+        }
+    }
+
+    private static func italic(_ element: MarkdownInline) -> MarkdownInline {
+        switch element {
+        case .text(let text): .italic(text)
+        case .bold(let text): .boldItalic(text)
+        default: element
+        }
+    }
+
+    private static func struckThrough(_ element: MarkdownInline) -> MarkdownInline {
+        if case .text(let text) = element { .strikethrough(text) } else { element }
+    }
 
     /// Parse inline markdown elements from a string.
     static func parseInline(_ input: String) -> [MarkdownInline] {
@@ -256,17 +333,26 @@ enum MarkdownParser {
         }
 
         while i < chars.count {
-            // Inline code (backtick)
+            // Inline code: `code` or ``code with a ` in it``
             if chars[i] == "`" {
-                flush()
-                i += 1
-                var code = ""
-                while i < chars.count && chars[i] != "`" {
-                    code.append(chars[i])
-                    i += 1
+                let fence = chars[i...].prefix(while: { $0 == "`" }).count
+                if let end = endOfCode(chars, from: i + fence, fence: fence) {
+                    flush()
+                    elements.append(.code(String(chars[(i + fence)..<end])))
+                    i = end + fence
+                } else {
+                    current.append(String(repeating: "`", count: fence))
+                    i += fence
                 }
-                if i < chars.count { i += 1 } // skip closing `
-                elements.append(.code(code))
+                continue
+            }
+
+            // An address in the text
+            if chars[i] == "h", !isWordCharacter(chars, at: i - 1), let end = endOfAddress(chars, from: i) {
+                let address = String(chars[i..<end])
+                flush()
+                elements.append(.link(text: address, url: address))
+                i = end
                 continue
             }
 
@@ -284,7 +370,7 @@ enum MarkdownParser {
             if i + 1 < chars.count && chars[i] == "~" && chars[i + 1] == "~" {
                 if let result = tryParseDelimited(chars, from: i, delimiter: "~", count: 2) {
                     flush()
-                    elements.append(.strikethrough(result.content))
+                    elements += parseInline(result.content).map(struckThrough)
                     i = result.end
                     continue
                 }
@@ -294,7 +380,7 @@ enum MarkdownParser {
             if i + 2 < chars.count && chars[i] == "*" && chars[i + 1] == "*" && chars[i + 2] == "*" {
                 if let result = tryParseDelimited(chars, from: i, delimiter: "*", count: 3) {
                     flush()
-                    elements.append(.boldItalic(result.content))
+                    elements += parseInline(result.content).map { bold(italic($0)) }
                     i = result.end
                     continue
                 }
@@ -302,7 +388,7 @@ enum MarkdownParser {
             if i + 2 < chars.count && chars[i] == "_" && chars[i + 1] == "_" && chars[i + 2] == "_" {
                 if let result = tryParseDelimited(chars, from: i, delimiter: "_", count: 3) {
                     flush()
-                    elements.append(.boldItalic(result.content))
+                    elements += parseInline(result.content).map { bold(italic($0)) }
                     i = result.end
                     continue
                 }
@@ -312,7 +398,7 @@ enum MarkdownParser {
             if i + 1 < chars.count && chars[i] == "*" && chars[i + 1] == "*" {
                 if let result = tryParseDelimited(chars, from: i, delimiter: "*", count: 2) {
                     flush()
-                    elements.append(.bold(result.content))
+                    elements += parseInline(result.content).map(bold)
                     i = result.end
                     continue
                 }
@@ -320,7 +406,7 @@ enum MarkdownParser {
             if i + 1 < chars.count && chars[i] == "_" && chars[i + 1] == "_" {
                 if let result = tryParseDelimited(chars, from: i, delimiter: "_", count: 2) {
                     flush()
-                    elements.append(.bold(result.content))
+                    elements += parseInline(result.content).map(bold)
                     i = result.end
                     continue
                 }
@@ -330,7 +416,7 @@ enum MarkdownParser {
             if chars[i] == "*" {
                 if let result = tryParseDelimited(chars, from: i, delimiter: "*", count: 1) {
                     flush()
-                    elements.append(.italic(result.content))
+                    elements += parseInline(result.content).map(italic)
                     i = result.end
                     continue
                 }
@@ -338,7 +424,7 @@ enum MarkdownParser {
             if chars[i] == "_" {
                 if let result = tryParseDelimited(chars, from: i, delimiter: "_", count: 1) {
                     flush()
-                    elements.append(.italic(result.content))
+                    elements += parseInline(result.content).map(italic)
                     i = result.end
                     continue
                 }
@@ -353,6 +439,40 @@ enum MarkdownParser {
     }
 
     // MARK: - Inline Helpers
+
+    private static func isWordCharacter(_ chars: [Character], at index: Int) -> Bool {
+        chars.indices.contains(index) && (chars[index].isLetter || chars[index].isNumber)
+    }
+
+    /// Whether a word goes on here. The name of a file counts as one, so `__init__.py` keeps its underscores.
+    private static func wordContinues(_ chars: [Character], at index: Int) -> Bool {
+        guard chars.indices.contains(index) else { return false }
+        return isWordCharacter(chars, at: index) || chars[index] == "_"
+            || "./".contains(chars[index]) && isWordCharacter(chars, at: index + 1)
+    }
+
+    /// Where the closing backticks are. There must be as many as at the start.
+    private static func endOfCode(_ chars: [Character], from start: Int, fence: Int) -> Int? {
+        var i = start
+        while i < chars.count {
+            let run = chars[i...].prefix(while: { $0 == "`" }).count
+            if run == fence { return i }
+            i += max(run, 1)
+        }
+        return nil
+    }
+
+    private static func endOfAddress(_ chars: [Character], from start: Int) -> Int? {
+        guard let scheme = ["https://", "http://"].first(where: { chars[start...].starts(with: $0) }) else { return nil }
+        var end = chars[start...].firstIndex { $0.isWhitespace || "<>\"`|*".contains($0) } ?? chars.count
+        // The end of the sentence, or a bracket around the address, isn't part of it.
+        while end > start, ".,;:!?'_)]".contains(chars[end - 1]) {
+            if chars[end - 1] == ")", chars[start..<end].filter({ $0 == "(" }).count
+                >= chars[start..<end].filter({ $0 == ")" }).count { break }
+            end -= 1
+        }
+        return end > start + scheme.count ? end : nil
+    }
 
     private static func tryParseLink(
         _ chars: [Character], from start: Int
@@ -389,6 +509,9 @@ enum MarkdownParser {
         // Opening delimiter must not be followed by whitespace
         guard !chars[afterOpen].isWhitespace else { return nil }
 
+        // An underscore inside a word belongs to the word
+        guard delimiter != "_" || !isWordCharacter(chars, at: start - 1) && chars[afterOpen] != "_" else { return nil }
+
         var i = afterOpen
         var content = ""
 
@@ -401,6 +524,8 @@ enum MarkdownParser {
                     break
                 }
             }
+
+            if match && delimiter == "_" && wordContinues(chars, at: i + count) { match = false }
 
             if match && !content.isEmpty {
                 // Closing delimiter must not be preceded by whitespace
