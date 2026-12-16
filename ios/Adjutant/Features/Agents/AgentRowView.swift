@@ -165,7 +165,7 @@ struct AgentRowView: View {
 
     private var accessibilityDescription: String {
         var description = "\(member.name), \(member.type.rawValue)"
-        description += ", status: \(member.status.rawValue)"
+        description += ", status: \(member.status.label.lowercased())"
         if let currentTaskId {
             description += ", working on \(currentTaskId)"
         }

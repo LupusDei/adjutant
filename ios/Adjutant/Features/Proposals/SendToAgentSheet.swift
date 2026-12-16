@@ -174,7 +174,7 @@ struct SendToAgentSheet: View {
                 )
 
                 CRTText(
-                    agent.status.rawValue.uppercased(),
+                    agent.status.label,
                     style: .caption,
                     glowIntensity: .none,
                     color: statusColor

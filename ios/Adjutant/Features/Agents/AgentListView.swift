@@ -121,7 +121,7 @@ struct AgentListView: View {
 
             workloadStatWithDot(
                 value: "\(viewModel.statusCounts[.blocked] ?? 0)",
-                label: "BLOCKED",
+                label: "WAITING",
                 dotColor: CRTTheme.State.warning
             )
 
@@ -288,7 +288,7 @@ struct AgentListView: View {
         [
             (.working, "WORKING", CRTTheme.State.success),
             (.idle, "IDLE", CRTTheme.State.info),
-            (.blocked, "BLOCKED", CRTTheme.State.warning),
+            (.blocked, "WAITING", CRTTheme.State.warning),
             (.offline, "OFFLINE", CRTTheme.State.offline),
         ]
     }

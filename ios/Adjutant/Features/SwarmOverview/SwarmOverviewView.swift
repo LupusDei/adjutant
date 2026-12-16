@@ -279,7 +279,7 @@ struct SwarmOverviewView: View {
 
             // Status text
             CRTText(
-                agent.status.uppercased(),
+                CrewMemberStatus(rawValue: agent.status)?.label ?? agent.status.uppercased(),
                 style: .caption,
                 color: statusColor(for: agent.status)
             )

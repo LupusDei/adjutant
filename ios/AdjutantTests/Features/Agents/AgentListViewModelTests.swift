@@ -80,4 +80,10 @@ final class AgentListViewModelTests: XCTestCase {
         XCTAssertEqual(names, ["nova"])
         XCTAssertEqual(sut.statusCounts, [.working: 2, .blocked: 1])
     }
+
+    /// The server calls an agent whose Claude session waits for the user `blocked`.
+    func testAnAgentThatWaitsSaysForWhom() {
+        XCTAssertEqual(CrewMemberStatus.blocked.label, "WAITING FOR YOU")
+        XCTAssertEqual(CrewMemberStatus.working.label, "WORKING")
+    }
 }
