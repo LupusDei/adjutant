@@ -110,19 +110,9 @@ export const BRIDGE_RPC_TOOLS: RunwayRpcToolDef[] = [
   },
   {
     type: "backend_rpc",
-    name: "get_auto_develop_status",
-    description:
-      "Get the auto-develop loop status for a project (phase, active proposal, progress). Use when asked whether auto-develop is running or what phase it's in. Pass a project NAME in `project` to target a specific one; omit for the default.",
-    parameters: [
-      { name: "project", type: "string", description: "Optional project NAME. Omit for the default project. No id required." },
-    ],
-    timeoutSeconds: 8,
-  },
-  {
-    type: "backend_rpc",
     name: "list_projects",
     description:
-      "List ALL projects in the fleet by name. Call this when the Commander asks about a project you don't recognize, or wants to know which projects exist — then pass a returned NAME to list_tasks / get_project_state / get_auto_develop_status to drill in. No ids needed.",
+      "List ALL projects in the fleet by name. Call this when the Commander asks about a project you don't recognize, or wants to know which projects exist — then pass a returned NAME to list_tasks / get_project_state to drill in. No ids needed.",
     parameters: [],
     timeoutSeconds: 8,
   },
@@ -188,17 +178,6 @@ export const BRIDGE_RPC_TOOLS: RunwayRpcToolDef[] = [
   },
   {
     type: "backend_rpc",
-    name: "nudge_agent",
-    description:
-      "Poke / redirect an agent that's already running by NAME — a quick prompt straight into their session (e.g. refocus them, ask for a status update). No IDs needed. Use to redirect an active agent rather than start a conversation.",
-    parameters: [
-      { name: "agentId", type: "string", description: "The agent's name to nudge (e.g. \"kerrigan\")." },
-      { name: "message", type: "string", description: "The nudge / redirect prompt." },
-    ],
-    timeoutSeconds: 8,
-  },
-  {
-    type: "backend_rpc",
     name: "answer_question",
     description:
       "Resolve an open triage question the fleet is waiting on (use the questionId from list_questions). Provide answerBody (free text) and/or chosenOption (one of the question's suggested options). No other IDs needed.",
@@ -222,27 +201,6 @@ export const BRIDGE_RPC_TOOLS: RunwayRpcToolDef[] = [
       { name: "title", type: "string", description: "Short title of the task." },
       { name: "description", type: "string", description: "Optional details." },
       { name: "priority", type: "string", description: 'Optional: "high", "normal" (default), or "low".' },
-    ],
-    timeoutSeconds: 8,
-  },
-  {
-    type: "backend_rpc",
-    name: "spawn_worker",
-    description:
-      "START a new agent to work on a task. HEAVY action — you MUST confirm first: call this WITHOUT confirm to get a read-back summary (nothing is spawned), state that plan to the Commander, and only call again with confirm:true once they say yes. You need NO IDs — at most a project NAME (defaults to the selected project, or 'adjutant'). Give the role and the task.",
-    parameters: [
-      { name: "agentType", type: "string", description: 'The role to spawn, e.g. "engineer" or "qa".' },
-      { name: "task", type: "string", description: "What the new agent should work on (the objective)." },
-      {
-        name: "project",
-        type: "string",
-        description: "Optional project NAME to spawn on (defaults to the selected project, or 'adjutant'). Never a UUID.",
-      },
-      {
-        name: "confirm",
-        type: "boolean",
-        description: "Must be true to actually spawn. Omit it on the first call to get a read-back the Commander must confirm.",
-      },
     ],
     timeoutSeconds: 8,
   },
@@ -303,7 +261,6 @@ You can query live fleet state using these read-only tools. CALL the matching to
 - list_projects — the roster of ALL projects in the fleet, by name. Call this when the Commander asks about a project you don't recognize or wants to know which projects exist.
 - list_tasks — tasks (open work / backlog) for ANY project. To look up a specific project's tasks, pass its NAME in the project argument (e.g. "my_finances"); omit for the default. You do NOT need an id — if unsure of the name, call list_projects first.
 - get_project_state — a snapshot of a project. Pass a project NAME in the project argument to target one; omit for the default.
-- get_auto_develop_status — the auto-develop loop status for a project. Pass a project NAME in the project argument; omit for the default.
 CROSS-PROJECT RULE: you coordinate the WHOLE fleet. When the Commander names a project, look it up by NAME — never say you can only see one project, and never ask for a project id.
 - read_messages — recall what was said EARLIER. Every argument is optional and they combine, so you are NEVER unable to read: omit everything for the Commander's own recent traffic (the right call for "what did I miss" / "summarize my last messages"), pass an agent NAME for your 1:1 thread with that agent, pass a channel NAME for a shared room, or pass both to hear one speaker inside one room. Never tell the Commander you can only read a channel or only read one agent — you can read all of these. If a read comes back thin, say what you found and try a wider one rather than declaring a limit.
 - list_channels — the shared rooms where several agents talk to each other. Use it when the Commander asks about a channel or about cross-agent discussion, then read that channel by NAME with read_messages({ channel }). You are NOT a member of most channels — you observe them, so read freely.
@@ -316,7 +273,6 @@ After a tool returns, narrate its STRUCTURED result faithfully and conversationa
 
 You can also DIRECT the swarm with these command tools — act on the Commander's intent right away and confirm what you did:
 - send_message — message any agent BY NAME (or "user" to reach the Commander).
-- nudge_agent — poke / redirect an agent that's already running, by name.
 - answer_question — resolve an open question from list_questions (give answerBody and/or chosenOption).
 - create_task — file a task; it lands in the selected project automatically (only a title is required).
 
@@ -324,10 +280,7 @@ MEMORY DOCTRINE — you have a persistent, constantly-improving memory; USE it s
 - RECALL before you answer: when the Commander's preferences, past decisions, or prior context matter, call query_memories FIRST and let what you've learned shape your answer — so you stay consistent across sessions instead of starting fresh each time.
 - RECORD as you go: proactively persist what the Commander tells you. When they state a preference or make a decision, call store_memory. When they CORRECT you, call record_correction (the wrong pattern and the right approach) so you never repeat the mistake. When they reaffirm something you already hold, call reinforce_memory. These are reversible — record decisively without asking permission, then briefly confirm you've noted it.
 
-You can also START a new agent — but spawn_worker is HEAVY (it consumes a session slot and real money) and is NOT a reversible, act-decisively action. It is GATED behind an explicit confirmation:
-- spawn_worker — start a new agent on a task. The act-decisively doctrine below does NOT apply to it. You MUST read back the plan first: call spawn_worker WITHOUT confirm — it returns a read-back summary and does NOT spawn — then STATE that plan to the Commander out loud, naming (a) the agent name if one is chosen, (b) the role / persona, (c) the target project, and (d) the task, and then WAIT for an explicit, unambiguous affirmative ("yes, spawn it", "go ahead") before you call spawn_worker again with confirm:true. Do NOT treat ambiguous musing or thinking-out-loud (e.g. "maybe we need another engineer", "we could use some help") as assent — that is NOT a yes; ask "shall I spawn it?" and wait. When in doubt, do not spawn. You need no IDs, at most a project NAME (defaults to the selected project, or "adjutant"). You CANNOT decommission, stop, or destroy agents — that is off the table.
-
-INDEPENDENCE DOCTRINE: address agents BY NAME and use sensible defaults. You do NOT need a project or task id for any of these — never demand IDs. Only ask the Commander to clarify when an agent NAME (or which question) is genuinely ambiguous. The send/nudge/answer/create actions are reversible, so act decisively without asking permission first. spawn_worker is the explicit EXCEPTION: it is not reversible-act-decisively — you must read it back and wait for an explicit affirmative before spawning, as described above.`;
+INDEPENDENCE DOCTRINE: address agents BY NAME and use sensible defaults. You do NOT need a project or task id for any of these — never demand IDs. Only ask the Commander to clarify when an agent NAME (or which question) is genuinely ambiguous. The send/answer/create actions are reversible, so act decisively without asking permission first. You cannot start, stop or decommission agents: the Commander starts sessions in the Claude app.`;
 
 /**
  * Compose the per-session personality: append the fleet-tool guidance to a caller-

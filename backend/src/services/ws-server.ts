@@ -27,7 +27,6 @@ import { dmConversationId, type ConversationStore } from "./conversation-store.j
 // of the closure-pressure leak. ESM handles the transitive cycle (ws-server →
 // session-bridge → mcp-tools/status → ws-server) because the cycle is on function
 // CALL, not module-init constants — wsBroadcast is invoked lazily.
-import { getSessionBridge } from "./session-bridge.js";
 
 // ============================================================================
 // Types
@@ -178,7 +177,6 @@ interface WsClient {
    */
   isAlive: boolean;
   /** Session bridge output listener for cleanup on disconnect */
-  outputHandler?: (sid: string, line: string, events: unknown[]) => void;
 }
 
 interface ReplayEntry {
@@ -408,21 +406,7 @@ function handleMessage(client: WsClient, msg: WsClientMessage): void {
     timestamp: message.createdAt,
     conversationId: message.conversationId ?? undefined,
   });
-
-  // Deliver to agent's tmux pane if they have an active session
-  // adj-zm2fh: was dynamic import; now static. Bridge lookup is sync.
-  try {
-    const bridge = getSessionBridge();
-    const sessions = bridge.registry.findByName(recipient);
-    for (const session of sessions) {
-      if (session.status !== "offline") {
-        logInfo("Delivering WS message to agent tmux pane", { to: recipient, sessionId: session.id });
-        bridge.sendInput(session.id, msg.body ?? "").catch(() => {});
-      }
-    }
-  } catch (err) {
-    logWarn("Failed to route WS message to session bridge", { error: String(err) });
-  }
+  // The recipient's Claude sessions get it through their hooks, like any message to them.
 }
 
 function handleTyping(client: WsClient, msg: WsClientMessage): void {
@@ -527,180 +511,6 @@ function handleUnsubscribe(client: WsClient, msg: WsClientMessage): void {
 }
 
 // ============================================================================
-// Session v2 Handlers
-// ============================================================================
-
-async function handleSessionConnect(client: WsClient, msg: WsClientMessage): Promise<void> {
-  const { sessionId, replay } = msg;
-  logInfo("handleSessionConnect", { sessionId, replay, clientId: client.sessionId });
-  if (!sessionId) {
-    send(client, { type: "error", code: "missing_session_id", message: "sessionId required" });
-    return;
-  }
-
-  try {
-    const bridge = getSessionBridge();
-    logInfo("session_connect: calling connectClient", { sessionId, sessions: bridge.listSessions().map(s => s.id) });
-    const result = await bridge.connectClient(sessionId, client.sessionId, replay ?? false);
-    logInfo("session_connect: connectClient result", { sessionId, success: result.success, error: result.error });
-
-    if (result.success) {
-      send(client, {
-        type: "session_connected",
-        sessionId,
-        buffer: result.buffer,
-      });
-
-      // Set up output forwarding for this client
-      const handler = (sid: string, line: string, events: unknown[]) => {
-        if (sid === sessionId && client.authenticated) {
-          // Structured events for chat view — filter out internal-only event types
-          // (cost_update is consumed by cost-tracker, not user-facing output)
-          const clientEvents = events.filter(
-            (e) => (e as Record<string, unknown>)['type'] !== "cost_update"
-          );
-          if (clientEvents.length > 0) {
-            logInfo("ws sending session_output", { sessionId: sid, eventCount: clientEvents.length, types: clientEvents.map((e) => (e as Record<string, unknown>)['type']) });
-            send(client, {
-              type: "session_output",
-              sessionId: sid,
-              events: clientEvents,
-            });
-          }
-          // Raw line for terminal view
-          send(client, {
-            type: "session_raw",
-            sessionId: sid,
-            output: line,
-          });
-        }
-      };
-      bridge.connector.onOutput(handler);
-      client.outputHandler = handler;
-    } else {
-      send(client, {
-        type: "error",
-        code: "session_connect_failed",
-        message: result.error ?? "Failed to connect to session",
-        sessionId,
-      });
-    }
-  } catch (err) {
-    send(client, {
-      type: "error",
-      code: "session_error",
-      message: String(err),
-      sessionId,
-    });
-  }
-}
-
-async function handleSessionDisconnect(client: WsClient, msg: WsClientMessage): Promise<void> {
-  const { sessionId } = msg;
-  if (!sessionId) {
-    send(client, { type: "error", code: "missing_session_id", message: "sessionId required" });
-    return;
-  }
-
-  try {
-    const bridge = getSessionBridge();
-    await bridge.disconnectClient(sessionId, client.sessionId);
-    send(client, { type: "session_disconnected", sessionId });
-  } catch (err) {
-    send(client, {
-      type: "error",
-      code: "session_error",
-      message: String(err),
-      sessionId,
-    });
-  }
-}
-
-async function handleSessionInput(client: WsClient, msg: WsClientMessage): Promise<void> {
-  const { sessionId, text } = msg;
-  if (!sessionId || text === undefined) {
-    send(client, { type: "error", code: "missing_params", message: "sessionId and text required" });
-    return;
-  }
-
-  try {
-    const bridge = getSessionBridge();
-    const sent = await bridge.sendInput(sessionId, text);
-    if (!sent) {
-      send(client, {
-        type: "error",
-        code: "input_failed",
-        message: "Failed to send input to session",
-        sessionId,
-      });
-    }
-  } catch (err) {
-    send(client, {
-      type: "error",
-      code: "session_error",
-      message: String(err),
-      sessionId,
-    });
-  }
-}
-
-async function handleSessionInterrupt(client: WsClient, msg: WsClientMessage): Promise<void> {
-  const { sessionId } = msg;
-  if (!sessionId) {
-    send(client, { type: "error", code: "missing_session_id", message: "sessionId required" });
-    return;
-  }
-
-  try {
-    const bridge = getSessionBridge();
-    const sent = await bridge.sendInterrupt(sessionId);
-    if (!sent) {
-      send(client, {
-        type: "error",
-        code: "interrupt_failed",
-        message: "Failed to send interrupt to session",
-        sessionId,
-      });
-    }
-  } catch (err) {
-    send(client, {
-      type: "error",
-      code: "session_error",
-      message: String(err),
-      sessionId,
-    });
-  }
-}
-
-async function handleSessionPermissionResponse(client: WsClient, msg: WsClientMessage): Promise<void> {
-  const { sessionId, approved } = msg;
-  if (!sessionId || approved === undefined) {
-    send(client, { type: "error", code: "missing_params", message: "sessionId and approved required" });
-    return;
-  }
-
-  try {
-    const bridge = getSessionBridge();
-    const sent = await bridge.sendPermissionResponse(sessionId, approved);
-    if (!sent) {
-      send(client, {
-        type: "error",
-        code: "permission_response_failed",
-        message: "Failed to send permission response to session",
-        sessionId,
-      });
-    }
-  } catch (err) {
-    send(client, {
-      type: "error",
-      code: "session_error",
-      message: String(err),
-      sessionId,
-    });
-  }
-}
-
-// ============================================================================
 // Server Setup
 // ============================================================================
 
@@ -799,28 +609,17 @@ export function initWebSocketServer(_server: HttpServer, store?: MessageStore): 
           break;
         // Session v2 message types
         case "session_connect":
-          handleSessionConnect(client, msg).catch((err) => {
-            logWarn("session_connect error", { error: String(err) });
-          });
-          break;
         case "session_disconnect":
-          handleSessionDisconnect(client, msg).catch((err) => {
-            logWarn("session_disconnect error", { error: String(err) });
-          });
-          break;
         case "session_input":
-          handleSessionInput(client, msg).catch((err) => {
-            logWarn("session_input error", { error: String(err) });
-          });
-          break;
         case "session_interrupt":
-          handleSessionInterrupt(client, msg).catch((err) => {
-            logWarn("session_interrupt error", { error: String(err) });
-          });
-          break;
         case "session_permission_response":
-          handleSessionPermissionResponse(client, msg).catch((err) => {
-            logWarn("session_permission_response error", { error: String(err) });
+          // Terminal sessions are gone: Claude sessions run in the Claude app, and messages
+          // reach them through their hooks.
+          send(client, {
+            type: "error",
+            code: "sessions_unsupported",
+            message: "Sessions can't be watched or typed into from Adjutant any more. Send the agent a message.",
+            sessionId: msg.sessionId,
           });
           break;
         default:
@@ -841,22 +640,6 @@ export function initWebSocketServer(_server: HttpServer, store?: MessageStore): 
       clients.delete(sessionId);
       if (clients.size === 0) stopLivenessSweep();
       logInfo("ws client disconnected", { sessionId });
-
-      // adj-zm2fh: was dynamic import; now static. Cleanup is sync.
-      try {
-        const bridge = getSessionBridge();
-        // Clean up output listener
-        if (client.outputHandler) {
-          bridge.connector.offOutput(client.outputHandler);
-        }
-        for (const s of bridge.registry.getAll()) {
-          if (s.connectedClients.has(client.sessionId)) {
-            bridge.disconnectClient(s.id, client.sessionId).catch(() => {});
-          }
-        }
-      } catch (err) {
-        logWarn("WS close cleanup failed", { error: String(err) });
-      }
     };
 
     ws.on("close", handleDisconnect);

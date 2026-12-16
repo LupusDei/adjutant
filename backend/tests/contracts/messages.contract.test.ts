@@ -16,12 +16,6 @@ vi.mock("../../src/services/ws-server.js", () => ({
   wsBroadcast: vi.fn(),
 }));
 
-vi.mock("../../src/services/session-bridge.js", () => ({
-  getSessionBridge: vi.fn().mockReturnValue({
-    registry: { findByName: vi.fn().mockReturnValue([]) },
-    sendInput: vi.fn().mockResolvedValue(false),
-  }),
-}));
 
 vi.mock("../../src/services/event-bus.js", () => ({
   getEventBus: vi.fn().mockReturnValue({

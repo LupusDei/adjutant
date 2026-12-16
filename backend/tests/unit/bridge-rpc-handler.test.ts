@@ -178,43 +178,20 @@ describe("buildBridgeToolDispatch — send_message command tool (adj-202.4.1)", 
   });
 });
 
-describe("buildBridgeToolDispatch — nudge/answer/create command tools (adj-202.4.2/.3/.4)", () => {
+describe("buildBridgeToolDispatch — answer/create command tools (adj-202.4.3/.4)", () => {
   it("registers each command tool only when its write path is provided (fail-closed)", () => {
     const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
     const none = buildBridgeToolDispatch({ executeTool });
-    expect(none["nudge_agent"]).toBeUndefined();
     expect(none["answer_question"]).toBeUndefined();
     expect(none["create_task"]).toBeUndefined();
 
     const all = buildBridgeToolDispatch({
       executeTool,
-      nudgeAgent: vi.fn(),
       answerQuestion: vi.fn(),
       createTask: vi.fn(),
     });
-    expect(typeof all["nudge_agent"]).toBe("function");
     expect(typeof all["answer_question"]).toBe("function");
     expect(typeof all["create_task"]).toBe("function");
-  });
-
-  it("nudge_agent maps { agentId, message } to the write path and reports delivery", async () => {
-    const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
-    const nudgeAgent = vi.fn(async () => ({ agentId: "kerrigan", delivered: true }));
-    const dispatch = buildBridgeToolDispatch({ executeTool, nudgeAgent });
-
-    const out = await dispatch["nudge_agent"]!({ agentId: "kerrigan", message: "refocus" });
-    expect(nudgeAgent).toHaveBeenCalledWith({ agentId: "kerrigan", message: "refocus" });
-    expect(out).toMatchObject({ ok: true, tool: "nudge_agent", agentId: "kerrigan", delivered: true });
-  });
-
-  it("nudge_agent rejects when agentId or message is missing (validation)", async () => {
-    const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
-    const nudgeAgent = vi.fn();
-    const dispatch = buildBridgeToolDispatch({ executeTool, nudgeAgent });
-    const out = (await dispatch["nudge_agent"]!({ agentId: "kerrigan" })) as { ok: boolean; error: { code: string } };
-    expect(out.ok).toBe(false);
-    expect(out.error.code).toBe("INVALID_ARGS");
-    expect(nudgeAgent).not.toHaveBeenCalled();
   });
 
   it("answer_question requires questionId AND at least one of answerBody/chosenOption", async () => {
@@ -368,86 +345,6 @@ describe("buildBridgeToolDispatch — memory write tools (adj-202.6.1)", () => {
       context: "outage retro",
     });
     expect(out).toMatchObject({ ok: true, tool: "record_correction", id: 9, isNew: true });
-  });
-});
-
-describe("buildBridgeToolDispatch — spawn_worker command tool (adj-202.4.5)", () => {
-  it("registers spawn_worker only when its write path is provided (fail-closed)", () => {
-    const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
-    expect(buildBridgeToolDispatch({ executeTool })["spawn_worker"]).toBeUndefined();
-    expect(typeof buildBridgeToolDispatch({ executeTool, spawnWorker: vi.fn() })["spawn_worker"]).toBe("function");
-  });
-
-  it("requires agentType and task (validation, never spawns on bad args)", async () => {
-    const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
-    const spawnWorker = vi.fn();
-    const dispatch = buildBridgeToolDispatch({ executeTool, spawnWorker });
-
-    const noType = (await dispatch["spawn_worker"]!({ task: "do it" })) as { ok: boolean; error: { code: string } };
-    expect(noType.ok).toBe(false);
-    expect(noType.error.code).toBe("INVALID_ARGS");
-
-    const noTask = (await dispatch["spawn_worker"]!({ agentType: "engineer" })) as { ok: boolean; error: { code: string } };
-    expect(noTask.ok).toBe(false);
-    expect(noTask.error.code).toBe("INVALID_ARGS");
-
-    expect(spawnWorker).not.toHaveBeenCalled();
-  });
-
-  it("forwards the read-back (needsConfirmation) envelope when confirm is omitted, without spawning", async () => {
-    const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
-    const spawnWorker = vi.fn(async () => ({
-      ok: false,
-      needsConfirmation: true,
-      summary: "I'll spawn a engineer on adjutant to do it — confirm?",
-    }));
-    const dispatch = buildBridgeToolDispatch({ executeTool, spawnWorker, defaultProjectId: "p1" });
-
-    const out = (await dispatch["spawn_worker"]!({ agentType: "engineer", task: "do it" })) as {
-      ok: boolean;
-      tool: string;
-      needsConfirmation: boolean;
-      summary: string;
-    };
-    // confirm:false is passed through to the gate (the write path decides).
-    expect(spawnWorker).toHaveBeenCalledWith({ agentType: "engineer", task: "do it", confirm: false, project: "p1" });
-    expect(out.ok).toBe(false);
-    expect(out.tool).toBe("spawn_worker");
-    expect(out.needsConfirmation).toBe(true);
-    expect(out.summary).toContain("confirm");
-  });
-
-  it("passes confirm:true and an explicit project NAME through, returning the spawned agent", async () => {
-    const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
-    const spawnWorker = vi.fn(async () => ({ ok: true, agentName: "engineer-ab12", sessionId: "s9", project: "bloomfolio" }));
-    const dispatch = buildBridgeToolDispatch({ executeTool, spawnWorker, defaultProjectId: "p1" });
-
-    const out = (await dispatch["spawn_worker"]!({
-      agentType: "engineer",
-      project: "bloomfolio",
-      task: "add export",
-      confirm: true,
-    })) as { ok: boolean; tool: string; agentName: string };
-
-    // An explicit project NAME overrides the session default.
-    expect(spawnWorker).toHaveBeenCalledWith({ agentType: "engineer", task: "add export", confirm: true, project: "bloomfolio" });
-    expect(out.ok).toBe(true);
-    expect(out.tool).toBe("spawn_worker");
-    expect(out.agentName).toBe("engineer-ab12");
-  });
-
-  it("a spawn write-path throw becomes a structured error envelope (never rejects)", async () => {
-    const executeTool = vi.fn(async () => okResult("list_agents", null, {}));
-    const spawnWorker = vi.fn(async () => {
-      throw new Error("tmux unavailable");
-    });
-    const dispatch = buildBridgeToolDispatch({ executeTool, spawnWorker });
-    const out = (await dispatch["spawn_worker"]!({ agentType: "engineer", task: "x", confirm: true })) as {
-      ok: boolean;
-      error: { message: string };
-    };
-    expect(out.ok).toBe(false);
-    expect(out.error.message).toContain("tmux unavailable");
   });
 });
 

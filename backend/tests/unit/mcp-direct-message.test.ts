@@ -1,14 +1,12 @@
 /**
  * MCP `direct_message` tool (syl-j8fa.2).
  *
- * `send_message`'s DM branch persists and broadcasts but NEVER injects into the
- * recipient's live session, so an agent messaging another agent gets an id back and
- * nothing arrives. `direct_message` is the additive fix: it calls
- * `deliverDirectMessageAwaited`, which awaits every injection and reports the number
- * that actually landed — 0 meaning nobody received it.
+ * It checks the recipient's name against the roster, stores the message, and says how
+ * many open Claude sessions of the recipient will get it through their hooks — 0 meaning
+ * nothing hands it over.
  *
- * These tests wire a REAL MessageStore over an in-memory-ish temp DB so persistence is
- * genuinely exercised, and mock only the session bridge (tmux) and the WS/APNS edges.
+ * These tests wire a REAL MessageStore over a temp DB so persistence is genuinely
+ * exercised, and mock only the session list and the WS/APNS edges.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -53,9 +51,12 @@ vi.mock("../../src/services/mcp-server.js", () => ({
   getAgentBySession: (...args: unknown[]) => mockGetAgentBySession(...args),
 }));
 
-const mockGetSessionBridge = vi.fn();
-vi.mock("../../src/services/session-bridge.js", () => ({
-  getSessionBridge: (...args: unknown[]) => mockGetSessionBridge(...args),
+/** The open Claude sessions of each agent. */
+let openSessions: Record<string, number> = {};
+vi.mock("../../src/services/claude-session-service.js", () => ({
+  getClaudeSessionService: () => ({
+    openSessionsFor: (agentId: string) => Array.from({ length: openSessions[agentId] ?? 0 }, (_, i) => ({ id: `s-${i}` })),
+  }),
 }));
 
 // ============================================================================
@@ -112,14 +113,6 @@ function resolverOver(...names: string[]): RecipientResolver {
   };
 }
 
-function bridgeWith(sessions: { id: string; status?: string }[], sendInput: ReturnType<typeof vi.fn>) {
-  return {
-    registry: { findByName: vi.fn(() => sessions) },
-    inputRouter: {},
-    sendInput,
-  };
-}
-
 function parse(result: { content: { type: string; text: string }[] }): Record<string, unknown> {
   return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
 }
@@ -136,8 +129,8 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mockIsAPNsConfigured.mockReturnValue(true);
   mockGetAgentBySession.mockReturnValue("syl");
-  // Default: no live session for the recipient.
-  mockGetSessionBridge.mockReturnValue(bridgeWith([], vi.fn()));
+  // Default: no open session for the recipient.
+  openSessions = {};
 });
 
 afterEach(() => {
@@ -157,153 +150,62 @@ describe("direct_message MCP tool", () => {
 
   // The description is the tool's contract with the model. A verb whose failure mode
   // is undocumented gets narrated as success.
-  it("documents that it injects into the live session and that zero means nobody received it", async () => {
-    const tools = await registerTools();
-    const description = tools.get("direct_message")!.description;
-
-    expect(description).toBeTruthy();
-    const lowered = description!.toLowerCase();
-    expect(lowered).toContain("live session");
-    expect(lowered).toContain("deliveredtosessions");
-    expect(lowered).toMatch(/\b0\b|zero/);
-    expect(lowered).toContain("send_message"); // points at the right verb for the user
-    // A field the model is not told how to read is a field it will not read. The
-    // description must explain what sessionsFound separates, not merely name it.
-    expect(lowered).toContain("sessionsfound");
-    // syl-j8fa.7: a rejected name and a zero delivery are different outcomes, and the
-    // model has to know which one it is looking at.
-    expect(lowered).toContain("rejected");
-  });
-
-  // The previous version of this description said sessionsFound above 0 meant "the agent
-  // is running". findByName returns OFFLINE session records too, so that was a claim the
-  // number cannot support — the epic's own defect one level down, in the sentence a model
-  // reads. Asserting only that the field is MENTIONED keeps passing while the claim is
-  // wrong, so pin the caveat itself.
-  it("does not let the description claim sessionsFound establishes that the agent is running", async () => {
+  it("documents how its sessions get the message and that zero means nothing hands it over", async () => {
     const tools = await registerTools();
     const lowered = tools.get("direct_message")!.description!.toLowerCase();
 
-    // It must frame the number as a RECORD, not as a running process...
-    expect(lowered).toContain("record");
-    // ...and must explicitly refuse the inference rather than leaving it open.
-    expect(lowered).toMatch(/does not establish|do not tell anyone/);
-    // The exact sentence that was wrong must not come back.
-    expect(lowered).not.toMatch(/sessionsfound above 0 — the agent is running/);
-    // syl-j8fa.7 made the old "check the name is right" advice stale: an unknown name is
-    // rejected before delivery, so a zero can no longer mean a typo. The description has
-    // to say what the zero DOES establish, not just what it does not.
+    expect(lowered).toContain("next stop");
+    expect(lowered).toContain("deliveredtosessions");
+    expect(lowered).toMatch(/\b0\b|zero/);
+    expect(lowered).toContain("never report it as received");
+    expect(lowered).toContain("send_message"); // points at the right verb for the user
+    expect(lowered).toContain("sessionsfound");
+    // A rejected name and a zero delivery are different outcomes.
+    expect(lowered).toContain("rejected");
     expect(lowered).toContain("registered");
-    expect(lowered).not.toContain("check the name is right");
   });
 
-  it("injects into a live recipient session and reports the count it actually reached", async () => {
-    const sendInput = vi.fn().mockResolvedValue(true);
-    mockGetSessionBridge.mockReturnValue(bridgeWith([{ id: "sess-A" }], sendInput));
+  it("counts the recipient's open sessions, which get the message through their hooks", async () => {
+    openSessions = { kerrigan: 1 };
 
     const tools = await registerTools();
-    const result = await tools.get("direct_message")!.handler(
-      { to: "kerrigan", body: "the gate is red on main" },
-      { sessionId: "mcp-1" },
+    const data = parse(
+      await tools.get("direct_message")!.handler({ to: "kerrigan", body: "the gate is red on main" }, { sessionId: "mcp-1" }),
     );
-    const data = parse(result);
 
     expect(data["deliveredToSessions"]).toBe(1);
-    expect(sendInput).toHaveBeenCalledTimes(1);
-    expect(sendInput.mock.calls[0]![0]).toBe("sess-A");
-    expect(String(sendInput.mock.calls[0]![1])).toContain("the gate is red on main");
-
-    // Persisted, so the exchange is visible and a reply has somewhere to land.
+    // Persisted and pending, so the session's next stop picks it up.
     const stored = store.getMessage(String(data["messageId"]));
-    expect(stored).not.toBeNull();
-    expect(stored!.body).toBe("the gate is red on main");
-    expect(stored!.recipient).toBe("kerrigan");
-    expect(stored!.agentId).toBe("syl");
-    expect(stored!.conversationId).toBe(data["conversationId"]);
+    expect(stored).toMatchObject({
+      body: "the gate is red on main",
+      recipient: "kerrigan",
+      agentId: "syl",
+      conversationId: data["conversationId"],
+      deliveryStatus: "pending",
+    });
   });
 
-  // THE test. A registry hit is not an arrival.
-  it("reports 0 and leaves the message undelivered when a session exists but the injection fails", async () => {
-    const sendInput = vi.fn().mockResolvedValue(false);
-    mockGetSessionBridge.mockReturnValue(bridgeWith([{ id: "sess-A" }], sendInput));
-
+  it("returns with a 0 count when the recipient has no open session, and still persists", async () => {
     const tools = await registerTools();
-    const result = await tools.get("direct_message")!.handler(
-      { to: "kerrigan", body: "did this land?" },
-      { sessionId: "mcp-1" },
-    );
-    const data = parse(result);
-
-    expect(sendInput).toHaveBeenCalledTimes(1); // it really tried
-    expect(data["deliveredToSessions"]).toBe(0);
-
-    const stored = store.getMessage(String(data["messageId"]));
-    expect(stored).not.toBeNull(); // still persisted — never silently dropped
-    expect(stored!.deliveryStatus).toBe("pending"); // but NOT marked delivered
-  });
-
-  it("returns with a 0 count when the recipient has no live session, and still persists", async () => {
-    const tools = await registerTools();
-    const result = await tools.get("direct_message")!.handler(
-      { to: "ghost", body: "anyone home" },
-      { sessionId: "mcp-1" },
-    );
-    const data = parse(result);
+    const data = parse(await tools.get("direct_message")!.handler({ to: "ghost", body: "anyone home" }, { sessionId: "mcp-1" }));
 
     expect(data["deliveredToSessions"]).toBe(0);
+    expect(data["sessionsFound"]).toBe(0);
     expect(data["error"]).toBeUndefined();
     expect(store.getMessage(String(data["messageId"]))!.body).toBe("anyone home");
   });
 
   it("returns the full envelope: messageId, timestamp, conversationId, deliveredToSessions, sessionsFound", async () => {
-    const sendInput = vi.fn().mockResolvedValue(true);
-    mockGetSessionBridge.mockReturnValue(bridgeWith([{ id: "sess-A" }], sendInput));
+    openSessions = { kerrigan: 2 };
 
     const tools = await registerTools();
-    const data = parse(
-      await tools.get("direct_message")!.handler({ to: "kerrigan", body: "hi" }, { sessionId: "mcp-1" }),
-    );
+    const data = parse(await tools.get("direct_message")!.handler({ to: "kerrigan", body: "hi" }, { sessionId: "mcp-1" }));
 
     expect(Object.keys(data).sort()).toEqual(
       ["conversationId", "deliveredToSessions", "messageId", "sessionsFound", "timestamp"].sort(),
     );
-    expect(typeof data["messageId"]).toBe("string");
-    expect(typeof data["timestamp"]).toBe("string");
     expect(String(data["conversationId"])).toMatch(/^dm_/);
-    expect(data["sessionsFound"]).toBe(1);
-  });
-
-  // ==========================================================================
-  // The two zero-delivery causes must be tellable apart FROM THE PAYLOAD, since
-  // that payload is all Syl has when she decides what to tell the Commander:
-  // "there is no agent called that" vs "that agent is not responding".
-  // ==========================================================================
-
-  it("distinguishes 'nobody by that name' from 'they are there and it failed' in the payload", async () => {
-    // (a) no session in the registry for that name.
-    let tools = await registerTools();
-    const absent = parse(
-      await tools.get("direct_message")!.handler({ to: "ghost", body: "go" }, { sessionId: "mcp-1" }),
-    );
-
-    // (b) sessions exist, every injection fails.
-    const sendInput = vi.fn().mockResolvedValue(false);
-    mockGetSessionBridge.mockReturnValue(bridgeWith([{ id: "sess-A" }, { id: "sess-B" }], sendInput));
-    tools = await registerTools();
-    const failed = parse(
-      await tools.get("direct_message")!.handler({ to: "kerrigan", body: "go" }, { sessionId: "mcp-1" }),
-    );
-
-    // Both delivered nothing, and both are ordinary results with a real id.
-    expect(absent["deliveredToSessions"]).toBe(0);
-    expect(failed["deliveredToSessions"]).toBe(0);
-    expect(absent["error"]).toBeUndefined();
-    expect(failed["error"]).toBeUndefined();
-
-    // On deliveredToSessions alone these two payloads are identical. sessionsFound is
-    // the only thing separating them — that is the point of this assertion.
-    expect(absent["sessionsFound"]).toBe(0);
-    expect(failed["sessionsFound"]).toBe(2);
+    expect(data["sessionsFound"]).toBe(2);
   });
 
   it("stores threadId and metadata when supplied", async () => {
@@ -325,8 +227,7 @@ describe("direct_message MCP tool", () => {
   // ==========================================================================
 
   it("rejects to:'user' and names send_message in the error", async () => {
-    const sendInput = vi.fn().mockResolvedValue(true);
-    mockGetSessionBridge.mockReturnValue(bridgeWith([{ id: "sess-A" }], sendInput));
+    openSessions = { kerrigan: 1, whoever: 1, user: 1 };
 
     const tools = await registerTools();
     const data = parse(
@@ -335,9 +236,8 @@ describe("direct_message MCP tool", () => {
 
     expect(String(data["error"])).toContain("send_message");
     expect(data["messageId"]).toBeUndefined();
-    // Nothing persisted, nothing injected, no push.
+    // Nothing persisted, no push.
     expect(store.getMessages({ limit: 50 })).toHaveLength(0);
-    expect(sendInput).not.toHaveBeenCalled();
     expect(mockWsBroadcast).not.toHaveBeenCalled();
     expect(mockSendNotificationToAll).not.toHaveBeenCalled();
   });
@@ -354,8 +254,7 @@ describe("direct_message MCP tool", () => {
   });
 
   it("never pushes APNS, even with APNs configured (that is send_message's direction)", async () => {
-    const sendInput = vi.fn().mockResolvedValue(true);
-    mockGetSessionBridge.mockReturnValue(bridgeWith([{ id: "sess-A" }], sendInput));
+    openSessions = { kerrigan: 1, whoever: 1, user: 1 };
 
     const tools = await registerTools();
     await tools.get("direct_message")!.handler({ to: "kerrigan", body: "agent to agent" }, { sessionId: "mcp-1" });
@@ -421,7 +320,7 @@ describe("direct_message MCP tool", () => {
 // unknown name fail as itself.
 //
 // THE TRAP, and it is the reason this is not simply "validate the name": a
-// REGISTERED agent with no live session must remain a SUCCESS with
+// REGISTERED agent with no open session must remain a SUCCESS with
 // deliveredToSessions 0. The reply path depends on a message being persisted for
 // an agent who is not running yet, so a stricter door here would quietly close the
 // door the next task needs open.
@@ -429,8 +328,7 @@ describe("direct_message MCP tool", () => {
 
 describe("direct_message recipient validation", () => {
   it("delivers as before when the name is an exact registered agent", async () => {
-    const sendInput = vi.fn().mockResolvedValue(true);
-    mockGetSessionBridge.mockReturnValue(bridgeWith([{ id: "sess-A" }], sendInput));
+    openSessions = { kerrigan: 1, whoever: 1, user: 1 };
 
     const tools = await registerTools(undefined, { resolveRecipient: resolverOver("kerrigan", "raynor") });
     const data = parse(
@@ -443,9 +341,7 @@ describe("direct_message recipient validation", () => {
   });
 
   it("delivers to the CANONICAL name when the caller uses a resolvable variant", async () => {
-    const sendInput = vi.fn().mockResolvedValue(true);
-    const findByName = vi.fn(() => [{ id: "sess-A" }]);
-    mockGetSessionBridge.mockReturnValue({ registry: { findByName }, inputRouter: {}, sendInput });
+    openSessions = { fenix: 1 };
 
     const tools = await registerTools(undefined, { resolveRecipient: resolverOver("fenix", "kerrigan") });
     const data = parse(
@@ -455,12 +351,11 @@ describe("direct_message recipient validation", () => {
     // Persisted under the canonical name, and the session lookup used it too —
     // otherwise the message lands in a conversation nobody is reading.
     expect(store.getMessage(String(data["messageId"]))!.recipient).toBe("fenix");
-    expect(findByName).toHaveBeenCalledWith("fenix");
+    expect(data["deliveredToSessions"]).toBe(1);
   });
 
   it("rejects a name that matches nothing, persisting NOTHING", async () => {
-    const sendInput = vi.fn().mockResolvedValue(true);
-    mockGetSessionBridge.mockReturnValue(bridgeWith([{ id: "sess-A" }], sendInput));
+    openSessions = { kerrigan: 1, whoever: 1, user: 1 };
 
     const tools = await registerTools(undefined, { resolveRecipient: resolverOver("kerrigan", "raynor") });
     const data = parse(
@@ -471,7 +366,6 @@ describe("direct_message recipient validation", () => {
     expect(data["messageId"]).toBeUndefined();
     expect(data["deliveredToSessions"]).toBeUndefined();
     expect(store.getMessages({ limit: 50 })).toHaveLength(0);
-    expect(sendInput).not.toHaveBeenCalled();
     expect(mockWsBroadcast).not.toHaveBeenCalled();
   });
 
@@ -514,9 +408,9 @@ describe("direct_message recipient validation", () => {
   });
 
   // THE TRAP.
-  it("still SUCCEEDS for a registered agent with no live session — the reply path needs this", async () => {
-    // Registered on the roster, but the session registry has nothing for them.
-    mockGetSessionBridge.mockReturnValue(bridgeWith([], vi.fn()));
+  it("still SUCCEEDS for a registered agent with no open session — the reply path needs this", async () => {
+    // Registered on the roster, but no session of theirs is open.
+    openSessions = {};
 
     const tools = await registerTools(undefined, { resolveRecipient: resolverOver("kerrigan", "raynor") });
     const data = parse(
@@ -536,8 +430,7 @@ describe("direct_message recipient validation", () => {
   // "I could not read the roster" is not "that name is wrong". Blaming the sender for
   // an outage is the same class of false report this epic exists to close.
   it("delivers anyway when the roster cannot be read, rather than blaming the name", async () => {
-    const sendInput = vi.fn().mockResolvedValue(true);
-    mockGetSessionBridge.mockReturnValue(bridgeWith([{ id: "sess-A" }], sendInput));
+    openSessions = { kerrigan: 1, whoever: 1, user: 1 };
 
     const tools = await registerTools(undefined, {
       resolveRecipient: async () => ({ status: "roster-unavailable", candidates: [] }),
@@ -552,8 +445,7 @@ describe("direct_message recipient validation", () => {
   });
 
   it("resolves nothing and delivers as before when no resolver is wired at all", async () => {
-    const sendInput = vi.fn().mockResolvedValue(true);
-    mockGetSessionBridge.mockReturnValue(bridgeWith([{ id: "sess-A" }], sendInput));
+    openSessions = { kerrigan: 1, whoever: 1, user: 1 };
 
     const tools = await registerTools(); // no opts
     const data = parse(
@@ -594,19 +486,17 @@ describe("direct_message recipient validation", () => {
 // ============================================================================
 
 describe("send_message is unchanged by direct_message", () => {
-  it("still does NOT inject into the recipient's live session on the DM path", async () => {
-    const sendInput = vi.fn().mockResolvedValue(true);
-    mockGetSessionBridge.mockReturnValue(bridgeWith([{ id: "sess-A" }], sendInput));
+  it("stores a DM to an agent as pending, for its sessions' hooks, with the same envelope", async () => {
+    openSessions = { kerrigan: 1, whoever: 1, user: 1 };
 
     const tools = await registerTools();
     const data = parse(
       await tools.get("send_message")!.handler({ to: "kerrigan", body: "old behaviour" }, { sessionId: "mcp-1" }),
     );
 
-    expect(sendInput).not.toHaveBeenCalled();
-    // And its envelope is still the two-field one — no deliveredToSessions was added.
+    // Its envelope is still the two-field one — no deliveredToSessions was added.
     expect(Object.keys(data).sort()).toEqual(["messageId", "timestamp"]);
-    expect(store.getMessage(String(data["messageId"]))!.body).toBe("old behaviour");
+    expect(store.getMessage(String(data["messageId"]))).toMatchObject({ body: "old behaviour", deliveryStatus: "pending" });
   });
 
   it("still pushes APNS for to:'user'", async () => {

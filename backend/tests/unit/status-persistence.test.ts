@@ -36,10 +36,6 @@ vi.mock("../../src/services/apns-service.js", () => ({
   isAPNsConfigured: vi.fn(() => false),
   sendNotificationToAll: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("../../src/services/session-bridge.js", () => ({
-  // Uninitialized bridge → syncToSessionBridge early-returns (no session wiring in test).
-  getSessionBridge: () => ({ isInitialized: false }),
-}));
 
 interface RegisteredTool {
   name: string;

@@ -11,7 +11,6 @@
  * - GET    /api/projects/:id/health   - Check project health (path, git)
  * - GET    /api/projects/:id/style-guide - Get the project's brand-color style guide
  * - PUT    /api/projects/:id/style-guide - Set/clear the project's brand-color style guide
- * - PATCH  /api/projects/:id          - Update project settings (autoDevelop, visionContext)
  * - DELETE /api/projects/:id          - Delete project registration and its tasks (not files)
  */
 
@@ -24,19 +23,11 @@ import {
   deleteProject,
   discoverLocalProjects,
   checkProjectHealth,
-  enableAutoDevelop,
-  disableAutoDevelop,
-  setVisionContext,
   getProjectStyleGuide,
   setProjectStyleGuide,
 } from "../services/projects-service.js";
 import { listDirectory, readFile } from "../services/files-service.js";
 import { success, error as errorResponse, badRequest, notFound, internalError } from "../utils/responses.js";
-import { UpdateProjectAutoDevelopSchema } from "../types/auto-develop.js";
-import { getEventBus } from "../services/event-bus.js";
-import { buildAutoDevelopStatus } from "../services/auto-develop-status.js";
-import type { ProposalStore } from "../services/proposal-store.js";
-import type { AutoDevelopStore } from "../services/auto-develop-store.js";
 import type { TaskService } from "../services/task-service.js";
 
 /**
@@ -80,16 +71,13 @@ const setStyleGuideSchema = z.object({
 });
 
 export interface ProjectsRouterDeps {
-  /** Back `GET /:id/auto-develop`; without them it reports the project's flags only. */
-  proposalStore?: ProposalStore | undefined;
-  autoDevelopStore?: AutoDevelopStore | undefined;
   /** Removes a deleted project's tasks, which nothing could reach any more. */
   taskService?: Pick<TaskService, "deleteProjectTasks"> | undefined;
 }
 
 /** Create the projects router. */
 export function createProjectsRouter(deps: ProjectsRouterDeps = {}): Router {
-  const { proposalStore, autoDevelopStore, taskService } = deps;
+  const { taskService } = deps;
   const router = Router();
 
   /**
@@ -166,34 +154,6 @@ export function createProjectsRouter(deps: ProjectsRouterDeps = {}): Router {
     }
 
     return res.json(success(result.data));
-  });
-
-  /**
-   * GET /api/projects/:id/auto-develop
-   * Get auto-develop status for a project.
-   */
-  router.get("/:id/auto-develop", (req, res) => {
-    const { id } = req.params;
-
-    const projectResult = getProject(id);
-    if (!projectResult.success || !projectResult.data) {
-      if (projectResult.error?.code === "NOT_FOUND") {
-        return res.status(404).json(notFound("Project", id));
-      }
-      return res.status(500).json(
-        internalError(projectResult.error?.message ?? "Failed to get project")
-      );
-    }
-
-    const project = projectResult.data;
-    if (!project.autoDevelop) {
-      return res.status(400).json(badRequest("Auto-develop is not enabled for this project"));
-    }
-
-    // Use shared helper to build status (adj-122.10.6)
-    const status = buildAutoDevelopStatus(project, proposalStore, autoDevelopStore);
-
-    return res.json(success(status));
   });
 
   /**
@@ -360,67 +320,6 @@ export function createProjectsRouter(deps: ProjectsRouterDeps = {}): Router {
   });
 
   // adj-162: POST /api/projects/:id/activate removed — no active project concept
-
-  /**
-   * PATCH /api/projects/:id
-   * Update project settings (currently: autoDevelop toggle + visionContext).
-   */
-  router.patch("/:id", (req, res) => {
-    const { id } = req.params;
-    const parsed = UpdateProjectAutoDevelopSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json(badRequest(parsed.error.issues[0]?.message ?? "Invalid request"));
-    }
-
-    // Get existing project first
-    const existing = getProject(id);
-    if (!existing.success || !existing.data) {
-      return res.status(404).json(notFound("Project", id));
-    }
-
-    let result: ReturnType<typeof enableAutoDevelop> | undefined;
-
-    if (parsed.data.autoDevelop === true) {
-      result = enableAutoDevelop(id);
-      if (result.success) {
-        const enabledEvent: { projectId: string; projectName: string; visionContext?: string } = {
-          projectId: id,
-          projectName: existing.data.name,
-        };
-        if (parsed.data.visionContext !== undefined) {
-          enabledEvent.visionContext = parsed.data.visionContext;
-        }
-        getEventBus().emit("project:auto_develop_enabled", enabledEvent);
-      }
-    } else if (parsed.data.autoDevelop === false) {
-      result = disableAutoDevelop(id);
-      if (result.success) {
-        getEventBus().emit("project:auto_develop_disabled", {
-          projectId: id,
-          projectName: existing.data.name,
-        });
-      }
-    }
-
-    // Early return if the autoDevelop toggle failed — don't fall through to visionContext
-    if (result && !result.success) {
-      return res.status(500).json(internalError(result.error?.message ?? "Failed to update project"));
-    }
-
-    if (parsed.data.visionContext !== undefined) {
-      result = setVisionContext(id, parsed.data.visionContext);
-    }
-
-    if (!result) {
-      return res.status(400).json(badRequest("No update fields provided"));
-    }
-
-    if (!result.success) {
-      return res.status(500).json(internalError(result.error?.message ?? "Failed to update project"));
-    }
-
-    return res.json(success(result.data));
-  });
 
   /**
    * DELETE /api/projects/:id

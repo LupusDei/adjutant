@@ -14,7 +14,7 @@
  *
  * Cross-project reads are ALLOWED here: the avatar embodies the Layer-2
  * coordinator, and every call names its target projectId. Tools about one project
- * (list_tasks, get_project_state, get_auto_develop_status) REQUIRE a projectId;
+ * (list_tasks, get_project_state) REQUIRE a projectId;
  * fleet-wide tools (list_agents, list_questions) treat it as an optional filter.
  *
  * IMPORTANT: only the read-only tools below are reachable. Anything else —
@@ -27,14 +27,12 @@ import { z } from "zod";
 import { getAgents } from "./agents-service.js";
 import { getConnectedAgents } from "./mcp-server.js";
 import { getProject, listProjects, type Project } from "./projects-service.js";
-import { buildAutoDevelopStatus } from "./auto-develop-status.js";
 import { resolveAgentName } from "./bridge-agent-resolver.js";
 import type { EventStore } from "./event-store.js";
 import type { TimelineEvent } from "../types/events.js";
 import type { MessageStore } from "./message-store.js";
 import type { ChannelSummary, Conversation, ConversationStore } from "./conversation-store.js";
 import type { ProposalStore } from "./proposal-store.js";
-import type { AutoDevelopStore } from "./auto-develop-store.js";
 import type { QuestionService } from "./question-service.js";
 import type { TaskService } from "./task-service.js";
 import { TaskStatusFilterSchema, type Task } from "../types/tasks.js";
@@ -51,7 +49,6 @@ export const BRIDGE_READONLY_TOOLS = [
   "get_agent_detail",
   "list_questions",
   "list_tasks",
-  "get_auto_develop_status",
   "read_messages",
   "query_memories",
   "list_projects",
@@ -69,14 +66,13 @@ const ALLOWED_TOOLS: ReadonlySet<string> = new Set<string>(BRIDGE_READONLY_TOOLS
 
 /**
  * The slice of the existing service layer the bridge needs injected. Module-level
- * functions (getAgents, getConnectedAgents, getProject, buildAutoDevelopStatus)
+ * functions (getAgents, getConnectedAgents, getProject)
  * are imported directly; only the stateful stores/services are passed in so the
  * caller controls their lifecycle (and tests can substitute fakes).
  */
 export interface BridgeToolDeps {
   messageStore: Pick<MessageStore, "getMessages" | "getUnreadCounts">;
   proposalStore: ProposalStore;
-  autoDevelopStore: AutoDevelopStore | undefined;
   questionService: Pick<QuestionService, "listQuestions">;
   // adj-202.6.1 — the avatar RECALLS prior learnings/preferences/corrections across
   // sessions by querying the SAME memory store the MCP query_memories tool reads.
@@ -297,8 +293,6 @@ export function createBridgeToolBridge(deps: BridgeToolDeps): BridgeToolBridge {
           return runListTasks(deps, args, effectiveProjectId);
         case "get_project_state":
           return runGetProjectState(deps, effectiveProjectId);
-        case "get_auto_develop_status":
-          return runGetAutoDevelopStatus(deps, effectiveProjectId);
         case "read_messages":
           return await runReadMessages(deps, args, projectId);
         case "query_memories":
@@ -339,7 +333,6 @@ const TOOL_GET_AGENT_DETAIL: BridgeToolName = "get_agent_detail";
 const TOOL_LIST_QUESTIONS: BridgeToolName = "list_questions";
 const TOOL_LIST_TASKS: BridgeToolName = "list_tasks";
 const TOOL_GET_PROJECT_STATE: BridgeToolName = "get_project_state";
-const TOOL_GET_AUTO_DEVELOP_STATUS: BridgeToolName = "get_auto_develop_status";
 const TOOL_READ_MESSAGES: BridgeToolName = "read_messages";
 const TOOL_QUERY_MEMORIES: BridgeToolName = "query_memories";
 const TOOL_LIST_PROJECTS: BridgeToolName = "list_projects";
@@ -349,7 +342,7 @@ const TOOL_LIST_CHANNELS: BridgeToolName = "list_channels";
 /**
  * list_projects — the fleet-wide project roster (name + id) so the avatar can NAME which projects
  * exist before drilling into one. The Commander speaks a project name; the other project-scoped
- * tools (list_tasks, get_project_state, get_auto_develop_status) then take that name via `project`.
+ * tools (list_tasks, get_project_state) then take that name via `project`.
  */
 function runListProjects(projectId: string | null): BridgeToolResult {
   const result = listProjects();
@@ -596,21 +589,6 @@ function runGetProjectState(
       unreadCounts,
     },
   });
-}
-
-function runGetAutoDevelopStatus(
-  deps: BridgeToolDeps,
-  rawProjectId: string | undefined,
-): BridgeToolResult {
-  const projectId = rawProjectId ?? null;
-
-  const resolution = resolveProject(rawProjectId);
-  if (!resolution.ok) {
-    return reject(TOOL_GET_AUTO_DEVELOP_STATUS, projectId, resolution.code, resolution.message);
-  }
-
-  const status = buildAutoDevelopStatus(resolution.project, deps.proposalStore, deps.autoDevelopStore);
-  return ok(TOOL_GET_AUTO_DEVELOP_STATUS, projectId, status);
 }
 
 /**

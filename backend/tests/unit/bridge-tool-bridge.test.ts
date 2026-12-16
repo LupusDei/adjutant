@@ -11,7 +11,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Database from "better-sqlite3";
 import type { ProposalStore } from "../../src/services/proposal-store.js";
-import type { AutoDevelopStore } from "../../src/services/auto-develop-store.js";
 import type { QuestionService } from "../../src/services/question-service.js";
 
 // Silence logger (if used by the module under test)
@@ -38,11 +37,6 @@ const mockListProjects = vi.fn();
 vi.mock("../../src/services/projects-service.js", () => ({
   getProject: (...args: unknown[]) => mockGetProject(...args),
   listProjects: (...args: unknown[]) => mockListProjects(...args),
-}));
-
-const mockBuildAutoDevelopStatus = vi.fn();
-vi.mock("../../src/services/auto-develop-status.js", () => ({
-  buildAutoDevelopStatus: (...args: unknown[]) => mockBuildAutoDevelopStatus(...args),
 }));
 
 // Import after mocks are set up.
@@ -80,10 +74,6 @@ function makeDeps(overrides: Partial<BridgeToolDeps> = {}): BridgeToolDeps {
       getUnreadCounts: vi.fn().mockReturnValue([]),
     } as unknown as BridgeToolDeps["messageStore"],
     proposalStore: { getProposals: vi.fn().mockReturnValue([]) } as unknown as ProposalStore,
-    autoDevelopStore: {
-      getActiveCycle: vi.fn().mockReturnValue(null),
-      getCycleHistory: vi.fn().mockReturnValue([]),
-    } as unknown as AutoDevelopStore,
     questionService: {
       listQuestions: vi.fn().mockReturnValue([]),
     } as unknown as Pick<QuestionService, "listQuestions">,
@@ -123,11 +113,10 @@ afterEach(() => {
 // ============================================================================
 
 describe("createBridgeToolBridge — whitelist", () => {
-  it("exposes exactly the eleven read-only tools", () => {
+  it("exposes exactly the ten read-only tools", () => {
     expect([...BRIDGE_READONLY_TOOLS].sort()).toEqual(
       [
         "get_agent_detail",
-        "get_auto_develop_status",
         "get_project_state",
         "list_agents",
         "list_channels",
@@ -602,58 +591,6 @@ describe("get_project_state", () => {
     const res = await bridge.executeTool({ tool: "get_project_state" });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe("PROJECT_REQUIRED");
-  });
-});
-
-// ============================================================================
-// get_auto_develop_status — delegates to the shared status builder
-// ============================================================================
-
-describe("get_auto_develop_status", () => {
-  it("resolves the project and delegates to buildAutoDevelopStatus", async () => {
-    mockBuildAutoDevelopStatus.mockReturnValue({ enabled: true, paused: false });
-    const deps = makeDeps();
-    const bridge = createBridgeToolBridge(deps);
-
-    const res = await bridge.executeTool({ tool: "get_auto_develop_status", projectId: PROJECT_ID });
-
-    expect(mockGetProject).toHaveBeenCalledWith(PROJECT_ID);
-    expect(mockBuildAutoDevelopStatus).toHaveBeenCalledWith(
-      PROJECT,
-      deps.proposalStore,
-      deps.autoDevelopStore,
-    );
-    expect(res.ok).toBe(true);
-    if (res.ok) expect(res.data).toEqual({ enabled: true, paused: false });
-  });
-
-  it("requires a projectId (PROJECT_REQUIRED when omitted)", async () => {
-    const bridge = createBridgeToolBridge(makeDeps());
-    const res = await bridge.executeTool({ tool: "get_auto_develop_status" });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.code).toBe("PROJECT_REQUIRED");
-  });
-
-  it("rejects an unknown projectId with PROJECT_NOT_FOUND", async () => {
-    mockGetProject.mockReturnValue({ success: false, error: { code: "NOT_FOUND", message: "nope" } });
-    const bridge = createBridgeToolBridge(makeDeps());
-    const res = await bridge.executeTool({ tool: "get_auto_develop_status", projectId: "ghost" });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.code).toBe("PROJECT_NOT_FOUND");
-    expect(mockBuildAutoDevelopStatus).not.toHaveBeenCalled();
-  });
-
-  it("throws-path: a buildAutoDevelopStatus failure is caught and returned as TOOL_FAILED", async () => {
-    mockBuildAutoDevelopStatus.mockImplementation(() => {
-      throw new Error("proposal store exploded");
-    });
-    const bridge = createBridgeToolBridge(makeDeps());
-    const res = await bridge.executeTool({ tool: "get_auto_develop_status", projectId: PROJECT_ID });
-    expect(res.ok).toBe(false);
-    if (!res.ok) {
-      expect(res.error.code).toBe("TOOL_FAILED");
-      expect(res.error.message).toContain("proposal store exploded");
-    }
   });
 });
 

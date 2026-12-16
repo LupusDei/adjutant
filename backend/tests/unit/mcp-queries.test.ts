@@ -199,16 +199,18 @@ describe("Query MCP Tools", () => {
       mockGetAgents.mockResolvedValue({
         success: true,
         data: [
-          { id: "researcher", name: "researcher", status: "working", currentTask: "Fixing bug" },
+          { id: "researcher", name: "researcher", status: "working", currentTask: "Fixing bug", sessionId: "claude-1" },
         ],
       });
 
       const result = await invokeTool("list_agents", { status: "all" });
       const data = JSON.parse(result.content[0].text);
 
-      const researcher = data.agents.find((a: { agentId: string }) => a.agentId === "researcher");
-      expect(researcher).toBeDefined();
-      expect(researcher.sessionId).toBe("sess-1");
+      // One entry, under the id of its Claude session.
+      const researchers = data.agents.filter((a: { agentId: string }) => a.agentId === "researcher");
+      expect(researchers).toHaveLength(1);
+      const researcher = researchers[0];
+      expect(researcher.sessionId).toBe("claude-1");
       expect(researcher.currentTask).toBe("Fixing bug");
     });
 

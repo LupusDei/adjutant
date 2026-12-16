@@ -20,33 +20,21 @@ import type { EventStore } from "../event-store.js";
 import type { ConversationStore } from "../conversation-store.js";
 
 /**
- * Prefix on the text injected into the recipient's tmux session, so the receiving agent
- * can see who it is from and has a name to reply to. Mirrors `BRIDGE_DIRECTIVE_PREFIX`,
- * which does the same job for the coordinator's directives.
- */
-export const DIRECT_MESSAGE_PREFIX = "[DM from ";
-
-/** The injected text for an agent→agent direct message. */
-export function directMessageDeliveryText(from: string, body: string): string {
-  return `${DIRECT_MESSAGE_PREFIX}${from}] ${body}`;
-}
-
-/**
  * What `direct_message` tells the model it is. This string is the tool's whole contract
  * with a model deciding whether its message arrived, so it states the failure mode
  * explicitly: a verb whose failure mode is undocumented gets narrated as success
  * (syl-j8fa).
  */
 const DIRECT_MESSAGE_DESCRIPTION = [
-  "Send a message to another agent by name, straight into its live session, and wait to find out",
-  "whether it got there. To write to the user, use send_message instead.",
+  "Send a message to another agent by name. Its Claude Code sessions get it at their next stop,",
+  "or right away when idle. To write to the user, use send_message instead.",
   "",
-  "deliveredToSessions is the number of live sessions that took the message. When it is 0, nobody",
-  "received it: it is stored, but no agent will act on it, so never report it as sent.",
+  "deliveredToSessions is the number of open sessions of that agent that will get the message.",
+  "When it is 0, no session of that name reports to Adjutant: the message is stored, but nothing",
+  "hands it over, so never report it as received.",
   "",
-  "sessionsFound is the number of sessions on record for that agent, which helps to say why. At 0",
-  "there was none to deliver to. Above 0 there was one, but nothing accepted the message, and",
-  "trying again later may work. It does not establish whether the agent is running.",
+  "sessionsFound is the same count, kept for older callers. It says that a session is open, not",
+  "that the agent is working or will answer soon.",
   "",
   "A name that is not a registered agent is rejected with an error, and nothing is stored or sent.",
 ].join("\n");
@@ -270,10 +258,8 @@ export function registerMessagingTools(
   // ========================================================================
   // direct_message (syl-j8fa.2)
   //
-  // Additive: send_message above is untouched, so no existing agent's messaging
-  // behaviour changes. The difference that matters is the AWAITED injection —
-  // deliverDirectMessageAwaited counts sends that actually resolved true, so the
-  // number this tool hands back is arrival, not "a live session exists".
+  // Unlike send_message, it checks the name against the roster and says how many
+  // open sessions will get the message.
   // ========================================================================
   server.tool(
     "direct_message",
@@ -282,7 +268,7 @@ export function registerMessagingTools(
       to: z
         .string()
         .describe("Name of the agent, as list_agents shows it"),
-      body: z.string().describe("Message body. Delivered into the recipient's live session."),
+      body: z.string().describe("Message body."),
       threadId: z.string().optional().describe("Thread ID for conversation grouping"),
       metadata: z.record(z.string(), z.unknown()).optional().describe("Optional metadata"),
     },
@@ -359,8 +345,8 @@ export function registerMessagingTools(
                 type: "text" as const,
                 text: JSON.stringify({
                   error:
-                    `Agent "${resolution.canonical}" exists but has no live session to inject into — ` +
-                    `it is connected over MCP only (no local tmux session). ` +
+                    `Agent "${resolution.canonical}" exists but has no Claude session that reports to Adjutant — ` +
+                    `it is connected over MCP only, so nothing would hand the message over. ` +
                     `Use send_message to reach it. Nothing was sent — no message was stored.`,
                 }),
               },
@@ -380,7 +366,6 @@ export function registerMessagingTools(
           body,
           role: "agent",
           emitEvent: true,
-          deliveryText: directMessageDeliveryText(agentId, body),
           ...(threadId !== undefined ? { threadId } : {}),
           ...(metadata !== undefined ? { metadata } : {}),
         },
@@ -403,9 +388,6 @@ export function registerMessagingTools(
               timestamp: result.timestamp,
               conversationId: result.conversationId,
               deliveredToSessions: result.deliveredToSessions,
-              // Splits a 0 delivery into "no agent by that name is running" and "the
-              // agent is running and the injection failed" — different things to tell
-              // the user, who can act on the first.
               sessionsFound: result.sessionsFound,
             }),
           },

@@ -29,7 +29,7 @@ import {
 
 /** Injectable (tmux-backed) agents — the classic roster. */
 function roster(...names: string[]) {
-  return names.map((n) => ({ id: n, name: n, transport: "tmux", injectable: true }));
+  return names.map((n) => ({ id: n, name: n, transport: "claude", injectable: true }));
 }
 
 /** An agent that is live over MCP with no local session to inject into. */

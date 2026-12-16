@@ -376,12 +376,13 @@ export function createMessageStore(
     },
 
     getPendingForRecipient(recipient: string, since?: Date): Message[] {
-      if (since) {
-        const rows = pendingForRecipientSinceStmt.all(recipient, since.toISOString()) as MessageRow[];
-        return rows.map(rowToMessage);
-      }
-      const rows = pendingForRecipientStmt.all(recipient) as MessageRow[];
-      return rows.map(rowToMessage);
+      const rows = (
+        since
+          ? pendingForRecipientSinceStmt.all(recipient, since.toISOString())
+          : pendingForRecipientStmt.all(recipient)
+      ) as MessageRow[];
+      // Hydrated, because a Claude session is handed the paths of a message's images.
+      return rows.map((row) => hydrate(rowToMessage(row)));
     },
 
     markDelivered(id: string): void {

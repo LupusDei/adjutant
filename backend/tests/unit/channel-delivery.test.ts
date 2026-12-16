@@ -1,17 +1,16 @@
 /**
- * Tests for channel → agent CLI delivery (channel tmux injection).
+ * Tests for channel → agent delivery.
  *
- * A channel post must be injected into each AGENT member's tmux pane (like a
- * DM), excluding the sender and the human operator, and tagged so the agent
+ * A channel post must reach each AGENT member's Claude sessions (like a DM),
+ * excluding the sender and the human operator, and be tagged so the agent
  * knows it is a channel message and how to reply (to the room via conversationId).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const sendInput = vi.fn().mockResolvedValue(true);
-const findByName = vi.fn((name: string) => [{ id: `sess-${name}` }]);
+const notify = vi.fn((_agentId: string, _text: string) => 1);
 
-vi.mock("../../src/services/session-bridge.js", () => ({
-  getSessionBridge: () => ({ registry: { findByName }, sendInput }),
+vi.mock("../../src/services/claude-session-service.js", () => ({
+  getClaudeSessionService: () => ({ notify }),
 }));
 
 import {
@@ -36,12 +35,11 @@ const mk = (memberId: string, memberKind: "user" | "agent"): Member => ({
 });
 
 beforeEach(() => {
-  sendInput.mockClear();
-  findByName.mockClear();
+  notify.mockClear();
 });
 
 describe("deliverChannelPostToAgents", () => {
-  it("injects to every agent member except the sender and the operator", () => {
+  it("passes the post to every agent member except the sender and the operator", () => {
     const store = fakeStore([mk("user", "user"), mk("raynor", "agent"), mk("kerrigan", "agent")]);
 
     const delivered = deliverChannelPostToAgents(store, {
@@ -52,8 +50,8 @@ describe("deliverChannelPostToAgents", () => {
 
     // raynor (sender) and user (operator) excluded; only kerrigan gets it.
     expect(delivered).toEqual(["kerrigan"]);
-    expect(sendInput).toHaveBeenCalledTimes(1);
-    expect(findByName).toHaveBeenCalledWith("kerrigan");
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]?.[0]).toBe("kerrigan");
   });
 
   it("tags the injected text as a CHANNEL message with conversationId reply guidance", () => {
@@ -61,8 +59,8 @@ describe("deliverChannelPostToAgents", () => {
 
     deliverChannelPostToAgents(store, { channelId: "chan-1", senderId: "user", body: "standup now" });
 
-    expect(sendInput).toHaveBeenCalledTimes(1);
-    const injected = sendInput.mock.calls[0][1] as string;
+    expect(notify).toHaveBeenCalledTimes(1);
+    const injected = notify.mock.calls[0]?.[1] ?? "";
     expect(injected).toContain("[CHANNEL #ops");
     expect(injected).toContain("from user");
     expect(injected).toContain("standup now");
@@ -76,13 +74,13 @@ describe("deliverChannelPostToAgents", () => {
     const delivered = deliverChannelPostToAgents(store, { channelId: "chan-1", senderId: "user", body: "hi" });
 
     expect(delivered.sort()).toEqual(["kerrigan", "raynor"]);
-    expect(sendInput).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledTimes(2);
   });
 
   it("returns empty (no throw) when the channel has no members", () => {
     const store = fakeStore([]);
     expect(deliverChannelPostToAgents(store, { channelId: "chan-1", senderId: "user", body: "x" })).toEqual([]);
-    expect(sendInput).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 });
 

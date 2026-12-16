@@ -44,19 +44,13 @@ vi.mock("../../src/services/proposal-store.js", () => ({
 }));
 
 // Mock projects-service
-const { mockGetProject, mockEnableAutoDevelop, mockDisableAutoDevelop } = vi.hoisted(() => {
+const { mockGetProject } = vi.hoisted(() => {
   return {
     mockGetProject: vi.fn(),
-    mockEnableAutoDevelop: vi.fn(),
-    mockDisableAutoDevelop: vi.fn(),
   };
 });
 
 vi.mock("../../src/services/projects-service.js", () => ({
-  enableAutoDevelop: mockEnableAutoDevelop,
-  disableAutoDevelop: mockDisableAutoDevelop,
-  setVisionContext: vi.fn(),
-  clearAutoDevelopPause: vi.fn(),
   getProject: mockGetProject,
 }));
 
@@ -81,7 +75,6 @@ vi.mock("@modelcontextprotocol/sdk/server/mcp.js", () => ({
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ProposalStore } from "../../src/services/proposal-store.js";
 import { registerProposalTools } from "../../src/services/mcp-tools/proposals.js";
-import { registerAutoDevelopTools } from "../../src/services/mcp-tools/auto-develop.js";
 
 // =============================================================================
 // Helpers
@@ -148,26 +141,6 @@ function getProposalToolHandler(
   mockTool.mockClear();
   const server = createMockServer();
   registerProposalTools(server, store);
-
-  const call = mockTool.mock.calls.find(
-    (c: unknown[]) => c[0] === toolName,
-  );
-  if (!call) {
-    throw new Error(`Tool "${toolName}" not registered`);
-  }
-  return call[3] as (...args: unknown[]) => Promise<unknown>;
-}
-
-/**
- * Extract a tool handler from auto-develop tools.
- */
-function getAutoDevelopToolHandler(
-  store: ProposalStore,
-  toolName: string,
-): (...args: unknown[]) => Promise<unknown> {
-  mockTool.mockClear();
-  const server = createMockServer();
-  registerAutoDevelopTools(server, store);
 
   const call = mockTool.mock.calls.find(
     (c: unknown[]) => c[0] === toolName,
@@ -280,85 +253,5 @@ describe("create_proposal UUID enforcement (adj-141.3)", () => {
     expect(store.insertProposal).toHaveBeenCalledWith(
       expect.objectContaining({ project: VALID_UUID }),
     );
-  });
-});
-
-// =============================================================================
-// adj-141.4: Event bus emissions use UUID-format projectId
-// =============================================================================
-
-describe("event bus emissions use UUID projectId (adj-141.4)", () => {
-  const SESSION_ID = "session-456";
-  const PROJECT_CONTEXT = {
-    projectId: VALID_UUID,
-    projectName: "adjutant",
-    projectPath: "/code/adjutant",
-  };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockGetAgentBySession.mockReturnValue("reviewer-agent");
-    mockGetProjectContextBySession.mockReturnValue(PROJECT_CONTEXT);
-    mockResolveToolProjectContext.mockReturnValue(PROJECT_CONTEXT);
-    mockGetProject.mockReturnValue({
-      success: true,
-      data: { id: VALID_UUID, name: "adjutant", autoDevelop: true },
-    });
-    mockEnableAutoDevelop.mockReturnValue({ success: true });
-    mockDisableAutoDevelop.mockReturnValue({ success: true });
-    mockEmit.mockClear();
-  });
-
-  it("should emit proposal:scored with UUID projectId (not proposal.project)", async () => {
-    const store = createMockStore();
-    const handler = getAutoDevelopToolHandler(store, "score_proposal");
-
-    await handler(
-      {
-        proposalId: "existing-proposal-uuid",
-        score: 0.85,
-        classification: "accept",
-        signals: { feasibility: 0.9, impact: 0.8 },
-      },
-      { sessionId: SESSION_ID },
-    );
-
-    const scoredCall = mockEmit.mock.calls.find(
-      (c: unknown[]) => c[0] === "proposal:scored",
-    );
-    expect(scoredCall).toBeDefined();
-    const eventData = scoredCall![1] as { projectId: string };
-    expect(eventData.projectId).toBe(VALID_UUID);
-    expect(UUID_RE.test(eventData.projectId)).toBe(true);
-  });
-
-  it("should emit project:auto_develop_enabled with UUID projectId", async () => {
-    const store = createMockStore();
-    const handler = getAutoDevelopToolHandler(store, "enable_auto_develop");
-
-    await handler({}, { sessionId: SESSION_ID });
-
-    const enabledCall = mockEmit.mock.calls.find(
-      (c: unknown[]) => c[0] === "project:auto_develop_enabled",
-    );
-    expect(enabledCall).toBeDefined();
-    const eventData = enabledCall![1] as { projectId: string };
-    expect(eventData.projectId).toBe(VALID_UUID);
-    expect(UUID_RE.test(eventData.projectId)).toBe(true);
-  });
-
-  it("should emit project:auto_develop_disabled with UUID projectId", async () => {
-    const store = createMockStore();
-    const handler = getAutoDevelopToolHandler(store, "disable_auto_develop");
-
-    await handler({}, { sessionId: SESSION_ID });
-
-    const disabledCall = mockEmit.mock.calls.find(
-      (c: unknown[]) => c[0] === "project:auto_develop_disabled",
-    );
-    expect(disabledCall).toBeDefined();
-    const eventData = disabledCall![1] as { projectId: string };
-    expect(eventData.projectId).toBe(VALID_UUID);
-    expect(UUID_RE.test(eventData.projectId)).toBe(true);
   });
 });

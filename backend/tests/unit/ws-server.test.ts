@@ -121,17 +121,6 @@ vi.mock("../../src/services/api-key-service.js", () => ({
   validateApiKey: (...args: unknown[]) => mockValidateApiKey(...args),
 }));
 
-// Mock session-bridge
-vi.mock("../../src/services/session-bridge.js", () => ({
-  getSessionBridge: () => ({
-    registry: { findByName: () => [], getAll: () => [] },
-    connectClient: vi.fn().mockResolvedValue({ success: false }),
-    disconnectClient: vi.fn().mockResolvedValue(undefined),
-    sendInput: vi.fn().mockResolvedValue(true),
-    connector: { onOutput: vi.fn() },
-  }),
-}));
-
 // ============================================================================
 // Helpers
 // ============================================================================
@@ -592,6 +581,15 @@ describe("ws-server", () => {
       const error = ws.findAllSent("error").find((e) => e.code === "unknown_type");
       expect(error).toBeDefined();
     });
+
+    it("tells an older app that sessions can't be typed into any more", async () => {
+      const { ws } = await createAuthenticatedClient();
+
+      ws._receiveMessage({ type: "session_input", sessionId: "s-1", text: "hi" });
+
+      const error = ws.findAllSent("error").find((e) => e.code === "sessions_unsupported");
+      expect(error).toMatchObject({ sessionId: "s-1" });
+    });
   });
 
   // ==========================================================================
@@ -682,15 +680,6 @@ describe("ws-server", () => {
       vi.doMock("../../src/services/api-key-service.js", () => ({
         hasApiKeys: () => false,
         validateApiKey: () => true,
-      }));
-      vi.doMock("../../src/services/session-bridge.js", () => ({
-        getSessionBridge: () => ({
-          registry: { findByName: () => [], getAll: () => [] },
-          connectClient: vi.fn().mockResolvedValue({ success: false }),
-          disconnectClient: vi.fn().mockResolvedValue(undefined),
-          sendInput: vi.fn().mockResolvedValue(true),
-          connector: { onOutput: vi.fn() },
-        }),
       }));
       vi.doMock("ws", () => {
         class MockWebSocketServer2 {

@@ -8,11 +8,9 @@ vi.mock("../../src/utils/index.js", () => ({
   logDebug: vi.fn(),
 }));
 
-const { mockGetSessionBridge, mockWsBroadcast } = vi.hoisted(() => ({
-  mockGetSessionBridge: vi.fn(),
+const { mockWsBroadcast } = vi.hoisted(() => ({
   mockWsBroadcast: vi.fn(),
 }));
-vi.mock("../../src/services/session-bridge.js", () => ({ getSessionBridge: mockGetSessionBridge }));
 vi.mock("../../src/services/ws-server.js", () => ({ wsBroadcast: mockWsBroadcast }));
 
 import { runMigrations } from "../../src/services/database.js";
@@ -27,15 +25,10 @@ describe("task-assign-notification", () => {
   let db: Database.Database;
   let messages: MessageStore;
   let tasks: TaskService;
-  const sendInput = vi.fn();
-  const findByName = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
     resetEventBus();
-    sendInput.mockResolvedValue(true);
-    findByName.mockReturnValue([]);
-    mockGetSessionBridge.mockReturnValue({ registry: { findByName }, sendInput });
 
     db = new Database(":memory:");
     runMigrations(db);
@@ -77,25 +70,12 @@ describe("task-assign-notification", () => {
     ]);
   });
 
-  it("should inject the message into the agent's live session", async () => {
-    findByName.mockReturnValue([{ id: "session-1", status: "idle" }]);
-
+  it("should leave the message pending for the agent's sessions, whose hooks hand it over", () => {
     tasks.createTask({ projectId: "proj-1", title: "Ship it", assignee: "raynor" });
 
-    expect(findByName).toHaveBeenCalledWith("raynor");
-    const [message] = messages.getMessages({ conversationId: dmConversationId("user", "raynor") });
-    expect(sendInput).toHaveBeenCalledWith("session-1", message!.body);
-    await vi.waitFor(() => {
-      expect(messages.getMessage(message!.id)!.deliveryStatus).toBe("delivered");
-    });
-  });
-
-  it("should still leave the message to be read when there is no session bridge", () => {
-    mockGetSessionBridge.mockImplementation(() => { throw new Error("not initialized"); });
-
-    tasks.createTask({ projectId: "proj-1", title: "Ship it", assignee: "raynor" });
-
-    expect(messages.getMessages({ conversationId: dmConversationId("user", "raynor") })).toHaveLength(1);
+    expect(messages.getPendingForRecipient("raynor").map((m) => m.body)).toEqual([
+      expect.stringContaining("Ship it"),
+    ]);
   });
 
   it("should tell the operator plainly, without agent instructions, when a task is theirs", () => {

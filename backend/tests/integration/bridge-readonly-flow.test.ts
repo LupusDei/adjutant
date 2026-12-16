@@ -56,11 +56,6 @@ vi.mock("../../src/services/agents-service.js", () => ({
   getAgents: (...args: unknown[]) => mockGetAgents(...args),
 }));
 
-const mockBuildAutoDevelopStatus = vi.fn();
-vi.mock("../../src/services/auto-develop-status.js", () => ({
-  buildAutoDevelopStatus: (...args: unknown[]) => mockBuildAutoDevelopStatus(...args),
-}));
-
 // ---- Import after mocks are set up ----
 import { createBridgeRouter } from "../../src/routes/bridge.js";
 import {
@@ -110,7 +105,6 @@ function makeToolDeps(): BridgeToolDeps {
       getUnreadCounts: vi.fn().mockReturnValue([{ agentId: "x", count: 4 }]),
     } as unknown as BridgeToolDeps["messageStore"],
     proposalStore: {} as ProposalStore,
-    autoDevelopStore: undefined,
     questionService: { listQuestions: vi.fn().mockReturnValue([]) },
     tasks,
   };

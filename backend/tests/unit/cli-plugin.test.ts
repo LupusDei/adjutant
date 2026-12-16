@@ -66,7 +66,10 @@ describe("the plugin", () => {
       mcpServers: Record<string, unknown>;
     };
 
-    expect(mcpServers).toEqual({ adjutant: MCP_SERVER_ENTRY });
+    // Only the address differs: the plugin's can be moved with ADJUTANT_URL, to try a sandbox.
+    expect(mcpServers).toEqual({
+      adjutant: { ...MCP_SERVER_ENTRY, url: "${ADJUTANT_URL:-http://127.0.0.1:4201}/mcp" },
+    });
   });
 
   it("should only list skills that exist", () => {

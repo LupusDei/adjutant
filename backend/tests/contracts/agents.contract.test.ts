@@ -16,29 +16,10 @@ vi.mock("../../src/services/agents-service.js", () => ({
   getAgents: vi.fn(),
 }));
 
-// Mock all other agent route dependencies to prevent import errors
-vi.mock("../../src/services/agent-spawner-service.js", () => ({
-  spawnAgent: vi.fn(),
-}));
 
-vi.mock("../../src/services/session-bridge.js", () => ({
-  getSessionBridge: vi.fn().mockReturnValue({
-    registry: { findByName: vi.fn().mockReturnValue([]) },
-    captureOutput: vi.fn().mockResolvedValue(""),
-  }),
-}));
 
-vi.mock("../../src/services/lifecycle-manager.js", () => ({
-  getLifecycleManager: vi.fn().mockReturnValue({
-    registry: { findByName: vi.fn().mockReturnValue([]) },
-  }),
-}));
 
-vi.mock("../../src/services/callsign-service.js", () => ({
-  getCallsignService: vi.fn().mockReturnValue({
-    acquireCallsign: vi.fn().mockReturnValue("nux"),
-  }),
-}));
+
 
 import { agentsRouter } from "../../src/routes/agents.js";
 import { getAgents } from "../../src/services/agents-service.js";

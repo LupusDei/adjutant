@@ -1,6 +1,6 @@
 import "dotenv/config";
 import express from "express";
-import { agentsRouter, costsRouter, createArtifactsRouter, createAvatarRouter, createCallsignsRouter, createEventsRouter, createMessagesRouter, createOverviewRouter, createPersonasRouter, createProjectsRouter, createProposalsRouter, createPublicArtifactsRouter, createPublicProposalsRouter, createQuestionsRouter, createSchedulesRouter, createTasksRouter, createWebhooksRouter, devicesRouter, mcpRouter, permissionsRouter, sessionsRouter, statusRouter, swarmsRouter, tunnelRouter, voiceRouter } from "./routes/index.js";
+import { agentsRouter, costsRouter, createArtifactsRouter, createAvatarRouter, createCallsignsRouter, createEventsRouter, createMessagesRouter, createOverviewRouter, createPersonasRouter, createProjectsRouter, createProposalsRouter, createPublicArtifactsRouter, createPublicProposalsRouter, createQuestionsRouter, createSchedulesRouter, createTasksRouter, createWebhooksRouter, devicesRouter, mcpRouter, sessionsRouter, statusRouter, tunnelRouter, voiceRouter } from "./routes/index.js";
 import { createPublicPagesApp } from "./routes/public-pages.js";
 import { claudeHooksRouter } from "./routes/claude-hooks.js";
 import { createClaudeSessionStore } from "./services/claude-session-store.js";
@@ -12,9 +12,7 @@ import { startCacheCleanupScheduler } from "./services/audio-cache.js";
 import { createCoordinationOverviewService } from "./services/coordination-overview-service.js";
 import { startUploadRetentionScheduler } from "./services/upload-retention.js";
 import { initWebSocketServer, setConversationStore, wsBroadcast } from "./services/ws-server.js";
-import { initTerminalStream } from "./services/terminal-stream.js";
 import { publicPagesPort } from "./services/tunnel-service.js";
-import { getSessionBridge } from "./services/session-bridge.js";
 import { initMcpServer, setToolRegistrar, getAgentBySession, setSessionLinker, startMcpSessionReaper } from "./services/mcp-server.js";
 import { initDatabase } from "./services/database.js";
 import { createMessageStore } from "./services/message-store.js";
@@ -31,7 +29,6 @@ import { registerQueryTools } from "./services/mcp-tools/queries.js";
 import { registerProposalTools } from "./services/mcp-tools/proposals.js";
 import { registerArtifactTools } from "./services/mcp-tools/artifacts.js";
 import { registerQuestionTools } from "./services/mcp-tools/questions.js";
-import { registerAutoDevelopTools } from "./services/mcp-tools/auto-develop.js";
 import { createProposalStore, migrateProposalProjectNames } from "./services/proposal-store.js";
 import { createArtifactStore } from "./services/artifact-store.js";
 import { backfillConversations } from "./services/conversation-backfill.js";
@@ -46,9 +43,8 @@ import { createBridgeSessionCollector } from "./services/bridge-session-collecto
 import { createBridgeTranscriptPersister } from "./services/bridge-transcript-persister.js";
 import { createBridgeTranscriptFetch } from "./services/bridge-transcript-fetch.js";
 import { buildBridgePersonaEvolution } from "./services/bridge-operating-lessons.js";
-import { BRIDGE_DIRECTIVE_PREFIX } from "./services/bridge-rpc-tools.js";
 import { deliverDirectMessage } from "./services/direct-message-delivery.js";
-import { nudgeAgentViaBridge, answerQuestionViaBridge, createTaskViaBridge, spawnWorkerViaBridge, storeMemoryViaBridge, reinforceMemoryViaBridge, recordCorrectionViaBridge } from "./services/bridge-commands.js";
+import { answerQuestionViaBridge, createTaskViaBridge, storeMemoryViaBridge, reinforceMemoryViaBridge, recordCorrectionViaBridge } from "./services/bridge-commands.js";
 import { getFleetRoster } from "./services/agent-roster.js";
 import { resolveAgentRecipient, resolveAgentRecipientOrThrow } from "./services/agent-recipient-resolver.js";
 import { createEventStore } from "./services/event-store.js";
@@ -58,39 +54,25 @@ import { createQuestionStore } from "./services/question-store.js";
 import { createQuestionService } from "./services/question-service.js";
 import { createPersonaService, initPersonaService } from "./services/persona-service.js";
 import { createCallsignToggleService } from "./services/callsign-toggle-service.js";
-import { initMessageDelivery } from "./services/message-delivery.js";
 import { initTaskAssignNotification } from "./services/task-assign-notification.js";
-import { discoverLocalProjects, getProject, setAutoDevelopProductOwner, clearAutoDevelopProductOwner, listProjects } from "./services/projects-service.js";
-import { spawnAdjutant } from "./services/adjutant-spawner.js";
-import { wireSpawnHealthChecks } from "./services/agent-spawner-service.js";
+import { discoverLocalProjects, getProject, listProjects } from "./services/projects-service.js";
 import { initCostTracker } from "./services/cost-tracker.js";
-import { initEventDrivenCostExtraction } from "./services/event-driven-cost.js";
 import { initAdjutantCore } from "./services/adjutant/adjutant-core.js";
 import { BehaviorRegistry } from "./services/adjutant/behavior-registry.js";
 import { createAdjutantState } from "./services/adjutant/state-store.js";
 import { createCommunicationManager } from "./services/adjutant/communication.js";
 import { agentLifecycleBehavior } from "./services/adjutant/behaviors/agent-lifecycle.js";
-import { createHealthMonitorBehavior } from "./services/adjutant/behaviors/health-monitor.js";
 import { createSessionRetrospective } from "./services/adjutant/behaviors/session-retrospective.js";
 import { createMemoryReviewer } from "./services/adjutant/behaviors/memory-reviewer.js";
 import { createSelfImprover } from "./services/adjutant/behaviors/self-improver.js";
-import { createIdleProposalNudge } from "./services/adjutant/behaviors/idle-proposal-nudge.js";
-import { createAutoDevelopLoop } from "./services/adjutant/behaviors/auto-develop-loop.js";
-import { createSoftStallDetector } from "./services/adjutant/behaviors/soft-stall-detector.js";
-import { execFile as execFileForStallDetector } from "child_process";
-import { createAutoDevelopStore } from "./services/auto-develop-store.js";
 import { createMemoryStore } from "./services/adjutant/memory-store.js";
-import { SignalAggregator } from "./services/adjutant/signal-aggregator.js";
-import { StimulusEngine, buildSituationPrompt, buildBootstrapPrompt, type StateSnapshot, type DeltaItem } from "./services/adjutant/stimulus-engine.js";
-import { handleWakeRouting } from "./services/adjutant/wake-routing.js";
+import { StimulusEngine } from "./services/adjutant/stimulus-engine.js";
+import { deliverScheduledWake } from "./services/adjutant/wake-routing.js";
+import { registerScheduleTools } from "./services/mcp-tools/schedules.js";
 import { getEventBus } from "./services/event-bus.js";
-
-import { ADJUTANT_TMUX_SESSION } from "./services/adjutant-spawner.js";
 import { registerMemoryTools } from "./services/mcp-tools/memory.js";
-import { registerCoordinationTools } from "./services/mcp-tools/coordination.js";
 import { registerPersonaTools } from "./services/mcp-tools/personas.js";
 import { createMemoryRouter } from "./routes/memory.js";
-import { resolveWorkspaceRoot } from "./services/workspace.js";
 import { CronScheduleStore } from "./services/adjutant/cron-schedule-store.js";
 
 const app = express();
@@ -159,7 +141,6 @@ setInterval(() => claudeSessions.sweep(), 60_000).unref();
 
 const memoryStore = createMemoryStore(messageDb);
 const cronScheduleStore = new CronScheduleStore(messageDb);
-const autoDevelopStore = createAutoDevelopStore(messageDb);
 
 app.use(ownPagesOnly);
 
@@ -205,20 +186,7 @@ const questionService = createQuestionService({
   conversationStore,
   messageStore,
   wsBroadcast,
-  // adj-181.19: inject the answer into the asking agent's live tmux session so it
-  // acts immediately instead of waiting to read its DM. No-ops gracefully when there
-  // is no live session.
-  notifyAgentSession: (agentId, text) => {
-    try {
-      const bridge = getSessionBridge();
-      for (const session of bridge.registry.findByName(agentId)) {
-        if (session.status === "offline") continue;
-        void bridge.sendInput(session.id, text).catch(() => {});
-      }
-    } catch {
-      // Session bridge not ready — agent will pull the answer from its DM.
-    }
-  },
+  // The answer goes to the asking agent as a DM, which its Claude sessions get through their hooks.
 });
 
 // Mission Control portfolio rollup (GET /api/overview/projects).
@@ -254,7 +222,6 @@ const bridgeBroker = new BridgeSessionBroker();
 const bridgeToolBridge = createBridgeToolBridge({
   messageStore,
   proposalStore,
-  autoDevelopStore,
   questionService,
   tasks: taskService,
   // adj-202.6.1 — the avatar RECALLS prior learnings/preferences/corrections via the
@@ -332,7 +299,6 @@ const bridgeRpcManager = createBridgeRpcManager({
         body,
         role: "agent",
         emitEvent: true,
-        deliveryText: `${BRIDGE_DIRECTIVE_PREFIX}${body}`,
       },
     );
     return {
@@ -341,17 +307,11 @@ const bridgeRpcManager = createBridgeRpcManager({
       deliveredToSessions: result.deliveredToSessions,
     };
   },
-  // adj-202.4.2/.3/.4 — more safe-write command tools, each reusing the REAL service:
-  // nudge → session bridge, answer_question → question-service, create_task
-  // → task-service. Reversible → no confirm gate; attributed to the coordinator; logged.
-  nudgeAgent: async (input) =>
-    nudgeAgentViaBridge({ agentId: await resolveBridgeAgent(input.agentId), message: input.message }),
+  // adj-202.4.3/.4 — more safe-write command tools, each reusing the REAL service:
+  // answer_question → question-service, create_task → task-service. Reversible → no
+  // confirm gate; attributed to the coordinator; logged.
   answerQuestion: (input) => answerQuestionViaBridge(questionService, input),
   createTask: async (input) => createTaskViaBridge(taskService, input),
-  // adj-202.4.5 — spawn_worker: HEAVY, so it reuses the REAL spawn service
-  // behind a read-back/confirm gate (no spawn unless confirm:true). decommission/destroy
-  // intentionally stay OUT of the avatar's toolset.
-  spawnWorker: (input) => spawnWorkerViaBridge(input),
   // adj-202.6.1 — the avatar LEARNS from the Commander: persist stated preferences/decisions,
   // reinforce reaffirmed memories, and capture corrections — all through the SAME adjutant
   // MemoryStore the MCP tools use. Reversible → no confirm gate; logged.
@@ -387,7 +347,7 @@ app.use(
     // client's FRESH session — a backend handler gets no video (the adj-207.5.4 device failure).
     getFrontendViewerCreds: (sessionId, sessionKey) => bridgeBroker.getFrontendViewerCreds(sessionId, sessionKey),
     // adj-202: the iOS/default avatar selects no project, so default its project-scoped tools
-    // (get_project_state, list_tasks, get_auto_develop_status) to "adjutant" — otherwise they
+    // (get_project_state, list_tasks) to "adjutant" — otherwise they
     // error PROJECT_REQUIRED. getProject resolves the name; the dashboard still passes its own.
     defaultProjectId: "adjutant",
     // adj-202.6.4 — open each iOS/default session already knowing the Commander (memory seed).
@@ -408,8 +368,6 @@ app.use("/api/status", statusRouter);
 app.use("/api/tunnel", tunnelRouter);
 app.use("/api/voice", voiceRouter);
 app.use("/api/sessions", sessionsRouter);
-app.use("/api/swarms", swarmsRouter);
-app.use("/api/permissions", permissionsRouter);
 app.use("/api/costs", costsRouter);
 
 // Stores were initialized above (before the webhook router); mount their routes here.
@@ -421,7 +379,7 @@ app.use("/api/messages", createMessagesRouter(messageStore));
 app.use("/api/uploads", createUploadsRouter(uploadService));
 app.use("/api/conversations", createConversationsRouter(conversationStore, messageStore));
 app.use("/api/channels", createChannelsRouter(conversationStore));
-app.use("/api/projects", createProjectsRouter({ proposalStore, autoDevelopStore, taskService }));
+app.use("/api/projects", createProjectsRouter({ taskService }));
 app.use("/api/overview", createOverviewRouter(messageStore, coordinationOverviewService));
 app.use("/api/proposals", createProposalsRouter(proposalStore));
 // adj-j7az6 — Artifacts REST API (authed owner surface). Public /a/:token is mounted
@@ -456,50 +414,15 @@ app.use("/api/callsigns", createCallsignsRouter(callsignToggleService));
 // Initialize cost tracker with SQLite database
 initCostTracker(messageDb);
 
-// Initialize event-driven cost extraction (subscribes to agent:status_changed)
-initEventDrivenCostExtraction();
-
-// Wire auto-develop events to timeline persistence + product owner assignment
+// Put proposal and persona events on the timeline
 {
   const bus = getEventBus();
-  bus.on("project:auto_develop_enabled", (data) => {
-    eventStore.insertEvent({
-      eventType: "auto_develop_enabled",
-      agentId: "system",
-      action: `Auto-develop enabled for ${data.projectName}`,
-      detail: { projectId: data.projectId, projectName: data.projectName, visionContext: data.visionContext ?? null },
-    });
-
-    // Auto-assign coordinator as product owner when auto-develop is enabled
-    if (!data.resumeFromPause) {
-      setAutoDevelopProductOwner(data.projectId, "adjutant-coordinator");
-    }
-  });
-  bus.on("project:auto_develop_disabled", (data) => {
-    eventStore.insertEvent({
-      eventType: "auto_develop_disabled",
-      agentId: "system",
-      action: `Auto-develop disabled for ${data.projectName}`,
-      detail: { projectId: data.projectId, projectName: data.projectName },
-    });
-
-    // Clear product owner when auto-develop is disabled
-    clearAutoDevelopProductOwner(data.projectId);
-  });
   bus.on("proposal:completed", (data) => {
     eventStore.insertEvent({
       eventType: "proposal_completed",
       agentId: "system",
       action: "Proposal completed",
       detail: { proposalId: data.proposalId, projectId: data.projectId },
-    });
-  });
-  bus.on("auto_develop:phase_changed", (data) => {
-    eventStore.insertEvent({
-      eventType: "auto_develop_phase_changed",
-      agentId: "system",
-      action: `Phase: ${data.previousPhase} → ${data.newPhase}`,
-      detail: { projectId: data.projectId, previousPhase: data.previousPhase, newPhase: data.newPhase, cycleId: data.cycleId },
     });
   });
   bus.on("persona:created", (data) => {
@@ -511,9 +434,6 @@ initEventDrivenCostExtraction();
     });
   });
 }
-
-// Proposal completion is coordinator-driven in VALIDATE phase (adj-153): the coordinator
-// marks proposals complete after QA passes, never a listener on task:completed.
 
 // Prune events older than 7 days on startup, then every 6 hours
 const PRUNE_DAYS = 7;
@@ -555,9 +475,6 @@ const BIND_HOST = process.env["ADJUTANT_BIND_HOST"] ?? "127.0.0.1";
 // accepted the raw string), so normalize what PORT may hold from the env.
 const PORT_NUMBER = typeof PORT === "number" ? PORT : Number.parseInt(PORT, 10);
 
-// The coordinator is an agent that the server starts and keeps running by itself.
-const COORDINATOR_ENABLED = process.env["ADJUTANT_COORDINATOR"] !== "off";
-
 const server = app.listen(PORT_NUMBER, BIND_HOST, (error) => {
   // Express also calls this when the port is taken, usually by another Adjutant. Going on would
   // have two of them work on the same data.
@@ -583,13 +500,12 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, (error) => {
   // Wire the conversation store so room-scoped channel fan-out can resolve
   // membership (adj-164.4.3).
   setConversationStore(conversationStore);
-  const terminalWss = initTerminalStream(server);
 
   // Centralized WebSocket upgrade routing — prevents multi-WSS conflicts
   // where competing WSS instances call abortHandshake() on each other's sockets
   server.on("upgrade", (req, socket, head) => {
     const path = req.url?.split("?")[0] ?? "";
-    const wss = { "/ws/chat": chatWss, "/api/terminal/stream": terminalWss }[path];
+    const wss = path === "/ws/chat" ? chatWss : undefined;
     if (wss && mayAnswer(path, req.headers)) {
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
     } else {
@@ -597,11 +513,8 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, (error) => {
     }
   });
 
-  // Initialize Adjutant Core — event-driven behavior dispatch
-  // NOTE: adjutantState and stimulusEngine must be created BEFORE
-  // spawnAdjutant() so the tool registrar is ready when agents connect.
-  // (adj-083 Bug 1: MCP tool registration race condition)
-  const projectRoot = resolveWorkspaceRoot();
+  // Initialize Adjutant Core — event-driven behavior dispatch. It is created before the tool
+  // registrar so that the tools are ready when agents connect (adj-083).
   const adjutantState = createAdjutantState(messageDb);
 
   // On server restart, no agents are connected — mark all as disconnected.
@@ -614,32 +527,6 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, (error) => {
   const behaviorRegistry = new BehaviorRegistry();
 
   behaviorRegistry.register(agentLifecycleBehavior);
-  if (COORDINATOR_ENABLED) behaviorRegistry.register(createHealthMonitorBehavior(projectRoot));
-  // adj-y2vq PART B: detect + auto-recover mid-session soft-stalls.
-  const tmuxForStall = (args: string[]): Promise<string> =>
-    new Promise((resolve) => {
-      execFileForStallDetector("tmux", args, { encoding: "utf8" }, (err, stdout) => {
-        resolve(err ? "" : stdout);
-      });
-    });
-  behaviorRegistry.register(
-    createSoftStallDetector({
-      listSessions: () =>
-        getSessionBridge()
-          .listSessions()
-          .map((s) => ({
-            id: s.id,
-            name: s.name,
-            status: s.status,
-            tmuxPane: s.tmuxPane,
-            lastActivity: new Date(s.lastActivity),
-          })),
-      capturePane: (pane) => tmuxForStall(["capture-pane", "-t", pane, "-p"]),
-      sendEnter: async (pane) => {
-        await tmuxForStall(["send-keys", "-t", pane, "Enter"]);
-      },
-    }),
-  );
   behaviorRegistry.register(createSessionRetrospective(memoryStore, taskService));
   behaviorRegistry.register(createMemoryReviewer(memoryStore));
   behaviorRegistry.register(createSelfImprover(memoryStore, proposalStore));
@@ -647,13 +534,8 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, (error) => {
   initAdjutantCore({ registry: behaviorRegistry, state: adjutantState, comm: adjutantComm });
   logInfo("Adjutant Core initialized with event-driven behaviors");
 
-  // Signal Aggregator + Stimulus Engine — replaces periodic-summary
-  const signalAggregator = new SignalAggregator();
+  // The stimulus engine runs the schedules that sessions set for themselves.
   const stimulusEngine = new StimulusEngine();
-
-  // Register stimulus-dependent behaviors (must come after stimulusEngine creation)
-  behaviorRegistry.register(createIdleProposalNudge(stimulusEngine, proposalStore));
-  behaviorRegistry.register(createAutoDevelopLoop(stimulusEngine, proposalStore, autoDevelopStore));
 
   // Mount schedules route (needs both cronScheduleStore and stimulusEngine)
   app.use("/api/schedules", createSchedulesRouter(cronScheduleStore, stimulusEngine));
@@ -662,8 +544,8 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, (error) => {
   stimulusEngine.loadRecurringSchedules(cronScheduleStore);
   logInfo("Recurring schedules loaded from DB");
 
-  // Set tool registrar BEFORE MCP init and agent spawn so that any
-  // connecting agent gets a fully-tooled MCP server.
+  // Set tool registrar BEFORE MCP init so that any connecting agent gets a
+  // fully-tooled MCP server.
   // (adj-083 Bug 1: fixes race where agent gets zero tools)
   setToolRegistrar((server) => {
     // syl-j8fa.7: direct_message validates its recipient against the live roster using
@@ -678,9 +560,8 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, (error) => {
     registerQueryTools(server, messageStore, taskService);
     registerProposalTools(server, proposalStore);
     registerArtifactTools(server, artifactStore);
-    registerAutoDevelopTools(server, proposalStore, autoDevelopStore, { adjutantState, stimulusEngine, taskService });
     registerMemoryTools(server, memoryStore, { getAgentBySession });
-    registerCoordinationTools(server, adjutantState, messageStore, taskService, stimulusEngine, eventStore, cronScheduleStore);
+    registerScheduleTools(server, cronScheduleStore, stimulusEngine);
     registerPersonaTools(server, personaService);
     registerQuestionTools(server, questionService);
   });
@@ -706,179 +587,17 @@ const server = app.listen(PORT_NUMBER, BIND_HOST, (error) => {
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
 
-  // Wire spawn health checks — cancel pending timers when agents connect via MCP
-  wireSpawnHealthChecks();
-
-  // Initialize message delivery (flushes pending messages when agents connect)
-  initMessageDelivery(messageStore, adjutantState);
-
   // Message agents when someone assigns them a task
   initTaskAssignNotification(messageStore);
 
-  // Initialize Session Bridge v2 (tmux session management)
-  // init() loads persisted sessions, verifies tmux state, and auto-creates
-  // a Claude Code session if none are alive for the project root.
-  // spawnAdjutant is called AFTER setToolRegistrar to prevent race condition.
-  const bridge = getSessionBridge();
-
-  // adj-163: Wire cleanup dependencies so session death invalidates schedules/watches
-  bridge.lifecycle.setCronScheduleStore(cronScheduleStore);
-  bridge.lifecycle.setStimulusEngine(stimulusEngine);
-
-  bridge
-    .init()
-    .then(() => (COORDINATOR_ENABLED ? spawnAdjutant(projectRoot) : undefined))
-    .catch((err) => {
-      logInfo("session bridge init failed (non-fatal)", { error: String(err) });
-    });
-
-  // Wire critical signals from aggregator to stimulus engine
-  signalAggregator.onCritical((signal) => {
-    stimulusEngine.handleCriticalSignal(signal);
-  });
-
-  // Connect aggregator to EventBus
-  // Skip coordinator:action to prevent feedback loop — the adjutant's own
-  // actions should not re-enter the signal aggregator or trigger watches.
-  getEventBus().onAny((event, data) => {
-    if (event === "coordinator:action") return;
-    signalAggregator.ingest(event, data);
-    // Also trigger watches in the stimulus engine
-    stimulusEngine.triggerWatch(event, data);
-  });
-
-  // Stimulus engine wake callback — adj-163.2: route to correct agent session
+  // A schedule that fires sends its session a message with the reason.
   stimulusEngine.onWake((reason) => {
-    const bridge = getSessionBridge();
-
-    void handleWakeRouting(reason, {
-      coordinatorTmuxSession: ADJUTANT_TMUX_SESSION,
-
-      findByTmuxSession: (tmux) => bridge.registry.findByTmuxSession(tmux),
-
-      sendInput: (sessionId, text) => bridge.sendInput(sessionId, text),
-
-      disableSchedule: (scheduleId) => {
-        cronScheduleStore.disable(scheduleId);
-      },
-
-      // Build the full coordinator situation prompt (unchanged from pre-adj-163.2)
-      buildCoordinatorPrompt: (wakeReason) => {
-        const profiles = adjutantState.getAllAgentProfiles();
-        const openTasks = [...taskService.countOpenByProject().values()];
-        const stateSnapshot: StateSnapshot = {
-          activeAgents: profiles.filter(p => p.disconnectedAt === null).length,
-          workingAgents: profiles.filter(p => p.lastStatus === "working").length,
-          blockedAgents: profiles.filter(p => p.lastStatus === "blocked").length,
-          idleAgents: profiles.filter(p => p.lastStatus === "idle").length,
-          tasksInProgress: openTasks.reduce((sum, counts) => sum + counts.inProgress, 0),
-          tasksTodo: openTasks.reduce((sum, counts) => sum + counts.todo, 0),
-        };
-
-        const lastNudgeAt = stimulusEngine.getLastNudgeAt();
-        const delta: DeltaItem[] = [];
-        if (lastNudgeAt) {
-          const recentEvents = eventStore.getEvents({ after: lastNudgeAt, limit: 20 });
-          for (const evt of recentEvents) {
-            const detail = evt.detail;
-            switch (evt.eventType) {
-              case "status_change":
-                delta.push({
-                  category: "agent",
-                  summary: `${evt.agentId}: ${String(detail?.["previousStatus"] ?? "?")} → ${String(detail?.["status"] ?? "?")}`,
-                  timestamp: evt.createdAt,
-                });
-                break;
-              case "announcement":
-                delta.push({
-                  category: "announcement",
-                  summary: `${evt.agentId}: ${evt.action}`,
-                  timestamp: evt.createdAt,
-                });
-                break;
-              case "auto_develop_phase_changed":
-                delta.push({
-                  category: "phase",
-                  summary: `${String(detail?.["previousPhase"] ?? "?")} → ${String(detail?.["newPhase"] ?? "?")}`,
-                  timestamp: evt.createdAt,
-                });
-                break;
-              case "task_created":
-              case "task_updated":
-              case "task_completed":
-              case "task_deleted":
-                delta.push({
-                  category: "task",
-                  summary: evt.action,
-                  timestamp: evt.createdAt,
-                });
-                break;
-              case "proposal_completed":
-                delta.push({
-                  category: "proposal",
-                  summary: `Proposal completed: ${String(detail?.["proposalId"] ?? "?")}`,
-                  timestamp: evt.createdAt,
-                });
-                break;
-              default:
-                delta.push({
-                  category: evt.eventType.replace(/_/g, " "),
-                  summary: evt.action,
-                  timestamp: evt.createdAt,
-                });
-            }
-          }
-        }
-
-        return buildSituationPrompt({
-          wakeReason: wakeReason.reason ?? wakeReason.type,
-          signals: wakeReason.signal ? [wakeReason.signal] : [],
-          contextSnapshot: signalAggregator.drain(),
-          stateSnapshot,
-          pendingSchedule: stimulusEngine.getPendingSchedule(),
-          recentDecisions: adjutantState.getRecentDecisions(5),
-          delta,
-        });
-      },
-
-      onCoordinatorSuccess: (wakeReason) => {
-        stimulusEngine.markNudgeSent();
-        adjutantState.logDecision({
-          behavior: "stimulus-engine",
-          action: `wake_${wakeReason.type}`,
-          target: wakeReason.reason ?? null,
-          reason: wakeReason.signal ? `signal: ${wakeReason.signal.event}` : null,
-        });
+    deliverScheduledWake(reason, {
+      send: (to, body) => {
+        deliverDirectMessage({ store: messageStore }, { from: "adjutant", to, body, role: "agent" });
       },
     });
   });
-
-  // Bootstrap prompt — fires 60s after startup to orient the adjutant
-  const BOOTSTRAP_DELAY_MS = 60_000;
-  setTimeout(() => {
-    const bridge = getSessionBridge();
-    const session = bridge.registry.findByTmuxSession(ADJUTANT_TMUX_SESSION);
-    if (!session) {
-      logInfo("StimulusEngine: bootstrap skipped — no adjutant session");
-      return;
-    }
-    const bootstrapPrompt = buildBootstrapPrompt();
-    bridge.sendInput(session.id, bootstrapPrompt).then((success) => {
-      if (success) {
-        adjutantState.logDecision({
-          behavior: "stimulus-engine",
-          action: "bootstrap",
-          target: ADJUTANT_TMUX_SESSION,
-          reason: "Startup orientation prompt",
-        });
-        logInfo("StimulusEngine: bootstrap prompt sent");
-      }
-    }).catch(() => {
-      logInfo("StimulusEngine: bootstrap prompt failed");
-    });
-  }, BOOTSTRAP_DELAY_MS);
-
-  logInfo("StimulusEngine: connected to EventBus + SignalAggregator");
 
   // Prune old decisions on startup, then every 6 hours (reuse PRUNE_INTERVAL_MS)
   const DECISION_PRUNE_DAYS = 30;

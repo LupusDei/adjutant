@@ -125,7 +125,7 @@ describe("agents routes", () => {
       // The Adjudicator case: MCP list_agents showed it, REST did not, and the
       // coordinator concluded a real agent did not exist. Both must agree.
       vi.mocked(getFleetRoster).mockResolvedValue([
-        { ...createMockAgent({ id: "kerrigan", name: "kerrigan" }), transport: "tmux", injectable: true },
+        { ...createMockAgent({ id: "kerrigan", name: "kerrigan" }), transport: "claude", injectable: true },
         {
           ...createMockAgent({ id: "Adjudicator", name: "Adjudicator", project: null, status: "idle" }),
           isLive: true,

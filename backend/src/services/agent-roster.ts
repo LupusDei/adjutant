@@ -16,12 +16,13 @@
  * of their own, listed as live agents.
  *
  * THE DISTINCTION, MADE EXPLICIT. An agent IDENTITY (something that exists in
- * the fleet and can be messaged) is not an injectable SESSION (a local tmux pane
- * this box can type into). Conflating them is the whole bug, so every entry
- * carries both facts as data:
- *   - `transport`  — how we reach it: "tmux" (local session) or "mcp" (connection only)
- *   - `injectable` — whether prompt injection (`direct_message`) is even possible
- * Consumers stop guessing from which endpoint they happened to call.
+ * the fleet and can be messaged) is not a SESSION that Adjutant hands messages
+ * to. Every entry carries both facts as data:
+ *   - `transport`  — "claude": a Claude Code session that reports through the
+ *                    plugin's hooks, which get it its messages; "mcp": a
+ *                    connection only, which reads its messages itself
+ *   - `injectable` — whether Adjutant hands messages to the session
+ *                    (`direct_message`)
  *
  * ANONYMOUS SESSIONS ARE NOT AGENTS. They remain fully tracked as MCP connections
  * (and reaped as such) but are never promoted to roster entries — they polluted
@@ -35,9 +36,9 @@ import type { CrewMember, CrewMemberStatus } from "../types/index.js";
 
 /** How the fleet can reach an agent. */
 export type AgentTransport =
-  /** A local tmux/bridge session exists: messageable AND injectable. */
-  | "tmux"
-  /** A live MCP connection with no local session: messageable, NOT injectable. */
+  /** A Claude Code session that reports through the plugin's hooks: they hand it its messages. */
+  | "claude"
+  /** A live MCP connection with no such session: it has to read its messages itself. */
   | "mcp";
 
 export interface RosterEntry extends CrewMember {
@@ -45,10 +46,9 @@ export interface RosterEntry extends CrewMember {
   connectedAt?: string;
   transport: AgentTransport;
   /**
-   * Whether a prompt can be injected into a local session for this agent.
-   * False for every off-platform/MCP-only agent — `send_message` is the
-   * transport for those, and callers must say so instead of claiming the
-   * agent does not exist.
+   * Whether Adjutant hands messages to this agent's session. False for every
+   * MCP-only agent — `send_message` is the transport for those, and callers
+   * must say so instead of claiming the agent does not exist.
    */
   injectable: boolean;
 }
@@ -63,7 +63,7 @@ const MCP_STATUS_TO_CREW: Record<string, CrewMemberStatus> = {
 /**
  * Every agent the fleet knows about, from every transport, once.
  *
- * Never throws and never returns a partial view silently: if the tmux roster
+ * Never throws and never returns a partial view silently: if the sessions
  * cannot be read, connected agents are still reported. Losing the local listing
  * must not be reported as "those agents do not exist" — that mistake is the
  * whole point of this module.
@@ -83,22 +83,21 @@ export async function getFleetRoster(): Promise<RosterEntry[]> {
 
   const roster = new Map<string, RosterEntry>();
 
-  // 1. Agents with a local session. These keep everything agents-service
-  //    computed (status enrichment, cost, persona, stale markers) and only gain
-  //    the live connection's session id.
+  // 1. Agents with a Claude session. These keep everything agents-service
+  //    computed (status, title, persona) and gain the time they connected.
   for (const member of sessionAgents) {
     const conn = connectionByAgent.get(member.id) ?? connectionByAgent.get(member.name);
     roster.set(member.id, {
       ...member,
-      ...(conn ? { sessionId: conn.sessionId, connectedAt: conn.connectedAt.toISOString() } : {}),
-      transport: "tmux",
+      ...(conn ? { connectedAt: conn.connectedAt.toISOString() } : {}),
+      transport: "claude",
       injectable: true,
     });
   }
 
-  // 2. Identities that are connected but have no local session — worktree
-  //    agents, off-platform clients (Grok, iOS, anything speaking MCP). These
-  //    were invisible to REST entirely.
+  // 2. Identities that are connected but have no Claude session reporting —
+  //    agents started before the plugin had hooks, off-platform clients (Grok,
+  //    anything speaking MCP).
   for (const conn of connections) {
     if (roster.has(conn.agentId)) continue;
 

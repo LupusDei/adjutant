@@ -1,55 +1,26 @@
 /**
- * Agents service for Adjutant.
- *
- * Retrieves and transforms agent information into CrewMember format
- * for the dashboard display, from tmux sessions and MCP status.
+ * The agents the apps list: one for each open Claude Code session, as the plugin's hooks report
+ * it, with what the agent itself reported over MCP.
  */
 
 import { getEventBus } from "./event-bus.js";
-import { listTmuxSessions } from "./tmux.js";
-import { getSessionBridge } from "./session-bridge.js";
+import { getClaudeSessionService, type ClaudeSession } from "./claude-session-service.js";
 import { getConnectedAgents } from "./mcp-server.js";
 import { getAgentStatuses } from "./mcp-tools/status.js";
-import { projectAt } from "./project-folders.js";
-import { listProjects } from "./projects-service.js";
-import { getSessionCost, estimateContextPercent } from "./cost-tracker.js";
 import { getPersonaService } from "./persona-service.js";
-import type { CrewMember, CrewMemberStatus, AgentType } from "../types/index.js";
-
-// ============================================================================
-// Types
-// ============================================================================
-
-/**
- * Result type for agents service operations.
- */
-/** @deprecated Use ServiceResult<T> from types/service-result.js */
+import type { CrewMember, CrewMemberStatus } from "../types/index.js";
 import type { ServiceResult } from "../types/service-result.js";
+
+/** @deprecated Use ServiceResult<T> from types/service-result.js */
 export type AgentsServiceResult<T> = ServiceResult<T>;
 
-/**
- * Enriches CrewMembers with session data from the SessionBridge.
- * Adds lastActivity, worktreePath, sessionId, and swarm metadata.
- */
-function enrichWithSessionData(members: CrewMember[]): void {
-  const bridge = getSessionBridge();
-  const sessions = bridge.listSessions();
-
-  for (const member of members) {
-    // Match by session ID (if already set) or by name
-    const session = member.sessionId
-      ? sessions.find((s) => s.id === member.sessionId)
-      : sessions.find((s) => s.name === member.name);
-
-    if (session) {
-      if (!member.sessionId) member.sessionId = session.id;
-      member.lastActivity = session.lastActivity;
-      if (session.workspaceType === "worktree") {
-        member.worktreePath = session.projectPath;
-      }
-    }
-  }
-}
+/** How a session's status reads in the list of agents, which the iPhone app also reads. */
+const SESSION_STATUS: Record<ClaudeSession["status"], CrewMemberStatus> = {
+  working: "working",
+  waiting: "blocked",
+  finished: "idle",
+  ended: "offline",
+};
 
 // ============================================================================
 // Status Change Tracking
@@ -91,83 +62,19 @@ function emitStatusChanges(agents: CrewMember[]): void {
 // ============================================================================
 
 /**
- * Enriches existing CrewMembers with MCP status data.
- * Updates status and currentTask from the in-memory agentStatuses map
- * populated by set_status MCP tool calls.
- *
- * Agents that have a tmux session but no MCP connection yet are marked
- * as "booting" — they're alive but not ready to receive work.
- *
- * Only applies MCP status for agents with an active MCP connection to
- * avoid applying stale status from disconnected agents.
+ * Add what agents reported with set_status, and whether they are connected over MCP. A task an
+ * agent named itself says more than the session's title, so it wins.
  */
 function enrichWithMcpStatus(members: CrewMember[]): void {
   const statuses = getAgentStatuses();
   const connectedIds = new Set(getConnectedAgents().map((c) => c.agentId));
 
-  const statusMap: Record<string, CrewMemberStatus> = {
-    working: "working",
-    blocked: "blocked",
-    idle: "idle",
-    done: "idle",
-  };
-
   for (const member of members) {
-    // Skip offline agents — they don't need MCP enrichment
-    if (member.status === "offline") continue;
-
-    const isLive = connectedIds.has(member.id) || connectedIds.has(member.name);
-    const mcpStatus = statuses.get(member.id) ?? statuses.get(member.name);
-
-    // adj-pyhm4: expose the live/stale distinction + last-seen timestamp so the
-    // UI/coordinator can show a stale marker instead of pretending a
-    // disconnected agent is live (or falsely showing everyone booting after a
-    // backend restart).
-    member.isLive = isLive;
-    if (mcpStatus) member.lastSeen = mcpStatus.updatedAt;
-
-    if (!mcpStatus) {
-      // No status at all: a tmux session with no live connection and no known
-      // (persisted) status → genuinely still bootstrapping.
-      if (!isLive) {
-        member.status = "booting";
-        member.currentTask = "Initializing — loading MCP tools...";
-      }
-      continue;
-    }
-
-    // We have a status — live OR persisted last-known (adj-pyhm4 hydration).
-    // Apply it either way; `isLive=false` flags a last-known value as stale.
-    const mapped = statusMap[mcpStatus.status];
-    if (mapped) {
-      member.status = mapped;
-    }
-    if (mcpStatus.task) {
-      member.currentTask = mcpStatus.task;
-    }
-  }
-}
-
-// ============================================================================
-// Cost Data Enrichment
-// ============================================================================
-
-/**
- * Enriches CrewMembers with cost and context window data from CostTracker.
- * Only sets cost/contextPercent for online agents that have a sessionId
- * with corresponding cost data. Offline agents are skipped.
- */
-function enrichWithCostData(members: CrewMember[]): void {
-  for (const member of members) {
-    if (member.status === "offline") continue;
-    if (!member.sessionId) continue;
-
-    const costEntry = getSessionCost(member.sessionId);
-    if (!costEntry) continue;
-
-    member.cost = costEntry.cost;
-    // Prefer direct context % from Claude Code status bar over estimated
-    member.contextPercent = costEntry.contextPercent ?? estimateContextPercent(costEntry);
+    member.isLive = connectedIds.has(member.id);
+    const reported = statuses.get(member.id);
+    if (!reported) continue;
+    member.lastSeen = reported.updatedAt;
+    if (reported.task) member.currentTask = reported.task;
   }
 }
 
@@ -196,85 +103,46 @@ function enrichWithPersonaData(members: CrewMember[]): void {
 // Service Functions
 // ============================================================================
 
-/**
- * Gets all agents as CrewMember list for the dashboard.
- * Discovers agents from tmux sessions + managed sessions.
- * Merges MCP-connected agents so all active agents are visible.
- * Emits agent:status_changed events when agent statuses change.
- */
-export async function getAgents(): Promise<AgentsServiceResult<CrewMember[]>> {
-  return await getTmuxAgents();
+/** One entry per name: a name can have more than one open session, and the newest one counts. */
+function membersFromSessions(sessions: ClaudeSession[]): CrewMember[] {
+  const byAgent = new Map<string, CrewMember>();
+  for (const session of sessions) {
+    if (session.status === "ended" || byAgent.has(session.agentId)) continue;
+    const member: CrewMember = {
+      id: session.agentId,
+      name: session.agentId,
+      type: "agent",
+      project: session.projectName,
+      status: SESSION_STATUS[session.status],
+      sessionId: session.id,
+      lastActivity: session.lastActivityAt,
+    };
+    if (session.title) member.currentTask = session.title;
+    byAgent.set(session.agentId, member);
+  }
+  return [...byAgent.values()];
 }
 
 /**
- * Discovers agents from tmux sessions for swarm mode.
- * Merges tmux session data with managed session data from the SessionBridge.
+ * The agents with an open Claude Code session, sorted by name. Emits agent:status_changed when a
+ * status changed since the last call.
  */
-async function getTmuxAgents(): Promise<AgentsServiceResult<CrewMember[]>> {
+export function getAgents(): Promise<AgentsServiceResult<CrewMember[]>> {
   try {
-    const tmuxSessions = await listTmuxSessions();
-    const bridge = getSessionBridge();
-    const managedSessions = bridge.listSessions();
-
-    const crewMembers: CrewMember[] = [];
-    const projects = listProjects().data ?? [];
-
-    // Build a set of tmux sessions already tracked by managed sessions
-    const managedTmuxSessions = new Set(
-      managedSessions.map((s) => s.tmuxSession)
-    );
-
-    // Add managed sessions as agents
-    for (const session of managedSessions) {
-      const isRunning = tmuxSessions.has(session.tmuxSession);
-      const member: CrewMember = {
-        id: session.name,
-        name: session.name,
-        type: "crew" as AgentType,
-        project: projectAt(session.projectPath, projects)?.name ?? "",
-        status: isRunning
-          ? session.status === "working"
-            ? "working"
-            : "idle"
-          : "offline",
-        sessionId: session.id,
-        lastActivity: session.lastActivity,
-      };
-      if (session.workspaceType === "worktree") {
-        member.worktreePath = session.projectPath;
-      }
-      crewMembers.push(member);
-    }
-
-    // Add unmanaged tmux sessions (e.g. user-created tmux sessions running claude)
-    for (const tmuxName of tmuxSessions) {
-      if (managedTmuxSessions.has(tmuxName)) continue;
-      // Only include sessions that look like agent sessions
-      if (!tmuxName.includes("claude") && !tmuxName.includes("agent")) continue;
-
-      crewMembers.push({
-        id: tmuxName,
-        name: tmuxName,
-        type: "crew" as AgentType,
-        project: "",
-        status: "idle",
-      });
-    }
-
-    enrichWithSessionData(crewMembers);
-    enrichWithMcpStatus(crewMembers);
-    enrichWithCostData(crewMembers);
-    enrichWithPersonaData(crewMembers);
-    crewMembers.sort((a, b) => a.name.localeCompare(b.name));
-    emitStatusChanges(crewMembers);
-    return { success: true, data: crewMembers };
+    // The list is newest activity first, so each name keeps its newest session.
+    const members = membersFromSessions(getClaudeSessionService()?.list() ?? []);
+    enrichWithMcpStatus(members);
+    enrichWithPersonaData(members);
+    members.sort((a, b) => a.name.localeCompare(b.name));
+    emitStatusChanges(members);
+    return Promise.resolve({ success: true, data: members });
   } catch (err) {
-    return {
+    return Promise.resolve({
       success: false,
       error: {
-        code: "TMUX_AGENTS_ERROR",
-        message: err instanceof Error ? err.message : "Failed to discover tmux agents",
+        code: "AGENTS_ERROR",
+        message: err instanceof Error ? err.message : "Failed to list agents",
       },
-    };
+    });
   }
 }

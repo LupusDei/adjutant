@@ -40,7 +40,6 @@ const ENVIRONMENT = {
   // Keeps the API from reading backend/.env, where the real keys are.
   DOTENV_CONFIG_PATH: "/dev/null",
   ADJUTANT_PROJECT_ROOT: PROJECT,
-  ADJUTANT_COORDINATOR: "off",
   PORT: String(API_PORT),
   VITE_PORT: String(WEB_PORT),
   VITE_API_PORT: String(API_PORT),
@@ -55,10 +54,8 @@ const ENVIRONMENT = {
 function prepareFolder() {
   mkdirSync(ENVIRONMENT.HOME, { recursive: true });
   mkdirSync(join(FOLDER, "bin"), { recursive: true });
-  for (const program of ["tmux", "claude", "ngrok", "pkill"]) {
-    // The API keeps asking tmux for its sessions, and there are none.
-    const noSessions = program === "tmux" ? '[ "$1" = list-sessions ] && exit 0\n' : "";
-    const standIn = `#!/bin/sh\n${noSessions}echo "${program} does nothing in the sandbox" >&2\nexit 1\n`;
+  for (const program of ["claude", "ngrok", "pkill"]) {
+    const standIn = `#!/bin/sh\necho "${program} does nothing in the sandbox" >&2\nexit 1\n`;
     writeFileSync(join(FOLDER, "bin", program), standIn, { mode: 0o755 });
   }
 
@@ -104,6 +101,9 @@ function stop(code) {
   for (const server of running) server.kill();
 }
 
+/** Process ids of the servers, which stand in for Claude Code processes below. */
+const pids = [];
+
 function start(folder, command) {
   const server = spawn(process.execPath, command, {
     cwd: join(REPO, folder),
@@ -111,6 +111,7 @@ function start(folder, command) {
     stdio: ["ignore", "inherit", "inherit"],
   });
   running.add(server);
+  pids.push(server.pid);
   server.once("exit", (code) => {
     running.delete(server);
     stop(code ?? 0);
@@ -145,6 +146,21 @@ async function connectAgent(name) {
       return answer;
     },
   };
+}
+
+/**
+ * Reports a Claude Code session the way the plugin's hooks do. Adjutant ends a session whose
+ * process is gone, so each pretend session borrows a process of the sandbox that keeps running.
+ */
+async function reportSession(agent, pid, hooks) {
+  for (const [hook_event_name, more] of hooks) {
+    const query = new URLSearchParams({ pid: String(pid), agent });
+    await fetch(`${API}/hooks/claude?${query}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: `sandbox-${agent}`, hook_event_name, cwd: PROJECT, ...more }),
+    });
+  }
 }
 
 /** As the browser does it: through the web app, and saying which page it comes from. */
@@ -224,6 +240,16 @@ start("backend", ["node_modules/tsx/dist/cli.mjs", "watch", "--clear-screen=fals
 start("frontend", ["node_modules/vite/bin/vite.js", "--clearScreen", "false"]);
 await untilReady(`${API}/health`);
 await untilReady(WEB);
+
+await reportSession("raynor", process.pid, [
+  ["SessionStart", { source: "startup" }],
+  ["UserPromptSubmit", { prompt: "Print the receipt after a card payment" }],
+]);
+await reportSession("nova", pids[1], [
+  ["SessionStart", { source: "startup" }],
+  ["UserPromptSubmit", { prompt: "Correct the price of the oat milk" }],
+  ["Notification", { notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" }],
+]);
 
 const raynor = await connectAgent("raynor");
 const nova = await connectAgent("nova");

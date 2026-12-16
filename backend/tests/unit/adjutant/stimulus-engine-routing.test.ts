@@ -1,10 +1,5 @@
 /**
- * Tests for adj-163.2: Wake routing — deliver to correct agent.
- *
- * Verifies that the onWake callback in index.ts routes wakes to the
- * correct tmux session based on reason.targetTmuxSession, falls back
- * to the coordinator, and auto-disables schedules on dead sessions
- * or delivery failures.
+ * Wake routing: a schedule that fires sends its agent a message with the reason.
  */
 
 // Suppress logging
@@ -70,292 +65,31 @@ describe("WakeReason — targetAgent fields from recurring schedule", () => {
 });
 
 // ============================================================================
-// adj-163.2.2 + adj-163.2.3: Wake routing logic
-// These test the routing function extracted from index.ts onWake callback.
+// Delivering a schedule's wake as a message
 // ============================================================================
 
-// We import the routing function that will be extracted for testability.
-// The actual wiring in index.ts calls this function.
-import {
-  handleWakeRouting,
-  type WakeRoutingDeps,
-} from "../../../src/services/adjutant/wake-routing.js";
+import { deliverScheduledWake } from "../../../src/services/adjutant/wake-routing.js";
 
-describe("handleWakeRouting", () => {
-  const COORDINATOR_TMUX = "adjutant-coordinator";
+describe("deliverScheduledWake", () => {
+  it("sends the schedule's agent a message with the reason", () => {
+    const send = vi.fn();
+    deliverScheduledWake(
+      { type: "recurring", reason: "Check the build", targetAgent: "kerrigan", scheduleId: "sched-1" },
+      { send },
+    );
 
-  function makeDeps(overrides: Partial<WakeRoutingDeps> = {}): WakeRoutingDeps {
-    return {
-      coordinatorTmuxSession: COORDINATOR_TMUX,
-      findByTmuxSession: vi.fn().mockReturnValue({ id: "session-1" }),
-      sendInput: vi.fn().mockResolvedValue(true),
-      disableSchedule: vi.fn(),
-      buildCoordinatorPrompt: vi.fn().mockReturnValue("SITUATION -- full prompt here"),
-      onCoordinatorSuccess: vi.fn(),
-      ...overrides,
-    };
-  }
-
-  // ========================================================================
-  // adj-163.2.2: Non-coordinator routing
-  // ========================================================================
-
-  describe("non-coordinator wake routing", () => {
-    it("should deliver [SCHEDULED REMINDER] to the target agent session", async () => {
-      const deps = makeDeps();
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Check build status",
-        targetAgent: "nova",
-        targetTmuxSession: "tmux-nova-123",
-        scheduleId: "sched-1",
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.findByTmuxSession).toHaveBeenCalledWith("tmux-nova-123");
-      expect(deps.sendInput).toHaveBeenCalledWith(
-        "session-1",
-        "[SCHEDULED REMINDER] Check build status",
-      );
-    });
-
-    it("should NOT call buildCoordinatorPrompt for non-coordinator wakes", async () => {
-      const deps = makeDeps();
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Check status",
-        targetAgent: "raynor",
-        targetTmuxSession: "tmux-raynor-456",
-        scheduleId: "sched-2",
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.buildCoordinatorPrompt).not.toHaveBeenCalled();
-    });
-
-    it("should NOT call onCoordinatorSuccess for non-coordinator wakes", async () => {
-      const deps = makeDeps();
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Check status",
-        targetAgent: "nova",
-        targetTmuxSession: "tmux-nova-123",
-        scheduleId: "sched-1",
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.onCoordinatorSuccess).not.toHaveBeenCalled();
-    });
+    expect(send).toHaveBeenCalledTimes(1);
+    const [to, body] = send.mock.calls[0] as [string, string];
+    expect(to).toBe("kerrigan");
+    expect(body).toContain("Check the build");
+    expect(body).toContain("sched-1");
   });
 
-  // ========================================================================
-  // adj-163.2.2: Coordinator backwards compatibility
-  // ========================================================================
+  it("sends nothing for a wake without an agent: nobody coordinates any more", () => {
+    const send = vi.fn();
+    deliverScheduledWake({ type: "recurring", reason: "orphan" }, { send });
+    deliverScheduledWake({ type: "scheduled", reason: "a check", targetAgent: "kerrigan" }, { send });
 
-  describe("coordinator wake routing (backwards compat)", () => {
-    it("should deliver full situation prompt to coordinator session", async () => {
-      const deps = makeDeps();
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Periodic check",
-      };
-      // No targetTmuxSession — falls back to coordinator
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.findByTmuxSession).toHaveBeenCalledWith(COORDINATOR_TMUX);
-      expect(deps.buildCoordinatorPrompt).toHaveBeenCalledWith(reason);
-      expect(deps.sendInput).toHaveBeenCalledWith("session-1", "SITUATION -- full prompt here");
-    });
-
-    it("should call onCoordinatorSuccess after successful coordinator delivery", async () => {
-      const deps = makeDeps();
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Health check",
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.onCoordinatorSuccess).toHaveBeenCalledWith(reason);
-    });
-
-    it("should route to coordinator when targetTmuxSession matches coordinator", async () => {
-      const deps = makeDeps();
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Coordinator schedule",
-        targetTmuxSession: COORDINATOR_TMUX,
-        scheduleId: "sched-coord",
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.buildCoordinatorPrompt).toHaveBeenCalledWith(reason);
-      expect(deps.onCoordinatorSuccess).toHaveBeenCalledWith(reason);
-    });
-
-    it("should deliver coordinator prompt for critical signal wakes", async () => {
-      const deps = makeDeps();
-      const reason: WakeReason = {
-        type: "critical",
-        reason: "Build failed",
-        signal: {
-          id: "sig-1",
-          event: "build:failed",
-          data: {},
-          urgency: "critical",
-          timestamp: new Date(),
-          count: 1,
-        },
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.buildCoordinatorPrompt).toHaveBeenCalledWith(reason);
-      expect(deps.sendInput).toHaveBeenCalledWith("session-1", "SITUATION -- full prompt here");
-    });
-
-    it("should NOT call onCoordinatorSuccess when coordinator delivery fails", async () => {
-      const deps = makeDeps({
-        sendInput: vi.fn().mockResolvedValue(false),
-      });
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Health check",
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.onCoordinatorSuccess).not.toHaveBeenCalled();
-    });
-  });
-
-  // ========================================================================
-  // adj-163.2.3: Auto-disable on dead session
-  // ========================================================================
-
-  describe("auto-disable on dead session", () => {
-    it("should disable schedule when target session is not found", async () => {
-      const deps = makeDeps({
-        findByTmuxSession: vi.fn().mockReturnValue(null),
-      });
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Check build",
-        targetTmuxSession: "dead-session-xyz",
-        scheduleId: "sched-dead",
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.disableSchedule).toHaveBeenCalledWith("sched-dead");
-      expect(deps.sendInput).not.toHaveBeenCalled();
-    });
-
-    it("should NOT disable schedule for dead session when no scheduleId", async () => {
-      const deps = makeDeps({
-        findByTmuxSession: vi.fn().mockReturnValue(null),
-      });
-      const reason: WakeReason = {
-        type: "scheduled",
-        reason: "One-time check",
-        // No scheduleId
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.disableSchedule).not.toHaveBeenCalled();
-    });
-
-    it("should skip delivery entirely when session is dead", async () => {
-      const deps = makeDeps({
-        findByTmuxSession: vi.fn().mockReturnValue(null),
-      });
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Check build",
-        targetTmuxSession: "dead-session",
-        scheduleId: "sched-1",
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.sendInput).not.toHaveBeenCalled();
-      expect(deps.buildCoordinatorPrompt).not.toHaveBeenCalled();
-    });
-  });
-
-  // ========================================================================
-  // adj-163.2.3: Auto-disable on delivery failure
-  // ========================================================================
-
-  describe("auto-disable on delivery failure", () => {
-    it("should disable schedule when sendInput returns false for non-coordinator", async () => {
-      const deps = makeDeps({
-        sendInput: vi.fn().mockResolvedValue(false),
-      });
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Check status",
-        targetAgent: "nova",
-        targetTmuxSession: "tmux-nova-123",
-        scheduleId: "sched-fail",
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.disableSchedule).toHaveBeenCalledWith("sched-fail");
-    });
-
-    it("should disable schedule when sendInput returns false for coordinator", async () => {
-      const deps = makeDeps({
-        sendInput: vi.fn().mockResolvedValue(false),
-      });
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Health check",
-        scheduleId: "sched-coord-fail",
-        // Falls back to coordinator
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.disableSchedule).toHaveBeenCalledWith("sched-coord-fail");
-    });
-
-    it("should NOT disable when no scheduleId even if delivery fails", async () => {
-      const deps = makeDeps({
-        sendInput: vi.fn().mockResolvedValue(false),
-      });
-      const reason: WakeReason = {
-        type: "critical",
-        reason: "Build failed",
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.disableSchedule).not.toHaveBeenCalled();
-    });
-
-    it("should disable schedule when sendInput throws", async () => {
-      const deps = makeDeps({
-        sendInput: vi.fn().mockRejectedValue(new Error("Tmux error")),
-      });
-      const reason: WakeReason = {
-        type: "recurring",
-        reason: "Check status",
-        targetAgent: "nova",
-        targetTmuxSession: "tmux-nova-123",
-        scheduleId: "sched-err",
-      };
-
-      await handleWakeRouting(reason, deps);
-
-      expect(deps.disableSchedule).toHaveBeenCalledWith("sched-err");
-    });
+    expect(send).not.toHaveBeenCalled();
   });
 });

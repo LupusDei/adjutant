@@ -61,13 +61,13 @@ beforeEach(() => {
 });
 
 describe("getFleetRoster", () => {
-  it("should mark a tmux-backed agent injectable", async () => {
+  it("should mark an agent with a Claude session injectable", async () => {
     mockGetAgents.mockResolvedValue({ success: true, data: [crewMember("kerrigan")] });
 
     const roster = await getFleetRoster();
 
     expect(roster).toHaveLength(1);
-    expect(roster[0]).toMatchObject({ id: "kerrigan", transport: "tmux", injectable: true });
+    expect(roster[0]).toMatchObject({ id: "kerrigan", transport: "claude", injectable: true });
   });
 
   it("should INCLUDE an agent that is live over MCP with no local session (the Adjudicator case)", async () => {
@@ -145,22 +145,24 @@ describe("getFleetRoster", () => {
     expect(roster.map((a) => a.id)).toEqual(["kerrigan"]);
   });
 
-  it("should enrich a tmux agent that also holds a live MCP connection without duplicating it", async () => {
-    mockGetAgents.mockResolvedValue({ success: true, data: [crewMember("kerrigan")] });
+  it("should enrich a Claude session agent that also holds a live MCP connection without duplicating it", async () => {
+    mockGetAgents.mockResolvedValue({ success: true, data: [crewMember("kerrigan", { sessionId: "claude-1" })] });
     mockGetConnectedAgents.mockReturnValue([connection("kerrigan", "sess-1")]);
 
     const roster = await getFleetRoster();
 
+    // The session id stays the Claude session's, which the apps open.
     expect(roster).toHaveLength(1);
     expect(roster[0]).toMatchObject({
       id: "kerrigan",
-      sessionId: "sess-1",
-      transport: "tmux",
+      sessionId: "claude-1",
+      connectedAt: "2026-09-02T16:29:59.000Z",
+      transport: "claude",
       injectable: true,
     });
   });
 
-  it("should still report connected agents when the tmux roster cannot be read", async () => {
+  it("should still report connected agents when the session list cannot be read", async () => {
     // Losing the tmux listing must not erase the fleet: an infrastructure blip
     // reported as "these agents do not exist" is the failure this guards against.
     mockGetAgents.mockResolvedValue({ success: false, error: { message: "tmux down" } });

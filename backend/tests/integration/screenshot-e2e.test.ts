@@ -4,18 +4,18 @@
  * The full pipeline over the HTTP surface + the real send path:
  *
  *   POST /api/uploads (multipart image)  → validated, stored, attachment row
- *   POST /api/messages { attachmentIds }  → persist + link + WS broadcast + tmux inject
+ *   POST /api/messages { attachmentIds }  → persist + link + WS broadcast
  *   GET  /api/messages                     → history carries the attachment
+ *   the agent's Stop hook                  → hands over the message with the image's path
  *
  * Asserts the two contracts that matter most:
  *   (A) CLIENT payloads (WS chat_message + REST) carry the PUBLIC attachment DTO and
  *       NEVER leak the absolute server storagePath (adj-203.2.5.1).
- *   (B) SERVER-SIDE tmux delivery injects the ABSOLUTE storagePath into the online
- *       agent's pane so its Claude can Read the screenshot (adj-203.3 / US2).
+ *   (B) SERVER-SIDE delivery hands the ABSOLUTE storagePath to the agent's Claude
+ *       session, through its Stop hook, so Claude can Read the screenshot (adj-203.3 / US2).
  *
- * Only the tmux boundary (session bridge / InputRouter) and WS fan-out are mocked;
- * everything else — upload validation, storage, DB, linking, hydration, serialization
- * — is real.
+ * Only WS fan-out is mocked; everything else — upload validation, storage, DB,
+ * linking, hydration, serialization, the session service — is real.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -26,16 +26,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// --- module mocks (the only mocked seams: WS fan-out + the tmux session bridge) ---
+// --- module mocks (the only mocked seam: WS fan-out) ---
 const mockWsBroadcast = vi.fn();
 vi.mock("../../src/services/ws-server.js", () => ({
   wsBroadcast: (...args: unknown[]) => mockWsBroadcast(...args),
 }));
 
-const mockGetSessionBridge = vi.fn();
-vi.mock("../../src/services/session-bridge.js", () => ({
-  getSessionBridge: (...args: unknown[]) => mockGetSessionBridge(...args),
-}));
 
 import { runMigrations } from "../../src/services/database.js";
 import { createAttachmentStore, type AttachmentStore } from "../../src/services/attachment-store.js";
@@ -44,6 +40,12 @@ import { createUploadStorage } from "../../src/services/upload-storage.js";
 import { createUploadService } from "../../src/services/upload-service.js";
 import { createUploadsRouter } from "../../src/routes/uploads.js";
 import { createMessagesRouter } from "../../src/routes/messages.js";
+import { createClaudeSessionStore } from "../../src/services/claude-session-store.js";
+import {
+  createClaudeSessionService,
+  setClaudeSessionService,
+  type ClaudeSessionService,
+} from "../../src/services/claude-session-service.js";
 
 // Minimal valid PNG (magic bytes + payload).
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02, 0x03, 0x04]);
@@ -54,15 +56,15 @@ let attachmentStore: AttachmentStore;
 let messageStore: MessageStore;
 let app: Express;
 
-/** A session bridge whose registry reports an ONLINE session for `agentName`. */
-function bridgeWithOnlineAgent(agentName: string, inputRouterSend: ReturnType<typeof vi.fn>) {
-  return {
-    registry: {
-      findByName: vi.fn((name: string) => (name === agentName ? [{ id: "sess-1", status: "idle" }] : [])),
-    },
-    inputRouter: { sendInput: inputRouterSend },
-    sendInput: vi.fn().mockResolvedValue(true),
-  };
+let sessions: ClaudeSessionService;
+
+/** The hook inputs of a Claude Code session of `agent` (shape as in tests/fixtures/claude-hooks.json). */
+function openSession(agent: string): void {
+  sessions.handleHook({ session_id: `s-${agent}`, hook_event_name: "SessionStart", cwd: "/tmp" }, { pid: 101, agentName: agent });
+}
+
+function stop(agent: string) {
+  return sessions.handleHook({ session_id: `s-${agent}`, hook_event_name: "Stop", cwd: "/tmp" }, { pid: 101 });
 }
 
 beforeEach(() => {
@@ -72,6 +74,13 @@ beforeEach(() => {
   runMigrations(db);
   attachmentStore = createAttachmentStore(db);
   messageStore = createMessageStore(db, { attachmentStore });
+  sessions = createClaudeSessionService({
+    store: createClaudeSessionStore(db),
+    messageStore,
+    projectAt: () => undefined,
+    isAlive: () => true,
+  });
+  setClaudeSessionService(sessions);
   dir = mkdtempSync(join(tmpdir(), "adj-e2e-"));
   const uploadService = createUploadService({
     storage: createUploadStorage({ uploadDir: dir }),
@@ -85,14 +94,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setClaudeSessionService(undefined);
   db.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
 describe("screenshot sharing — end-to-end acceptance (adj-203.6.4)", () => {
-  it("uploads → DMs an online agent → persists + serializes PUBLIC attachment + injects the ABSOLUTE path", async () => {
-    const inputRouterSend = vi.fn().mockResolvedValue(true);
-    mockGetSessionBridge.mockReturnValue(bridgeWithOnlineAgent("kerrigan", inputRouterSend));
+  it("uploads → DMs an agent with an open session → persists + serializes PUBLIC attachment + hands over the ABSOLUTE path", async () => {
+    openSession("kerrigan");
 
     // 1. Upload the screenshot.
     const up = await request(app)
@@ -143,24 +152,15 @@ describe("screenshot sharing — end-to-end acceptance (adj-203.6.4)", () => {
     expect(restMsg?.attachments?.[0]).not.toHaveProperty("storagePath");
     expect(JSON.stringify(list.body)).not.toContain(absolutePath);
 
-    // 4. (B) Let the fire-and-forget injection settle, then assert the ABSOLUTE path
-    //    was injected into the online agent's pane (server-side, internal use).
-    await new Promise((r) => setImmediate(r));
-    expect(inputRouterSend).toHaveBeenCalledTimes(1);
-    const injected = inputRouterSend.mock.calls[0]![1] as string;
-    expect(injected).toContain(absolutePath);
-    expect(injected).toContain("why is this red?");
-    expect(injected).toContain("[The user shared 1 screenshot");
+    // 4. (B) The session's next stop gets the message with the ABSOLUTE path
+    //    (server-side, internal use), so Claude can read the image.
+    const reply = stop("kerrigan") as { decision?: string; reason?: string };
+    expect(reply.decision).toBe("block");
+    expect(reply.reason).toContain(absolutePath);
+    expect(reply.reason).toContain("why is this red?");
   });
 
-  it("offline agent: still persists + serializes the attachment, but injects nothing", async () => {
-    const inputRouterSend = vi.fn().mockResolvedValue(true);
-    // Registry reports no online session for the recipient.
-    mockGetSessionBridge.mockReturnValue({
-      registry: { findByName: vi.fn(() => []) },
-      inputRouter: { sendInput: inputRouterSend },
-      sendInput: vi.fn().mockResolvedValue(true),
-    });
+  it("agent without a session: still persists + serializes the attachment, and leaves it pending", async () => {
 
     const up = await request(app)
       .post("/api/uploads")
@@ -175,7 +175,6 @@ describe("screenshot sharing — end-to-end acceptance (adj-203.6.4)", () => {
     const messageId = send.body.data.messageId as string;
     expect(messageStore.getMessage(messageId)?.attachments?.[0]?.id).toBe(attachmentId);
 
-    await new Promise((r) => setImmediate(r));
-    expect(inputRouterSend).not.toHaveBeenCalled(); // offline → no injection
+    expect(messageStore.getMessage(messageId)?.deliveryStatus).toBe("pending");
   });
 });

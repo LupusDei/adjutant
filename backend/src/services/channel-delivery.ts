@@ -1,16 +1,16 @@
 /**
- * Channel → agent CLI delivery (adj: channel tmux injection).
+ * Channel → agent delivery.
  *
- * Direct messages are injected into the recipient agent's tmux pane via
- * `SessionBridge.sendInput` so the agent sees them in its CLI. Channel posts
- * need the same — but fanned out to EVERY agent member of the channel, and
- * tagged so the agent knows it is a CHANNEL message (multi-party) and how to
- * reply (to the room, via `conversationId`), rather than treating it as a 1:1 DM.
+ * Direct messages reach the recipient's Claude sessions through their hooks.
+ * Channel posts need the same — but fanned out to EVERY agent member of the
+ * channel, and tagged so the agent knows it is a CHANNEL message (multi-party)
+ * and how to reply (to the room, via `conversationId`), rather than treating it
+ * as a 1:1 DM. They go as notes, since a post isn't addressed to one agent.
  *
- * Best-effort: a missing session bridge or a send failure for one member never
+ * Best-effort: no session service, or a member without an open session, never
  * blocks the post or the other members.
  */
-import { getSessionBridge } from "./session-bridge.js";
+import { getClaudeSessionService } from "./claude-session-service.js";
 import type { ConversationStore } from "./conversation-store.js";
 
 export interface ChannelDeliveryInput {
@@ -45,9 +45,9 @@ export function formatChannelInjection(args: {
 }
 
 /**
- * Inject a channel post into the tmux CLI of every AGENT member of the channel,
- * excluding the sender and the human operator ("user"). Returns the list of
- * agent member ids a delivery was attempted for (useful for tests/telemetry).
+ * Pass a channel post to the Claude sessions of every AGENT member of the
+ * channel, excluding the sender and the human operator ("user"). Returns the
+ * list of agent member ids a delivery was attempted for (useful for tests/telemetry).
  */
 export function deliverChannelPostToAgents(
   conversationStore: ConversationStore,
@@ -75,29 +75,15 @@ export function deliverChannelPostToAgents(
     memberIds,
   });
 
-  let bridge: ReturnType<typeof getSessionBridge>;
-  try {
-    bridge = getSessionBridge();
-  } catch {
-    // Session bridge not initialized — agents will pull via MCP read_messages.
-    return [];
-  }
+  const sessions = getClaudeSessionService();
+  if (!sessions) return [];
 
   const delivered: string[] = [];
   for (const member of members) {
     if (member.memberKind !== "agent") continue; // skip the human operator
     if (member.memberId === senderId) continue; // never echo to the author
-    try {
-      const sessions = bridge.registry.findByName(member.memberId);
-      for (const session of sessions) {
-        bridge.sendInput(session.id, injected).catch(() => {
-          /* best-effort per session */
-        });
-      }
-      delivered.push(member.memberId);
-    } catch {
-      /* best-effort per member */
-    }
+    sessions.notify(member.memberId, injected);
+    delivered.push(member.memberId);
   }
   return delivered;
 }

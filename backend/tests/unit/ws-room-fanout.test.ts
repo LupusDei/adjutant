@@ -90,15 +90,6 @@ vi.mock("../../src/services/api-key-service.js", () => ({
   validateApiKey: () => true,
 }));
 
-vi.mock("../../src/services/session-bridge.js", () => ({
-  getSessionBridge: () => ({
-    registry: { findByName: () => [], getAll: () => [] },
-    connectClient: vi.fn().mockResolvedValue({ success: false }),
-    disconnectClient: vi.fn().mockResolvedValue(undefined),
-    sendInput: vi.fn().mockResolvedValue(true),
-    connector: { onOutput: vi.fn() },
-  }),
-}));
 
 // ============================================================================
 // Conversation store stub — returns members per conversation id and classifies

@@ -288,3 +288,48 @@ describe("waking an idle session", () => {
     expect(await waiting).toEqual({ kind: "none" });
   });
 });
+
+describe("notes that are not addressed to the agent", () => {
+  // Channel posts go to a room, not to one agent, so they reach its members' sessions as notes.
+  it("passes a note on at the next stop of each open session of the agent", () => {
+    service.handleHook(hook("SessionStart"), { pid: 4242, agentName: "kerrigan" });
+
+    expect(service.notify("kerrigan", "[CHANNEL #ops | from raynor] standup")).toBe(1);
+    expect(service.notify("raynor", "nobody here")).toBe(0);
+
+    const reply = service.handleHook(hook("Stop"), { pid: 4242 });
+    expect(reply).toMatchObject({ decision: "block" });
+    const text = (reply as { reason: string }).reason;
+    expect(text).toContain("[CHANNEL #ops | from raynor] standup");
+    expect(text).toContain("not typed here by the user");
+    expect(service.handleHook(hook("Stop"), { pid: 4242 })).toEqual({});
+  });
+
+  it("wakes an idle session with a note", async () => {
+    service.handleHook(hook("SessionStart"), { pid: 4242, agentName: "kerrigan" });
+    service.handleHook(hook("Stop"), { pid: 4242 });
+    const waiting = service.wait(hook("Stop"), {}, Date.now());
+    service.notify("kerrigan", "a post");
+    const outcome = await waiting;
+    expect(outcome.kind).toBe("message");
+  });
+
+  it("puts messages and notes into one text", () => {
+    service.handleHook(hook("SessionStart"), { pid: 4242, agentName: "kerrigan" });
+    sendToSession("kerrigan", "a direct message");
+    service.notify("kerrigan", "a post");
+
+    const reply = service.handleHook(hook("Stop"), { pid: 4242 }) as { reason: string };
+    expect(reply.reason).toContain("a direct message");
+    expect(reply.reason).toContain("a post");
+  });
+
+  it("drops the notes of a session that ended", () => {
+    service.handleHook(hook("SessionStart"), { pid: 4242, agentName: "kerrigan" });
+    service.notify("kerrigan", "a post");
+    service.handleHook(hook("SessionEnd"), { pid: 4242 });
+
+    service.handleHook(hook("SessionStart"), { pid: 4242, agentName: "kerrigan" });
+    expect(service.handleHook(hook("Stop"), { pid: 4242 })).toEqual({});
+  });
+});

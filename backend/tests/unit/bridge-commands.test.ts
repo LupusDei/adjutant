@@ -2,26 +2,16 @@
  * Tests for the avatar command write-paths (adj-202.4.2 / .4.3 / .4.4).
  *
  * Each reuses the REAL service the corresponding MCP tool uses (no second
- * impl): nudge → session bridge, answer_question → question-service, create_task
+ * impl): answer_question → question-service, create_task
  * → task-service. Issued actions are attributed to the coordinator
  * ("adjutant"). Collaborators are mocked here.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const mockGetSessionBridge = vi.fn();
-vi.mock("../../src/services/session-bridge.js", () => ({
-  getSessionBridge: (...args: unknown[]) => mockGetSessionBridge(...args),
-}));
-
 const mockGetProject = vi.fn();
 vi.mock("../../src/services/projects-service.js", () => ({
   getProject: (...args: unknown[]) => mockGetProject(...args),
-}));
-
-const mockSpawnAgent = vi.fn();
-vi.mock("../../src/services/agent-spawner-service.js", () => ({
-  spawnAgent: (...args: unknown[]) => mockSpawnAgent(...args),
 }));
 
 vi.mock("../../src/utils/logger.js", () => ({
@@ -32,10 +22,8 @@ vi.mock("../../src/utils/logger.js", () => ({
 }));
 
 import {
-  nudgeAgentViaBridge,
   answerQuestionViaBridge,
   createTaskViaBridge,
-  spawnWorkerViaBridge,
   storeMemoryViaBridge,
   reinforceMemoryViaBridge,
   recordCorrectionViaBridge,
@@ -46,38 +34,6 @@ import type { Task } from "../../src/types/tasks.js";
 
 beforeEach(() => {
   vi.clearAllMocks();
-});
-
-describe("nudgeAgentViaBridge", () => {
-  it("injects a single-line nudge into the agent's live session and reports delivered", async () => {
-    const sendInput = vi.fn().mockResolvedValue(true);
-    mockGetSessionBridge.mockReturnValue({
-      registry: { findByName: vi.fn(() => [{ id: "sess-A" }]) },
-      sendInput,
-    });
-
-    const res = await nudgeAgentViaBridge({ agentId: "kerrigan", message: "check\nthe auth\ntask" });
-
-    expect(sendInput).toHaveBeenCalledWith("sess-A", "check the auth task"); // newlines collapsed
-    expect(res).toEqual({ agentId: "kerrigan", delivered: true });
-  });
-
-  it("reports not delivered when the agent has no live session (not ambiguous, just offline)", async () => {
-    mockGetSessionBridge.mockReturnValue({
-      registry: { findByName: vi.fn(() => []) },
-      sendInput: vi.fn(),
-    });
-    const res = await nudgeAgentViaBridge({ agentId: "ghost", message: "hi" });
-    expect(res).toEqual({ agentId: "ghost", delivered: false });
-  });
-
-  it("survives an uninitialized session bridge", async () => {
-    mockGetSessionBridge.mockImplementation(() => {
-      throw new Error("bridge not ready");
-    });
-    const res = await nudgeAgentViaBridge({ agentId: "kerrigan", message: "hi" });
-    expect(res).toEqual({ agentId: "kerrigan", delivered: false });
-  });
 });
 
 describe("answerQuestionViaBridge", () => {
@@ -142,81 +98,6 @@ describe("createTaskViaBridge", () => {
 
     expect(() => createTaskViaBridge({ createTask }, { title: "x", projectId: "missing" })).toThrow(/not found/i);
     expect(createTask).not.toHaveBeenCalled();
-  });
-});
-
-describe("spawnWorkerViaBridge (adj-202.4.5)", () => {
-  it("does NOT spawn without confirm — returns a read-back summary asking the Commander to confirm", async () => {
-    const res = await spawnWorkerViaBridge({ agentType: "engineer", project: "adjutant", task: "add a CSV export" });
-
-    expect(mockSpawnAgent).not.toHaveBeenCalled();
-    expect(mockGetProject).not.toHaveBeenCalled();
-    expect(res.ok).toBe(false);
-    expect(res.needsConfirmation).toBe(true);
-    // The read-back names the role, project, and task so the Commander can assent.
-    expect(res.summary).toMatch(/engineer/);
-    expect(res.summary).toMatch(/adjutant/);
-    expect(res.summary).toMatch(/add a CSV export/);
-    expect((res.summary ?? "").toLowerCase()).toMatch(/confirm/);
-  });
-
-  it("treats confirm:false the same as missing confirm (no spawn)", async () => {
-    const res = await spawnWorkerViaBridge({ agentType: "qa", task: "audit the auth flow", confirm: false });
-    expect(mockSpawnAgent).not.toHaveBeenCalled();
-    expect(res.ok).toBe(false);
-    expect(res.needsConfirmation).toBe(true);
-  });
-
-  it("spawns via the REAL spawn service (worktree-isolated) only when confirm:true", async () => {
-    mockGetProject.mockReturnValue({ success: true, data: { id: "uuid-1", name: "adjutant", path: "/proj" } });
-    mockSpawnAgent.mockResolvedValue({ success: true, sessionId: "sess-99" });
-
-    const res = await spawnWorkerViaBridge({ agentType: "engineer", project: "adjutant", task: "add a CSV export", confirm: true });
-
-    expect(mockGetProject).toHaveBeenCalledWith("adjutant");
-    expect(mockSpawnAgent).toHaveBeenCalledTimes(1);
-    const spawnArg = mockSpawnAgent.mock.calls[0]![0] as {
-      name: string;
-      projectPath: string;
-      initialPrompt: string;
-      isolation: string;
-    };
-    expect(spawnArg.projectPath).toBe("/proj");
-    expect(spawnArg.isolation).toBe("worktree");
-    expect(spawnArg.initialPrompt).toContain("add a CSV export");
-    expect(spawnArg.initialPrompt.toLowerCase()).toContain("engineer");
-    expect(spawnArg.name.length).toBeGreaterThan(0);
-
-    expect(res.ok).toBe(true);
-    expect(res.needsConfirmation).toBeUndefined();
-    expect(res.agentName).toBe(spawnArg.name);
-    expect(res.sessionId).toBe("sess-99");
-    expect(res.project).toBe("adjutant");
-  });
-
-  it("defaults the project to 'adjutant' when none is supplied (confirm:true)", async () => {
-    mockGetProject.mockReturnValue({ success: true, data: { id: "uuid-adj", name: "adjutant", path: "/adj" } });
-    mockSpawnAgent.mockResolvedValue({ success: true, sessionId: "s1" });
-
-    await spawnWorkerViaBridge({ agentType: "engineer", task: "do the thing", confirm: true });
-
-    expect(mockGetProject).toHaveBeenCalledWith("adjutant");
-  });
-
-  it("throws when the target project cannot be resolved (confirm:true)", async () => {
-    mockGetProject.mockReturnValue({ success: false, data: null });
-    await expect(
-      spawnWorkerViaBridge({ agentType: "engineer", project: "missing", task: "x", confirm: true }),
-    ).rejects.toThrow(/not found/i);
-    expect(mockSpawnAgent).not.toHaveBeenCalled();
-  });
-
-  it("throws when the spawn service reports failure (confirm:true)", async () => {
-    mockGetProject.mockReturnValue({ success: true, data: { id: "u", name: "adjutant", path: "/p" } });
-    mockSpawnAgent.mockResolvedValue({ success: false, error: "tmux unavailable" });
-    await expect(
-      spawnWorkerViaBridge({ agentType: "engineer", task: "x", confirm: true }),
-    ).rejects.toThrow(/tmux unavailable/);
   });
 });
 

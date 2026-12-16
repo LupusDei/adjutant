@@ -18,9 +18,6 @@ import { Router } from "express";
 import { z } from "zod";
 import type { MessageStore } from "../services/message-store.js";
 import { toClientMessage } from "../services/message-store.js";
-import { wsBroadcast } from "../services/ws-server.js";
-import { dmConversationId } from "../services/conversation-store.js";
-import { getSessionBridge } from "../services/session-bridge.js";
 import { deliverDirectMessage } from "../services/direct-message-delivery.js";
 
 import { getFleetRoster } from "../services/agent-roster.js";
@@ -191,10 +188,9 @@ export function createMessagesRouter(store: MessageStore): Router {
     }
 
     // adj-164.2 + adj-202.4.1: persist (tagged with the deterministic DM conversation id
-    // for the (user, recipient) pair — the wrong-thread-bleed fix), broadcast, and inject
-    // into the recipient's live session via the SHARED deliverDirectMessage helper (the
-    // same path the avatar's send_message command tool uses — no second impl). No APNs
-    // here: this is the user→agent direction and the user is in the app when sending.
+    // for the (user, recipient) pair — the wrong-thread-bleed fix) and broadcast via the
+    // SHARED deliverDirectMessage helper; the recipient's sessions get it through their
+    // hooks. No APNs here: this is the user→agent direction and the user is in the app.
     const result = deliverDirectMessage(
       { store },
       {
@@ -219,38 +215,8 @@ export function createMessagesRouter(store: MessageStore): Router {
     const sent: string[] = [];
 
     for (const agent of activeAgents) {
-      const broadcastConversationId = dmConversationId("user", agent.name);
-      const message = store.insertMessage({
-        agentId: "user",
-        recipient: agent.name,
-        role: "user",
-        body,
-        conversationId: broadcastConversationId,
-      });
-
-      wsBroadcast({
-        type: "chat_message",
-        id: message.id,
-        from: "user",
-        to: agent.name,
-        body: message.body,
-        timestamp: message.createdAt,
-        conversationId: message.conversationId ?? undefined,
-      });
-
-      // Deliver to agent's tmux pane
-      try {
-        const bridge = getSessionBridge();
-        const sessions = bridge.registry.findByName(agent.name);
-        for (const session of sessions) {
-          bridge.sendInput(session.id, body).then((ok) => {
-            if (ok) store.markDelivered(message.id);
-          }).catch(() => {});
-        }
-      } catch {
-        // Session bridge not initialized — agent will pull via MCP
-      }
-
+      // Stored, broadcast and handed to the agent's sessions by their hooks, like any DM.
+      deliverDirectMessage({ store }, { from: "user", to: agent.name, body, role: "user" });
       sent.push(agent.name);
     }
 
