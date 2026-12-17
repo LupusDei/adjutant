@@ -2,7 +2,7 @@
 
 Notable, user-facing changes to Adjutant. Newer entries first.
 
-## Prompts, starting sessions and personas on the iPhone (unreleased)
+## Prompts, starting sessions and personas on the iPhone (2026-12-16, iOS 2.38)
 
 The iPhone app catches up with the web on the two entries below.
 
@@ -22,7 +22,7 @@ The iPhone app catches up with the web on the two entries below.
 - The Sessions tab no longer asks the server for the session list about a hundred times a second
   while it is open.
 
-## Answer your sessions' permission prompts in Adjutant
+## Answer your sessions' permission prompts in Adjutant (2026-12-16, iOS 2.38)
 
 When a Claude session wants permission to use a tool, or asks you a question with options, it now
 shows up in Adjutant too, and your phone gets a push. Answer it there or at the Mac, whichever is
@@ -42,7 +42,7 @@ sessions list.
 - Adjutant keeps no full commands of these prompts, only a short summary with what looks like a
   password or a token blanked out.
 
-## Start Claude sessions from Adjutant, with a persona (unreleased)
+## Start Claude sessions from Adjutant, with a persona (2026-12-16, iOS 2.38)
 
 **To use it,** run `adjutant upgrade` in your projects, which updates the plugin with the hook that
 gives a session its persona, and restart your Claude sessions. Starting sessions needs `tmux` and a
