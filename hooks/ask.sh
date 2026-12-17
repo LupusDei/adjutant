@@ -15,22 +15,33 @@ pid="${1:-}"
 url="${ADJUTANT_URL:-http://127.0.0.1:4201}"
 query="pid=$pid&host=${CLAUDE_CODE_HOST_SESSION_ID:-}&remote=${CLAUDE_CODE_BRIDGE_SESSION_ID:-}&agent=${ADJUTANT_AGENT_ID:-}"
 
-opened=$(curl -s -f -m 3 -X POST -H 'Content-Type: application/json' --data-binary @- \
-  "$url/hooks/claude/prompt?$query" 2>/dev/null)
-id=$(printf '%s' "$opened" | sed -n 's/^{"id":"\([A-Za-z0-9-]*\)"}$/\1/p')
-[ -n "$id" ] || exit 0
-
-body=$(mktemp "${TMPDIR:-/tmp}/adjutant-ask.XXXXXX") || exit 0
+opened=
+id=
+body=
 settled=no
 request=
+prompt_id() {
+  printf '%s' "$opened" | sed -n 's/^{"id":"\([A-Za-z0-9-]*\)"}$/\1/p'
+}
 finish() {
   [ -n "$request" ] && kill "$request" 2>/dev/null
-  # Stopped before an answer came: Adjutant stops showing the prompt.
-  [ "$settled" = no ] && curl -s -m 2 -X POST "$url/hooks/claude/prompt/$id/withdraw" >/dev/null 2>&1
-  rm -f "$body" "$body.code"
+  # Stopped before an answer came: Adjutant stops showing the prompt. The traps are set before the
+  # prompt is handed over, so that a stop that comes while Adjutant takes it withdraws it too.
+  [ -n "$id" ] || id=$(prompt_id)
+  if [ -n "$id" ] && [ "$settled" = no ]; then
+    curl -s -m 2 -X POST "$url/hooks/claude/prompt/$id/withdraw" >/dev/null 2>&1
+  fi
+  if [ -n "$body" ]; then rm -f "$body" "$body.code"; fi
 }
 trap finish EXIT
 trap 'exit 0' HUP INT TERM
+
+opened=$(curl -s -f -m 3 -X POST -H 'Content-Type: application/json' --data-binary @- \
+  "$url/hooks/claude/prompt?$query" 2>/dev/null)
+id=$(prompt_id)
+[ -n "$id" ] || exit 0
+
+body=$(mktemp "${TMPDIR:-/tmp}/adjutant-ask.XXXXXX") || exit 0
 
 deadline=$(( $(date +%s) + ${ADJUTANT_PROMPT_WAIT:-86000} ))
 failures=0

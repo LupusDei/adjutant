@@ -43,6 +43,8 @@ let db: Database.Database;
 let prompts: SessionPromptService;
 /** Stands in for the Claude Code process. */
 let claude: ChildProcess;
+/** Called as Adjutant tells the apps about a prompt, before the hook hears back. */
+let onBroadcast: ((prompt: SessionPrompt) => void) | undefined;
 
 interface HookRun {
   hook: ChildProcess;
@@ -102,12 +104,18 @@ beforeEach(() => {
     projectAt: () => undefined,
   });
   setClaudeSessionService(sessions);
-  prompts = createSessionPromptService({ store: createSessionPromptStore(db), sessions, waitMs: 300 });
+  prompts = createSessionPromptService({
+    store: createSessionPromptStore(db),
+    sessions,
+    waitMs: 300,
+    broadcast: (prompt) => onBroadcast?.(prompt),
+  });
   setSessionPromptService(prompts);
   claude = spawn("sleep", ["60"]);
 });
 
 afterEach(() => {
+  onBroadcast = undefined;
   claude.kill();
   setSessionPromptService(undefined);
   setClaudeSessionService(undefined);
@@ -180,6 +188,21 @@ describe("a permission prompt", () => {
     expect(Date.now() - started).toBeLessThan(2000);
     expect(prompts.get(prompt.id)?.outcome).toBe("The session stopped asking");
     expect((await api<SessionPrompt[]>("")).data).toEqual([]);
+  });
+
+  it("goes when Claude Code stops it while it hands the prompt over", async () => {
+    const run = startHook("ask.sh", HOOKS["PermissionRequest:Bash"]!);
+    // Set before the hook can reach Adjutant, which answers it only after this code has run.
+    let opened: SessionPrompt | undefined;
+    onBroadcast = (prompt) => {
+      if (opened) return;
+      opened = prompt;
+      run.hook.kill("SIGTERM");
+    };
+
+    expect((await run.done).stdout).toBe("");
+    expect(opened).toBeDefined();
+    expect(prompts.get(opened!.id)?.outcome).toBe("The session stopped asking");
   });
 
   it("goes when Claude Code's process is gone", async () => {
